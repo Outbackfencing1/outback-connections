@@ -114,6 +114,137 @@ export function photoProblem(file: { size: number; type: string }): string | nul
   return null;
 }
 
+// ------------------------------------------------------------
+// Anti-spam limits (the server action app/post/quick-actions.ts applies them)
+// ------------------------------------------------------------
+
+/** A person can't read the form and type a job in under this. */
+export const QUICK_MIN_FILL_MS = 3000;
+/** Posts per IP address per hour. A shared farm or library connection may post a few. */
+export const GUEST_IP_LIMIT_PER_HOUR = 3;
+/** Posts per mobile number per day. */
+export const GUEST_MOBILE_LIMIT_PER_DAY = 3;
+
+/**
+ * The time trap. `started` is the ms timestamp the form wrote when it became
+ * interactive. Empty or junk means no JavaScript ran: let it through (the
+ * other checks still apply). A fill faster than QUICK_MIN_FILL_MS, or a
+ * timestamp from the future, is a script.
+ */
+export function filledTooFast(started: unknown, now: number): boolean {
+  if (typeof started !== "string" || !/^\d{12,14}$/.test(started)) return false;
+  const t = Number(started);
+  if (t > now + 60_000) return true;
+  return now - t < QUICK_MIN_FILL_MS;
+}
+
+/** The kinds the quick form accepts; anything else is a tampered form. */
+export function parseQuickKind(v: unknown): QuickPostKind | null {
+  return v === "service_request" || v === "job" ? v : null;
+}
+
+/** Default category per board when the URL doesn't name a valid one. */
+export const QUICK_DEFAULT_CATEGORY: Record<QuickPostKind, string> = {
+  service_request: "fencing-contractor",
+  job: "jobs-other",
+};
+
+/** The pillar a quick post's category must come from. */
+export const QUICK_PILLAR: Record<QuickPostKind, "services" | "jobs"> = {
+  service_request: "services",
+  job: "jobs",
+};
+
+type Cat = { id: string; slug: string; label: string };
+
+/**
+ * The category a quick post goes in: the one asked for if it is an active
+ * category of the right pillar (never a digital-services one), else the
+ * board default, else null (the action then refuses to post).
+ */
+export function resolveQuickCategory(kind: QuickPostKind, wanted: unknown, cats: Cat[]): Cat | null {
+  const ok = cats.filter((c) => !/^digital/i.test(c.slug));
+  const w = typeof wanted === "string" ? wanted : "";
+  return ok.find((c) => c.slug === w) ?? ok.find((c) => c.slug === QUICK_DEFAULT_CATEGORY[kind]) ?? null;
+}
+
+/**
+ * The confirmation page URL. `ref` is the public listing reference (already
+ * in the listing's own URL); `t` is the signed manage token, present only
+ * when URL_SIGNING_SECRET is set. No personal details ever go in this URL.
+ */
+export function quickConfirmationPath(args: { kind: QuickPostKind; reference: string | null; token: string | null }): string {
+  const sp = new URLSearchParams({ kind: args.kind });
+  if (args.reference) sp.set("ref", args.reference);
+  if (args.token) sp.set("t", args.token);
+  return `/post/posted?${sp.toString()}`;
+}
+
+/** Plain-text team email for a new no-account post (to help@). */
+export function guestTeamEmailText(args: {
+  reference: string;
+  kind: QuickPostKind;
+  categoryLabel: string;
+  title: string;
+  fullName: string;
+  mobile: string;
+  email: string | null;
+  postcode: string;
+  description: string;
+  photoCount: number;
+  utm: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign", string>>;
+  turnstile: string;
+  listingUrl: string;
+}): string {
+  const utm = [args.utm.utm_source, args.utm.utm_medium, args.utm.utm_campaign].filter(Boolean).join(" / ");
+  return [
+    `New ${args.kind === "job" ? "job ad (hiring)" : "job request"} ${args.reference}, posted WITHOUT an account. It is live now.`,
+    ``,
+    `Title: ${args.title}`,
+    `Category: ${args.categoryLabel}`,
+    `Postcode: ${args.postcode}`,
+    ``,
+    `From: ${args.fullName}`,
+    `Mobile: ${args.mobile}`,
+    `Email: ${args.email ?? "(not given)"}`,
+    ``,
+    `What they wrote:`,
+    args.description,
+    ``,
+    `Photos: ${args.photoCount}`,
+    `Came from: ${utm || "(no campaign tags)"}`,
+    `Bot check: ${args.turnstile}`,
+    ``,
+    `Listing: ${args.listingUrl}`,
+    `To take it down: use "Report" on the listing, then "Hide listing" in Admin > Flags.`,
+  ].join("\n");
+}
+
+/**
+ * What a detail page may show from a quick post's metadata: the poster's first
+ * name and photo URLs. Photos are only ever our own listing-photos bucket
+ * (anything else in metadata is ignored), and only on first-party rows.
+ */
+export function quickPostDisplay(
+  metadata: unknown,
+  dataSource: string | null | undefined,
+  supabaseUrl: string | undefined = process.env.NEXT_PUBLIC_SUPABASE_URL
+): { firstName: string | null; photos: string[] } {
+  const none = { firstName: null, photos: [] as string[] };
+  if (dataSource !== "manual" && dataSource !== "claimed") return none;
+  if (!metadata || typeof metadata !== "object") return none;
+  const m = metadata as Record<string, unknown>;
+  if (m.posted_via !== "quick_form") return none;
+  const name = typeof m.poster_first_name === "string" ? m.poster_first_name.trim().slice(0, 30) : "";
+  const prefix = supabaseUrl ? `${supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/public/listing-photos/` : null;
+  const photos = Array.isArray(m.photos)
+    ? m.photos
+        .filter((u): u is string => typeof u === "string" && !!prefix && u.startsWith(prefix) && !u.includes(".."))
+        .slice(0, QUICK_PHOTO_MAX)
+    : [];
+  return { firstName: name || null, photos };
+}
+
 /** "REQ-1A2B3C4D" style reference from the listing's short id. */
 export function quickReference(kind: QuickPostKind, anonymisedId: string): string {
   const tail = anonymisedId.replace(/^LST/i, "").slice(-8).toUpperCase();

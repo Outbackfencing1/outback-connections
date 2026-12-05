@@ -29,5 +29,15 @@ export async function GET(req: NextRequest) {
   if (enqError) console.error("[cron] purge_old_enquiries failed:", enqError.message);
   else console.info("[cron] purged", enq, "listing_enquiries rows older than 12 months");
 
-  return NextResponse.json({ ok: true, deleted: data, enquiries_deleted: enqError ? null : enq });
+  // Private details of no-account job posts (full name, email, IP): same 12 months.
+  const { data: guest, error: guestError } = await admin.rpc("purge_old_guest_post_contacts");
+  if (guestError) console.error("[cron] purge_old_guest_post_contacts failed:", guestError.message);
+  else console.info("[cron] purged", guest, "guest_post_contacts rows older than 12 months");
+
+  return NextResponse.json({
+    ok: true,
+    deleted: data,
+    enquiries_deleted: enqError ? null : enq,
+    guest_contacts_deleted: guestError ? null : guest,
+  });
 }

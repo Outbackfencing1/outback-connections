@@ -14,6 +14,7 @@ import EnquiryForm from "@/components/detail/EnquiryForm";
 import VendorTrustSection from "@/components/detail/VendorTrustSection";
 import ShareListingBar from "@/components/detail/ShareListingBar";
 import TradeOfferCard from "@/components/detail/TradeOfferCard";
+import QuickPostExtras from "@/components/detail/QuickPostExtras";
 import JsonLd from "@/components/seo/JsonLd";
 import { kindLabel } from "@/lib/format";
 import {
@@ -414,6 +415,7 @@ export default async function JobDetailPage({
         <p className="mt-2 whitespace-pre-line text-neutral-800">
           {displayDescription}
         </p>
+        <QuickPostExtras metadata={listing.metadata} dataSource={listing.data_source} />
       </section>
 
       {detail && <JobDetails detail={detail} />}

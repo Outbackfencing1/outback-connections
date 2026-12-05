@@ -639,7 +639,7 @@ async function notifyAdminPendingListing(args: {
   }
 }
 
-async function notifyMatchingSearchAlerts(args: {
+export async function notifyMatchingSearchAlerts(args: {
   vertical: "job" | "sale" | "freight" | "service";
   postcode: string;
   title: string;

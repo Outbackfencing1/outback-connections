@@ -8,6 +8,7 @@ import { listingHref } from "@/lib/format";
 import ContactBlock from "@/components/detail/ContactBlock";
 import ScrapedNotice from "@/components/detail/ScrapedNotice";
 import TradeOfferCard from "@/components/detail/TradeOfferCard";
+import QuickPostExtras from "@/components/detail/QuickPostExtras";
 import EnquiryForm from "@/components/detail/EnquiryForm";
 import ExpiredListingBanner from "@/components/detail/ExpiredListingBanner";
 import FlagForm from "@/components/detail/FlagForm";
@@ -415,6 +416,7 @@ export default async function ServiceDetailPage({
           Description
         </h2>
         <p className="mt-2 whitespace-pre-line text-neutral-800">{displayDescription}</p>
+        <QuickPostExtras metadata={listing.metadata} dataSource={listing.data_source} />
       </section>
 
       {detail && <ServiceDetails detail={detail} />}

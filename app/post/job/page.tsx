@@ -5,11 +5,23 @@ import { checkPostingGuard } from "@/lib/posting";
 import StaffPostNotice from "@/components/posting/StaffPostNotice";
 import PostJobForm from "@/components/posting/PostJobForm";
 import { postJob } from "./actions";
+import QuickJobForm from "@/components/posting/QuickJobForm";
+import { postQuickJob } from "../quick-actions";
+import { pickUtm } from "@/lib/utm";
+import { turnstileSiteKey } from "@/lib/turnstile";
+import { resolveQuickCategory } from "@/lib/guest-post";
 
 export const metadata = {
-  title: "Post a job or list your skills — Outback Connections",
+  title: "Post a rural job free — no account | Outback Connections",
   description:
-    "Post a rural job or list your skills, licences and availability as a driver, machine operator, fencer or station hand. Free, no lead fees, direct contact.",
+    "Hiring on the farm? Post a rural job free in under a minute, no account needed. Or list your skills, licences and availability. Direct contact, no fees.",
+  alternates: { canonical: "/post/job" },
+  openGraph: {
+    title: "Post a rural job free — no account needed",
+    description: "Post in under a minute. Workers and contractors contact you directly. Free, no fees.",
+    url: "/post/job",
+    type: "website",
+  },
 };
 
 export const dynamic = "force-dynamic";
@@ -27,9 +39,48 @@ export default async function PostJobPage({
   const isWorker = direction === "available_for_work";
 
   const guard = await checkPostingGuard();
+  if (!guard.ok && guard.reason === "not_signed_in" && isWorker) {
+    // A worker profile needs an account (it's edited and kept up to date).
+    redirect(`/signin?next=${encodeURIComponent("/post/job?direction=available_for_work")}`);
+  }
   if (!guard.ok && guard.reason === "not_signed_in") {
-    const nextPath = isWorker ? "/post/job?direction=available_for_work" : "/post/job";
-    redirect(`/signin?next=${encodeURIComponent(nextPath)}`);
+    // Hiring, signed out: the no-account quick form.
+    const supaAnon = createClient();
+    const { data: jobCats } = await supaAnon
+      .from("categories")
+      .select("id, slug, label")
+      .eq("pillar", "jobs")
+      .eq("active", true)
+      .order("sort_order");
+    const wanted = typeof sp.category === "string" ? sp.category : "";
+    const cat = resolveQuickCategory("job", wanted, jobCats ?? []);
+    return (
+      <div className="mx-auto max-w-xl px-4 py-8 sm:py-10">
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Post a job free</h1>
+        <p className="mt-2 text-base text-neutral-700">
+          No account, no fees. Post in under a minute. Workers and contractors contact you directly.
+        </p>
+        <div className="mt-6">
+          <QuickJobForm
+            action={postQuickJob}
+            kind="job"
+            category={cat?.slug ?? "jobs-other"}
+            utm={pickUtm(sp)}
+            turnstileSiteKey={turnstileSiteKey()}
+            descriptionLabel="What's the job?"
+            descriptionPlaceholder="e.g. Station hand for harvest, 6 weeks from November, must have a manual licence, accommodation provided"
+            submitLabel="Post my job"
+          />
+        </div>
+        <p className="mt-8 text-sm text-neutral-600">
+          Already have an account?{" "}
+          <Link href={`/signin?next=${encodeURIComponent("/post/job")}`} className="underline">
+            Sign in
+          </Link>{" "}
+          to post with pay, start date and tickets.
+        </p>
+      </div>
+    );
   }
   if (!guard.ok) {
     return (
