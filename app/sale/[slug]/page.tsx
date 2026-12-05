@@ -1,4 +1,5 @@
 import Link from "next/link";
+import PostedAt from "@/components/PostedAt";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -11,7 +12,6 @@ import EnquiryForm from "@/components/detail/EnquiryForm";
 import VendorTrustSection from "@/components/detail/VendorTrustSection";
 import ShareListingBar from "@/components/detail/ShareListingBar";
 import JsonLd from "@/components/seo/JsonLd";
-import { relativeTime } from "@/lib/format";
 import { buildDescription, buildTitle, breadcrumbJsonLd } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
@@ -238,8 +238,8 @@ export default async function SaleDetailPage({
 
       <p className="mt-2 text-sm text-neutral-600">
         {commodityLabel(d?.sub_category) ?? cat?.label ?? "—"} ·{" "}
-        {listing.state ? `${listing.postcode} ${listing.state}` : `Postcode ${listing.postcode}`} · Posted{" "}
-        {relativeTime(listing.created_at)} ·{" "}
+        {listing.state ? `${listing.postcode} ${listing.state}` : `Postcode ${listing.postcode}`} ·{" "}
+        <PostedAt date={listing.created_at} withDate /> ·{" "}
         {isExpiredOrFilled
           ? `Expired ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`
           : `Expires ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`}

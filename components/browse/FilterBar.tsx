@@ -23,7 +23,7 @@ export default function FilterBar({ action, postcode = "", children, resetHref }
     >
       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
         <label className="block">
-          <span className="block text-xs font-medium text-neutral-700">
+          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">
             Postcode (starts with)
           </span>
           <input

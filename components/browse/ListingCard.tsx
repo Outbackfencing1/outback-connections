@@ -1,8 +1,9 @@
 // components/browse/ListingCard.tsx — server component, used by all browse
 // pages. Shows 1-click direct Call / SMS / Email / Website buttons so
 // farmers and customers can reach vendors & contractors in 0 extra clicks.
+import PostedAt from "@/components/PostedAt";
 import Link from "next/link";
-import { kindLabel, listingHref, relativeTime, teaser } from "@/lib/format";
+import { kindLabel, listingHref, teaser } from "@/lib/format";
 import { formatListingDescription } from "@/lib/seo";
 import { formatPhoneHref, isAustralianMobile } from "@/lib/trust";
 import { formatJobRate, jobDirectionBadge, ticketLabel, travelRadiusLabel } from "@/lib/work-board";
@@ -178,7 +179,7 @@ export default function ListingCard({ listing }: { listing: Listing }) {
             : `Postcode ${listing.postcode}`}
           {radiusText ? ` (${radiusText})` : ""}
           {jobMeta?.experience_years ? ` · ${jobMeta.experience_years}+ yrs exp` : ""} ·{" "}
-          {relativeTime(listing.created_at)}
+          <PostedAt date={listing.created_at} dataSource={listing.data_source} />
         </p>
 
         {/* Easy-to-Compare Rural Job Comparison Strip (Pay, Duration/Type, Start, Accommodation, Travel) */}

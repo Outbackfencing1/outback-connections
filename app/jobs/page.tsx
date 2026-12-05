@@ -285,20 +285,20 @@ export default async function JobsBrowsePage({
       <div className="mt-4">
         <FilterBar action="/jobs" postcode={postcode} resetHref="/jobs">
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Looking for</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Looking for</span>
             <select
               name="direction"
               defaultValue={direction}
               className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm"
             >
-              <option value="">Both jobs &amp; available workers</option>
+              <option value="">Any: jobs and workers</option>
               <option value="available_for_work">Workers &amp; operators available</option>
               <option value="hiring">Farms &amp; businesses hiring</option>
             </select>
           </label>
 
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Role / Category</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Role / Category</span>
             <select
               name="category"
               defaultValue={category}
@@ -314,7 +314,7 @@ export default async function JobsBrowsePage({
           </label>
 
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Ticket / Skill</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Ticket / Skill</span>
             <select
               name="ticket"
               defaultValue={ticket}
@@ -330,13 +330,13 @@ export default async function JobsBrowsePage({
           </label>
 
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Pay / Rate type</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Pay / Rate type</span>
             <select
               name="pay_type"
               defaultValue={payType}
               className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm"
             >
-              <option value="">Any</option>
+              <option value="">Any pay type</option>
               <option value="hourly">Hourly</option>
               <option value="daily">Daily</option>
               <option value="weekly">Weekly</option>

@@ -12,7 +12,7 @@ import {
   socialMeta,
 } from "@/lib/seo";
 import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
-import { postedVerb } from "@/lib/format";
+import { absoluteDate, postedTitle, postedVerb } from "@/lib/format";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
 
 describe("browseRobots", () => {
@@ -178,15 +178,19 @@ describe("checkPostcodeInput", () => {
 });
 
 describe("postedVerb", () => {
-  it("says Added for rows we found online or imported", () => {
-    expect(postedVerb("scraped")).toBe("Added");
-    expect(postedVerb("imported")).toBe("Added");
-  });
-
-  it("says Posted for owner-posted rows", () => {
+  it("says Posted on every row (one consistent word)", () => {
+    expect(postedVerb("scraped")).toBe("Posted");
+    expect(postedVerb("imported")).toBe("Posted");
     expect(postedVerb("manual")).toBe("Posted");
     expect(postedVerb("claimed")).toBe("Posted");
     expect(postedVerb(null)).toBe("Posted");
+  });
+
+  it("gives an absolute date on hover, and says when a row was found online", () => {
+    expect(absoluteDate("2026-12-02T01:00:00Z")).toBe("2 Dec 2026");
+    expect(postedTitle("2026-12-02T01:00:00Z", "manual")).toBe("Posted 2 Dec 2026");
+    expect(postedTitle("2026-12-02T01:00:00Z", "scraped")).toMatch(/found online, not posted by the business/);
+    expect(absoluteDate("not a date")).toBe("");
   });
 });
 

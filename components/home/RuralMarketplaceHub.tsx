@@ -60,20 +60,20 @@ export default function RuralMarketplaceHub() {
 
           <form action="/jobs" method="get" className="mt-4 grid gap-2.5 sm:grid-cols-3">
             <label className="block">
-              <span className="block text-xs font-medium text-neutral-700">Looking for</span>
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Looking for</span>
               <select
                 name="direction"
                 defaultValue=""
                 className="mt-1 block w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm"
               >
-                <option value="">Workers &amp; jobs hiring</option>
+                <option value="">Any: jobs and workers</option>
                 <option value="available_for_work">Workers &amp; operators available</option>
                 <option value="hiring">Farms &amp; businesses hiring</option>
               </select>
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-neutral-700">Licence / skill</span>
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Licence / skill</span>
               <select
                 name="ticket"
                 defaultValue=""
@@ -89,7 +89,7 @@ export default function RuralMarketplaceHub() {
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-neutral-700">Postcode</span>
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Postcode</span>
               <div className="mt-1 flex gap-2">
                 <input
                   name="postcode"
@@ -174,20 +174,20 @@ export default function RuralMarketplaceHub() {
 
           <form action="/sale" method="get" className="mt-4 grid gap-2.5 sm:grid-cols-3">
             <label className="block">
-              <span className="block text-xs font-medium text-neutral-700">Side</span>
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Side</span>
               <select
                 name="side"
                 defaultValue=""
                 className="mt-1 block w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm"
               >
-                <option value="">For sale &amp; wanted</option>
+                <option value="">Any: for sale and wanted</option>
                 <option value="supply">For sale (Available)</option>
                 <option value="demand">Wanted to buy (Chasing)</option>
               </select>
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-neutral-700">Stock, crop or gear</span>
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Stock, crop or gear</span>
               <select
                 name="sub_category"
                 defaultValue=""
@@ -207,7 +207,7 @@ export default function RuralMarketplaceHub() {
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-neutral-700">Postcode</span>
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Postcode</span>
               <div className="mt-1 flex gap-2">
                 <input
                   name="postcode"
