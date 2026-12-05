@@ -10,16 +10,21 @@
 //
 // Writes, through the service role only:
 //   1. listings row, status 'draft' (invisible), data_source 'manual'
-//      (first-party: the farmer posted it), user_id null, the mobile in
-//      contact_phone (signed-in users only, as the form says), first name +
+//      (first-party: the farmer posted it), user_id null, NO contact
+//      columns (the public API key can read listings.contact_phone, so a
+//      mobile there would be public whatever the page shows), first name +
 //      utm tags + photo URLs in metadata;
 //   2. the service_details / job_details row;
-//   3. guest_post_contacts (private: full name, email, IP, user agent);
-//   4. photos into the listing-photos bucket;
+//   3. guest_post_contacts (private: full name, mobile, email, IP, user
+//      agent). Detail pages show the mobile to signed-in viewers from here
+//      (lib/guest-contact.ts), as the form says;
+//   4. photos into the listing-photos bucket, metadata (EXIF/GPS) stripped
+//      on the server first (lib/strip-image-metadata.ts);
 //   5. status -> 'active'.
 // If a step fails the row stays 'draft' (never shown, never hard-deleted)
 // and the farmer is asked to try again. Emails (help@, the poster's copy,
 // contractors in the region, search alerts) go out after the response.
+import { isIP } from "node:net";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
@@ -53,6 +58,7 @@ import { listingHref } from "@/lib/format";
 import { escapeHtml, NOTIFICATION_TO, sendEmail, DEFAULT_FROM } from "@/lib/email";
 import { logEvent } from "@/lib/analytics";
 import { notifyProvidersOfRequest } from "@/lib/request-notify";
+import { stripImageMetadata } from "@/lib/strip-image-metadata";
 import type { QuickPostState } from "@/components/posting/QuickJobForm";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
@@ -76,8 +82,9 @@ async function requestMeta(): Promise<{ ip: string | null; ua: string | null }> 
   const h = await headers();
   const xff = h.get("x-forwarded-for");
   const ip = (xff ? xff.split(",")[0]?.trim() : null) || h.get("x-real-ip") || null;
-  // inet column: keep only something that looks like an address.
-  const safeIp = ip && /^[0-9a-fA-F:.]{3,45}$/.test(ip) ? ip : null;
+  // inet column: keep only a real IPv4/IPv6 address (anything else would make
+  // the private insert fail and lose the post).
+  const safeIp = ip && isIP(ip) !== 0 ? ip : null;
   return { ip: safeIp, ua: (h.get("user-agent") || "").slice(0, 512) || null };
 }
 
@@ -195,7 +202,7 @@ export async function postQuickJob(_prev: QuickPostState, formData: FormData): P
       title,
       description,
       postcode: data.postcode,
-      contact_phone: data.mobile.display,
+      contact_phone: null,
       contact_email: null,
       policy_version_id: policyId,
       data_source: "manual",
@@ -253,14 +260,20 @@ export async function postQuickJob(_prev: QuickPostState, formData: FormData): P
     return fail(formData, TRY_AGAIN);
   }
 
-  // 4. photos (best effort: a failed upload never loses the job)
+  // 4. photos (best effort: a failed upload never loses the job). EXIF/GPS is
+  // stripped here whatever the browser did; a photo we can't clean is dropped.
   const photoUrls: string[] = [];
   for (const [i, p] of photos.entries()) {
+    const clean = stripImageMetadata(new Uint8Array(await p.arrayBuffer()), p.type);
+    if (!clean) {
+      console.error("[quick-post] photo dropped: not a well-formed", p.type);
+      continue;
+    }
     const ext = p.type === "image/png" ? "png" : p.type === "image/webp" ? "webp" : "jpg";
     const path = `${listingId}/${i + 1}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const { error: upErr } = await admin.storage
       .from(PHOTO_BUCKET)
-      .upload(path, Buffer.from(await p.arrayBuffer()), { contentType: p.type, upsert: false });
+      .upload(path, Buffer.from(clean), { contentType: p.type, upsert: false });
     if (upErr) {
       console.error("[quick-post] photo upload failed:", upErr.message);
       continue;

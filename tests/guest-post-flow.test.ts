@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   filledTooFast,
   guestTeamEmailText,
+  isQuickPost,
   parseQuickKind,
   quickConfirmationPath,
   quickPostDisplay,
@@ -98,6 +99,16 @@ describe("quickPostSchema + title", () => {
     const base = { name: "Sam", postcode: "2850", description: "x".repeat(30), email: "" };
     expect(quickPostSchema.safeParse({ ...base, mobile: "02 6365 2247" }).success).toBe(false);
     expect(quickPostSchema.safeParse({ ...base, mobile: "0412345678", website: "spam.example" }).success).toBe(false);
+  });
+});
+
+describe("isQuickPost", () => {
+  it("is true only for a first-party row posted through the quick form", () => {
+    expect(isQuickPost({ posted_via: "quick_form" }, "manual")).toBe(true);
+    expect(isQuickPost({ posted_via: "quick_form" }, "claimed")).toBe(true);
+    expect(isQuickPost({ posted_via: "quick_form" }, "scraped")).toBe(false);
+    expect(isQuickPost({ posted_via: "form" }, "manual")).toBe(false);
+    expect(isQuickPost(null, "manual")).toBe(false);
   });
 });
 

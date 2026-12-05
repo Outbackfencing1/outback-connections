@@ -9,6 +9,8 @@ import ContactBlock from "@/components/detail/ContactBlock";
 import ScrapedNotice from "@/components/detail/ScrapedNotice";
 import TradeOfferCard from "@/components/detail/TradeOfferCard";
 import QuickPostExtras from "@/components/detail/QuickPostExtras";
+import { isQuickPost } from "@/lib/guest-post";
+import { guestPosterMobile } from "@/lib/guest-contact";
 import EnquiryForm from "@/components/detail/EnquiryForm";
 import ExpiredListingBanner from "@/components/detail/ExpiredListingBanner";
 import FlagForm from "@/components/detail/FlagForm";
@@ -209,10 +211,16 @@ export default async function ServiceDetailPage({
   // on member-posted listings see direct phone/email.
   const publicBusinessPhone = !isUnclaimedScraped ? (business?.contact_phone ?? null) : null;
   const publicBusinessEmail = !isUnclaimedScraped ? (business?.contact_email ?? null) : null;
+  // A no-account post keeps its mobile in the private guest_post_contacts
+  // table; signed-in viewers of a live one get it from the server.
+  const guestMobile =
+    viewer && !isExpiredOrFilled && !listing.contact_phone && isQuickPost(listing.metadata, listing.data_source)
+      ? await guestPosterMobile(listing.id)
+      : null;
   const resolvedPhone = isUnclaimedScraped
     ? null
     : viewer
-      ? listing.contact_phone || publicBusinessPhone
+      ? listing.contact_phone || guestMobile || publicBusinessPhone
       : publicBusinessPhone;
   const resolvedEmail = isUnclaimedScraped
     ? null

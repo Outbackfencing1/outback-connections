@@ -2,14 +2,13 @@
 -- No-account job posts (QR inserts, paid ads): private poster details,
 -- a public bucket for job photos, and sign-up attribution.
 -- ============================================================
--- DRAFT: not applied. Josh approves the SQL and the dry-run counts first
--- (PR #31). Once applied, move this file to supabase/migrations/.
+-- Applied to production 5 Dec 2026 on Josh's OK (PR #31), via the Supabase
+-- MCP apply_migration (remote version = its apply time, not this filename).
 --
 -- 1. public.guest_post_contacts: the private half of a job posted without an
---    account. The public listing row (listings) carries only the first name
---    (in metadata.poster_first_name), postcode, description, and the mobile in
---    contact_phone (shown to signed-in users only, as the form says). The
---    full name, optional email, IP and user agent stay HERE: RLS on, no policy
+--    account. The public listing row (listings) carries the first name
+--    (in metadata.poster_first_name), postcode and description. The full
+--    name, mobile, optional email, IP and user agent stay HERE: RLS on, no policy
 --    for anon/authenticated, no grants to them. Staff read it through the
 --    service role (server actions only). Purged after 12 months, like
 --    listing_enquiries (purge_old_guest_post_contacts, run by the existing
@@ -31,9 +30,11 @@
 -- Rollback (exact):
 --   drop function if exists public.purge_old_guest_post_contacts();
 --   drop table if exists public.guest_post_contacts;
---   delete from storage.objects where bucket_id = 'listing-photos';  -- only if empty is wanted
---   delete from storage.buckets where id = 'listing-photos';
 --   alter table public.user_profiles drop column if exists signup_utm;
+--   Bucket: NOT by SQL. storage.protect_delete() blocks direct DELETE on
+--   storage.objects and storage.buckets, and a SQL delete would orphan the
+--   files. Use Dashboard > Storage > listing-photos > Empty bucket, then
+--   Delete bucket (or a service-role client: emptyBucket, then deleteBucket).
 -- ============================================================
 
 -- ---------- 1. private poster details ----------

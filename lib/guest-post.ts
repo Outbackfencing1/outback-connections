@@ -221,6 +221,17 @@ export function guestTeamEmailText(args: {
 }
 
 /**
+ * True for a first-party row posted through the no-account quick form. Its
+ * mobile is NOT in listings.contact_phone (the public API key can read that
+ * column); it lives only in guest_post_contacts, read by lib/guest-contact.ts.
+ */
+export function isQuickPost(metadata: unknown, dataSource: string | null | undefined): boolean {
+  if (dataSource !== "manual" && dataSource !== "claimed") return false;
+  if (!metadata || typeof metadata !== "object") return false;
+  return (metadata as Record<string, unknown>).posted_via === "quick_form";
+}
+
+/**
  * What a detail page may show from a quick post's metadata: the poster's first
  * name and photo URLs. Photos are only ever our own listing-photos bucket
  * (anything else in metadata is ignored), and only on first-party rows.
@@ -231,10 +242,8 @@ export function quickPostDisplay(
   supabaseUrl: string | undefined = process.env.NEXT_PUBLIC_SUPABASE_URL
 ): { firstName: string | null; photos: string[] } {
   const none = { firstName: null, photos: [] as string[] };
-  if (dataSource !== "manual" && dataSource !== "claimed") return none;
-  if (!metadata || typeof metadata !== "object") return none;
+  if (!isQuickPost(metadata, dataSource)) return none;
   const m = metadata as Record<string, unknown>;
-  if (m.posted_via !== "quick_form") return none;
   const name = typeof m.poster_first_name === "string" ? m.poster_first_name.trim().slice(0, 30) : "";
   const prefix = supabaseUrl ? `${supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/public/listing-photos/` : null;
   const photos = Array.isArray(m.photos)

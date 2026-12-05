@@ -1,10 +1,23 @@
 # Directory cleanup, December 2026 — dry-run report
 
 Read-only checks on the live database, 5 Dec 2026. **Nothing here has been applied.**
-The SQL is in `supabase/migrations/_drafts/`:
+The SQL is in `supabase/migrations/_drafts/` (revised 5 Dec after a review
+against live data; the revised drafts need Josh's OK again):
 
-- `20261205100000_directory_dedupe_dec2026.sql` — merges, WNS hide, flags
+- `20261205100000_directory_dedupe_dec2026.sql` — merges, re-points, WNS hide
+- `20261205100200_listing_review_flags.sql` — the staff-only worklist (45 rows)
 - `20261205100500_contractor_phone_guard.sql` — stops new duplicate phones
+
+What the review changed, and why:
+
+- The flags no longer go in `listings.metadata`. Anyone with the public API key
+  can read that column, and some notes are worked out from private scraped
+  phones. They go in a new staff-only table instead.
+- The first draft would have left 4 older closed rows and 1 business pointing
+  at a row it hides. The revised draft re-points them at the kept row, so every
+  chain stays one hop long.
+- The guard would have blocked the daily adopt-staff-posts cron. The revised
+  guard skips inactive source rows and a staff member's own public-form post.
 
 Phone numbers are not shown. "Same phone" means the two numbers give the
 same digits key (`phoneKey()` in `lib/au-mobile.ts`).
@@ -13,8 +26,10 @@ same digits key (`phoneKey()` in `lib/au-mobile.ts`).
 
 | Change | Rows |
 |---|---|
-| Duplicate listings hidden and pointed at the kept row (old URL 301s) | 24, in 22 groups |
+| Duplicate listings hidden and pointed at the kept row (old URL redirects, 308 permanent) | 24, in 22 groups |
 | Their businesses marked `merged` into the kept business | 24 |
+| Older closed rows that pointed at a hidden row, re-pointed at the kept row | 4 |
+| Business that pointed at a merged business, re-pointed at the kept business | 1 |
 | WNS Contracting listings hidden | 2 (+2 businesses hidden) |
 | Listings with no contact method | 0 (every live row has a phone or an email) |
 | Listings flagged for a person to check (still live) | 45 |
@@ -22,6 +37,21 @@ same digits key (`phoneKey()` in `lib/au-mobile.ts`).
 
 Nothing is hard-deleted. A hidden row keeps its data and a note of its old
 status, so each step can be undone (rollback SQL is in the draft's header).
+Each step checks it changed exactly the expected number of rows; if not, the
+whole migration rolls back and nothing changes.
+
+## Re-points (so no link points at a hidden row)
+
+| Pointed at (hidden) | Now points at (kept) | What it is |
+|---|---|---|
+| LST-KUHQSLHW | LST-DLXAG2D5 | LST-LKC3B9YD, a closed directory row |
+| LST-BBKTHHEP | LST-5BZBZUU5 | LST-PQ32GEP6, a closed first-party row |
+| LST-5TLSBHRH | LST-FFUALBRV | LST-PBZ59ZK4, a closed first-party row |
+| LST-P5KFZKCM | LST-EA483HA4 | LST-TX2T779Z, a closed first-party row |
+| BIZ-FPDL4SNS (West Shear, merged) | BIZ-5EX8B35D (West Shear, kept) | BIZ-5HLTNYFL, an earlier merged business |
+
+The redirect follows one hop, and only to a live row, so without these the
+four closed rows' old links would stop redirecting.
 
 ## Merges (kept row first)
 
@@ -63,7 +93,10 @@ history. The one enquiry in these groups (ACM Platinum) is on the kept row.
   Limit: if WNS is imported again under a new Google place id, a new row would
   appear. Re-imports of these two source keys will not bring them back.
 
-## Flag only (rows stay live; `metadata.review_flags`)
+## Flag only (rows stay live; staff-only `listing_review_flags` table)
+
+Only staff, admins and the service role can read the worklist. The SQL to read
+it and mark a row done is in the header of `20261205100200_listing_review_flags.sql`.
 
 **Not a fencing business, filed under Fencing contractor (21):** Rob Lee's
 Temporary Barricades For Hire, Beehive Mountain Foods, Paul's Tyres & Farm
@@ -119,6 +152,13 @@ regions data or the fallback is a separate change for Josh to approve.
 An AFTER INSERT trigger on `listing_sources` refuses a new directory row whose
 phone is already on a live contractor listing in the same category. Re-imports
 of rows we already have are never blocked (they take the upsert's update
-path). First-party posts are not blocked. Ali sees the clash in
+path). First-party posts are not blocked. Not checked: inactive source rows
+(the adopt-staff-posts cron writes one to keep a staff post's contact private),
+and a clash with a staff member's own public-form post (the same cron re-files
+those as directory rows). Only full 10-digit numbers count; 13 / 1300 / 1800
+numbers are shared by franchises. Ali sees the clash in
 /dashboard/directory/add as "duplicate_contractor_phone: ... LST-XXXXXXXX".
 The import preview (`preview_scraped_import`) does not yet warn about it.
+
+After the dedupe, 4 live pairs still share a phone in the same category. All 4
+are on the review worklist; the guard leaves existing rows alone.

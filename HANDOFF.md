@@ -13,11 +13,20 @@ Pushing to `main` deploys production. The 5 Dec work below is on a branch, not o
 Goal (Josh): a farmer scans a QR code on a box insert and posts a fencing job
 in under 60 seconds with no account. Paid ads land on the same form.
 
-**Nothing in the database has been changed.** Three migrations are drafts in
-`supabase/migrations/_drafts/`, each waiting for Josh's OK (his rule: see the
-SQL and a dry-run count first). The guest-post draft must be applied BEFORE
-this branch deploys, or posting fails at the private-contact insert (the
-listing stays a hidden draft and the farmer sees an error; nothing leaks).
+**Database: one migration applied, four drafts waiting.** On Josh's OK ("Yes,
+apply all three"), `20261205090000_guest_job_posts.sql` was applied to
+production on 5 Dec 2026 through the Supabase MCP (remote version
+`20261205043554`, its apply time) and moved out of `_drafts/`. Checked after:
+`guest_post_contacts` has RLS on and no anon/authenticated access, the purge
+function is not executable by them, the `listing-photos` bucket is public with
+a 2 MB cap and 3 image types, security advisors unchanged, 752 live listings.
+
+The other two were NOT applied. A read-only review against live data before
+applying found they would do harm as written (details under "Migration
+drafts"). They were revised, two new drafts were added, and all four need
+Josh's OK again. `20261205110000_quick_post_contact_private.sql` must be
+applied BEFORE this branch deploys, or every no-account post fails the
+`listings_contact_required` check (the farmer sees an error; nothing leaks).
 
 ### What the branch does
 
@@ -31,11 +40,19 @@ listing stays a hidden draft and the farmer sees an error; nothing leaks).
    Listing then publishes; `/post/posted` says "Posted — contractors will
    contact you"; help@ gets an email; the poster gets a copy if they gave an
    email. Signed in, the old full forms are unchanged.
-   - Farmer data: the mobile shows on the listing to signed-in users only
-     (same as every first-party post). Name/mobile/email/IP/consent go in the
-     new private `guest_post_contacts` table (service role only, purged after
-     12 months by the existing cron). Photos go in a public `listing-photos`
-     bucket and are only shown from that bucket's URL.
+   - Farmer data: the listing row carries NO contact column. Anon holds
+     column SELECT on `listings.contact_phone`/`contact_email` (granted 17 Oct,
+     `20261017064007`), so a mobile written there is readable with the public
+     API key whatever the page shows. Name/mobile/email/IP/consent go only in
+     the new private `guest_post_contacts` table (service role only, purged
+     after 12 months by the existing cron). The detail pages read the mobile
+     from there on the server and show it to signed-in viewers only
+     (`lib/guest-contact.ts`, `isQuickPost()`); JSON-LD never includes it. The
+     IP is stored only if it parses as one.
+   - Photos go in a public `listing-photos` bucket and are only shown from
+     that bucket's URL. The server strips EXIF/GPS, XMP and text chunks first
+     (`lib/strip-image-metadata.ts`, JPEG/PNG/WebP, tested); a file that isn't
+     a well-formed image of its declared type is dropped, not uploaded.
    - Optional account: a signed 30-day link ("Create an account to manage
      this job") -> `/post/claim` moves the job onto the new account. Never
      forced. Needs `URL_SIGNING_SECRET`.
@@ -74,10 +91,12 @@ listing stays a hidden draft and the farmer sees an error; nothing leaks).
    able to fetch a page to see its noindex. robots.txt is unchanged.
 8. **Directory cleanup: dry run only.** Report: `docs/DIRECTORY-DEDUPE-2026-12.md`.
    24 duplicates in 22 groups to merge into the most complete row (old URLs
-   301), WNS Contracting hidden, 0 rows without a contact method, 45 rows
-   flagged (non-fencing, pool/glass, location contradictions, shared phones,
-   wrong kind). Plus a trigger that refuses a NEW directory row whose phone is
-   already on a live contractor listing in the same category. Found on the
+   redirect, 308), 4 older closed rows and 1 business re-pointed so no link
+   points at a hidden row, WNS Contracting hidden, 0 rows without a contact
+   method, 45 rows on a staff-only worklist (non-fencing, pool/glass, location
+   contradictions, shared phones, wrong kind). Plus a trigger that refuses a
+   NEW directory row whose phone is already on a live contractor listing in
+   the same category. Found on the
    way: `regions.lga` is wrong for several postcodes (2800 -> "Dubbo"), and
    the description builder falls back to it, which is how Terence Kelly got
    "based in Dubbo". Not fixed here; needs Josh's call.
@@ -87,16 +106,48 @@ listing stays a hidden draft and the farmer sees an error; nothing leaks).
    per-board share cards. `/post/service/request` left the "guarded pages"
    list because it no longer needs an account.
 
-### Migration drafts (apply in this order, each after Josh's OK)
+### Migrations
 
-| Draft | What | Dry run (5 Dec) |
+| File | What | State / dry run (5 Dec) |
 |---|---|---|
-| `20261205090000_guest_job_posts.sql` | `guest_post_contacts` (private), purge function, `listing-photos` bucket, `user_profiles.signup_utm` | 0 existing rows change; +1 table, +1 function, +1 bucket, +1 nullable column on 18 profile rows |
-| `20261205100000_directory_dedupe_dec2026.sql` | merges, WNS hide, flags | 24 + 2 listings hidden, 24 businesses merged, 2 hidden, 45 flagged; 752 -> 726 live |
-| `20261205100500_contractor_phone_guard.sql` | `phone_key()`, index, AFTER INSERT trigger | 0 rows change |
+| `20261205090000_guest_job_posts.sql` | `guest_post_contacts` (private), purge function, `listing-photos` bucket, `user_profiles.signup_utm` | **APPLIED** 5 Dec (remote `20261205043554`). 0 existing rows changed |
+| `_drafts/20261205110000_quick_post_contact_private.sql` | widens `listings_contact_required` for first-party `posted_via = 'quick_form'` rows only | Draft, needs OK; **must go before deploy**. 0 rows change, 0 fail the new check |
+| `_drafts/20261205100000_directory_dedupe_dec2026.sql` | merges, re-points, WNS hide | Draft, needs OK. 24 businesses merged, 1 business + 4 listings re-pointed, 24 + 2 listings hidden, 2 businesses hidden; 752 -> 726 live |
+| `_drafts/20261205100200_listing_review_flags.sql` | staff-only worklist table + the 45 rows | Draft, needs OK. +1 table, 45 rows, 0 existing rows change |
+| `_drafts/20261205100500_contractor_phone_guard.sql` | `phone_key()`, index, AFTER INSERT trigger | Draft, needs OK. 0 rows change; adopt cron has 0 candidates today |
 
-When applied, move each out of `_drafts/` into `supabase/migrations/` in the
-same commit, as AGENTS.md requires.
+Why the first dedupe and guard drafts were not applied (pre-apply review):
+
+- Dedupe wrote the 45 review notes into `listings.metadata`, which anon can
+  read through the API, and some notes are worked out from private scraped
+  phones. Now a staff-only table (RLS: `current_user_is_staff()`).
+- Dedupe left 4 closed rows and 1 business pointing at rows it hides; the
+  redirect follows one hop to a live row only, so their links would break.
+  Now re-pointed, with the old target kept in `metadata.dedupe_repoint`.
+- Dedupe's updates didn't check their row counts. Each now raises (and rolls
+  everything back) unless it changed exactly the dry-run number.
+- The guard would have blocked the daily adopt-staff-posts cron (it writes an
+  inactive `listing_sources` row with the staff post's phone, and re-files a
+  staff post that clashes with itself). Now skips inactive source rows and
+  staff members' own public-form posts; only full 10-digit numbers count.
+
+When a draft is applied, move it out of `_drafts/` into `supabase/migrations/`
+in the same commit, as AGENTS.md requires.
+
+### Found on the way (pre-existing on `main`, NOT changed here; Josh's call)
+
+- **Scraped phones readable by anyone.** 361 live scraped listings carry a
+  phone in `listings.contact_phone`, and anon has column SELECT on it
+  (`20261017064007`). AGENTS.md rule 2 says scraped phones live only in
+  `listing_sources.raw_payload`. Pages hide them; the public API doesn't.
+  The same grant exposes the contact on 7 first-party posts and every member
+  post. Fix needs a migration (revoke the column grant, move scraped phones)
+  and a check of every anon read path.
+- **Two repo migrations never applied to prod:** `20261018171500` and
+  `20261019100000`.
+- **Signed-in users can execute** `run_seo_hygiene_backfill`,
+  `_seed_verified_regional_vendor` and `run_populate_empty_categories`.
+- **`regions.lga` gives the wrong town** for several postcodes (above).
 
 ### Known gaps
 
