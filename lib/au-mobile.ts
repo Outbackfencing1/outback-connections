@@ -60,8 +60,9 @@ export function phoneKey(input: unknown): string | null {
   if (d.startsWith("0061")) d = d.slice(2); // international dialling prefix
   if (d.startsWith("61") && d.length >= 11) d = `0${d.slice(2)}`;
   if (d.startsWith("00")) d = d.slice(1); // "+61 (0)2 ...": the kept trunk 0 becomes "00..."
-  // Australian numbers are 10 digits with the leading 0 (13xx/1300/1800 are
-  // business lines; keep them, they still identify a business).
+  // Australian numbers are 10 digits with the leading 0. 13xx/1300/1800 are
+  // business lines and stay in the key; the database duplicate-phone guard
+  // (contractor_phone_guard migration) ignores them, because franchises share them.
   if (d.length < 6 || d.length > 12) return null;
   return d;
 }

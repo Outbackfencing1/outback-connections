@@ -18,6 +18,7 @@ import { logEvent } from "@/lib/analytics";
 import { regionsForPostcodes } from "@/lib/regions";
 import { validateEnquiry } from "@/lib/enquiries";
 import { formatFencingJobSpecSummary } from "@/lib/fencing-job";
+import { isQuickPost } from "@/lib/guest-post";
 import type { EnquiryFailureCode } from "@/lib/enquiry-fallback";
 
 const BASE_URL =
@@ -97,7 +98,7 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
   const { data: listing } = await admin
     .from("listings")
     .select(
-      `id, title, slug, kind, vertical, status, expires_at, business_id, user_id, data_source, contact_email,
+      `id, title, slug, kind, vertical, status, expires_at, business_id, user_id, data_source, contact_email, metadata,
        category:categories(slug, label),
        business:businesses(claim_status, trading_name)`
     )
@@ -112,6 +113,9 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
     listing.data_source === "manual" ||
     listing.data_source === "claimed" ||
     (!!biz && biz.claim_status !== "unclaimed");
+  // A no-account post has no email on the listing (its mobile is private, in
+  // guest_post_contacts), so nothing goes out directly: a person forwards it.
+  const forward = !claimed || (isQuickPost(listing.metadata, listing.data_source) && !listing.contact_email);
 
   let regionState: string | null = null;
   if (v.value.postcode) {
@@ -160,7 +164,7 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
 
   // Team copy: always. This is the queue's inbox mirror.
   const teamText = [
-    `New enquiry ${reference} for ${listing.title} (${claimed ? "claimed" : "UNCLAIMED, forward it"}).`,
+    `New enquiry ${reference} for ${listing.title} (${!forward ? "claimed" : claimed ? "no-account post, forward it" : "UNCLAIMED, forward it"}).`,
     ``,
     `From: ${v.value.name}`,
     ...contactLines,
@@ -174,7 +178,7 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
   try {
     await sendEmail({
       to: NOTIFICATION_TO,
-      subject: `Enquiry ${reference}: ${listing.title}${claimed ? "" : " (forward)"}`,
+      subject: `Enquiry ${reference}: ${listing.title}${forward ? " (forward)" : ""}`,
       text: teamText,
       html: `<pre style="font-family:-apple-system,system-ui,sans-serif;white-space:pre-wrap;">${escapeHtml(teamText)}</pre>`,
       replyTo: v.value.email ?? undefined,

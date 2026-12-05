@@ -15,7 +15,7 @@ import VendorTrustSection from "@/components/detail/VendorTrustSection";
 import ShareListingBar from "@/components/detail/ShareListingBar";
 import TradeOfferCard from "@/components/detail/TradeOfferCard";
 import QuickPostExtras from "@/components/detail/QuickPostExtras";
-import { isQuickPost } from "@/lib/guest-post";
+import { shouldRevealGuestMobile } from "@/lib/guest-post";
 import { guestPosterMobile } from "@/lib/guest-contact";
 import JsonLd from "@/components/seo/JsonLd";
 import { kindLabel } from "@/lib/format";
@@ -189,7 +189,14 @@ export default async function JobDetailPage({
   // A no-account post keeps its mobile in the private guest_post_contacts
   // table; signed-in viewers of a live one get it from the server.
   const guestMobile =
-    viewer && !isExpiredOrFilled && !listing.contact_phone && isQuickPost(listing.metadata, listing.data_source)
+    shouldRevealGuestMobile({
+      signedIn: !!viewer,
+      expiredOrFilled: isExpiredOrFilled,
+      contactPhone: listing.contact_phone,
+      contactEmail: listing.contact_email,
+      metadata: listing.metadata,
+      dataSource: listing.data_source,
+    })
       ? await guestPosterMobile(listing.id)
       : null;
   const resolvedPhone = viewer

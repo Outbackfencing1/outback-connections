@@ -7,17 +7,20 @@
 -- through the public API key, and some notes are worked out from private
 -- scraped phones ("same phone as ..."). So they get their own table: RLS on,
 -- readable by staff (current_user_is_staff(): staff or admin) and the service
--- role only. The rows stay live; flagging changes nothing anyone else sees.
+-- role only. Flagging changes nothing anyone else sees. Rows that expire
+-- before this is applied are still flagged (status active or expired), so the
+-- count holds whenever it runs.
 --
 -- Read the worklist (SQL editor, or a future admin page):
 --   select l.anonymised_id, l.title, f.flag, f.note
 --     from public.listing_review_flags f
 --     join public.listings l on l.id = f.listing_id
---    where f.resolved_at is null and l.status = 'active'
+--    where f.resolved_at is null and l.status in ('active', 'expired')
 --    order by f.flag, l.title;
 -- Mark one done:
 --   update public.listing_review_flags
---      set resolved_at = now(), resolution = '<what was done>'
+--      set resolved_at = now(), resolved_by = auth.uid(), -- null in the SQL editor
+--          resolution = '<what was done>'
 --    where id = '<flag id>';
 --
 -- Dry run, live data 5 Dec 2026: +1 table, 45 rows inserted (21 not a fencing
@@ -134,9 +137,9 @@ begin
   select l.id, f.flag, f.note, 'dedupe-2026-12'
     from _flags f
     join public.listings l on l.anonymised_id = f.aid
-   where l.status = 'active';
+   where l.status in ('active', 'expired');  -- an expired row still needs checking before it is renewed
   get diagnostics n = row_count;
   if n <> 45 then
-    raise exception 'review flags: expected 45 live rows to flag, found %', n;
+    raise exception 'review flags: expected 45 rows to flag, found %', n;
   end if;
 end $$;

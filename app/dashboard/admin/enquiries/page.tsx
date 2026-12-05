@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { listingHref, relativeTime } from "@/lib/format";
+import { parseAuMobile } from "@/lib/au-mobile";
 import EnquiryRowActions from "./EnquiryRowActions";
 
 export const metadata = {
@@ -91,6 +92,9 @@ export default async function EnquiriesPage({
   // forward without leaving this page. Service role; admin-only page.
   const admin = createAdminClient();
   const privateContact = new Map<string, { phone: string | null; email: string | null }>();
+  // Listings posted through the no-account form: the contact shown is the
+  // poster's own (guest_post_contacts), not a contractor's.
+  const guestPosted = new Set<string>();
   if (admin && rows.length > 0) {
     const ids = Array.from(new Set(rows.map((r) => r.listing_id)));
     const { data: sources } = await admin
@@ -108,6 +112,21 @@ export default async function EnquiriesPage({
     for (const l of owned ?? []) {
       const cur = privateContact.get(l.id) ?? { phone: null, email: null };
       privateContact.set(l.id, { phone: l.contact_phone ?? cur.phone, email: l.contact_email ?? cur.email });
+    }
+    // A no-account post keeps its mobile out of listings (anon can read those
+    // columns); the team forwards applications to it from here.
+    const { data: guests } = await admin
+      .from("guest_post_contacts")
+      .select("listing_id, mobile, email")
+      .in("listing_id", ids);
+    for (const g of guests ?? []) {
+      const id = g.listing_id as string;
+      const cur = privateContact.get(id) ?? { phone: null, email: null };
+      guestPosted.add(id);
+      privateContact.set(id, {
+        phone: cur.phone ?? parseAuMobile(g.mobile as string | null)?.display ?? (g.mobile as string | null) ?? null,
+        email: cur.email ?? (g.email as string | null) ?? null,
+      });
     }
   }
 
@@ -190,7 +209,7 @@ export default async function EnquiriesPage({
                     ({claimed ? "claimed" : "unclaimed"})
                     {pc && (pc.phone || pc.email) ? (
                       <>
-                        {" "}· contractor (private): {[pc.phone, pc.email].filter(Boolean).join(" · ")}
+                        {" "}· {guestPosted.has(r.listing_id) ? "poster, no account (private)" : "contractor (private)"}: {[pc.phone, pc.email].filter(Boolean).join(" · ")}
                       </>
                     ) : (
                       <> · no contractor contact on file</>

@@ -10,7 +10,9 @@
 //            move any quote requests on it to the new row.
 //   hold  -> close it (not delete), move its phone/email into a private
 //            listing_sources row, and list it in the team email for a person
-//            to decide. A held row is never picked up again.
+//            to decide. A held row is never picked up again. Also held: a
+//            post whose ingest the database phone guard refuses (its phone is
+//            already on another live listing in the same category).
 // Then sweep: any already-closed staff post still carrying phone/email has
 // them moved into listing_sources and cleared from the listing.
 // Every listing must keep a phone, an email or a source URL
@@ -21,7 +23,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { authoriseCron } from "@/lib/cron-auth";
-import { closedOriginalSourceUrl, planStaffPost, type StaffPostRow } from "@/lib/staff-post-adoption";
+import {
+  closedOriginalSourceUrl,
+  duplicatePhoneHoldReason,
+  planStaffPost,
+  type StaffPostRow,
+} from "@/lib/staff-post-adoption";
 import { DEFAULT_FROM, NOTIFICATION_TO, escapeHtml, sendEmail } from "@/lib/email";
 import { listingHref } from "@/lib/format";
 
@@ -73,6 +80,36 @@ async function archiveContact(admin: SupabaseClient, row: ContactRow, now: strin
     active: false,
   });
   return error?.message ?? null;
+}
+
+/**
+ * Hold: close the post (not delete) for a person to decide, after moving its
+ * phone/email into the private archive row. A held row is never picked up
+ * again (the candidate query skips held_from_staff_post).
+ */
+async function holdPost(
+  admin: SupabaseClient,
+  row: ContactRow,
+  meta: Record<string, unknown> | undefined,
+  reasons: string[],
+  now: string
+): Promise<Outcome> {
+  const archiveErr = await archiveContact(admin, row, now);
+  if (archiveErr) return { id: row.id, title: row.title, verdict: "error", message: `contact not archived: ${archiveErr}` };
+  const { error } = await admin
+    .from("listings")
+    .update({
+      status: "closed",
+      closed_at: now,
+      contact_phone: null,
+      contact_email: null,
+      source_url: row.source_url ?? closedOriginalSourceUrl(row),
+      metadata: { ...meta, held_from_staff_post: { at: now, reasons } },
+    })
+    .eq("id", row.id);
+  return error
+    ? { id: row.id, title: row.title, verdict: "error", message: error.message }
+    : { id: row.id, title: row.title, verdict: "held", reasons };
 }
 
 export async function GET(req: NextRequest) {
@@ -144,27 +181,7 @@ export async function GET(req: NextRequest) {
   const outcomes: Outcome[] = [];
   for (const { row, p } of plan) {
     if (p.verdict === "hold") {
-      const archiveErr = await archiveContact(admin, row, now);
-      if (archiveErr) {
-        outcomes.push({ id: row.id, title: row.title, verdict: "error", message: `contact not archived: ${archiveErr}` });
-        continue;
-      }
-      const { error: e } = await admin
-        .from("listings")
-        .update({
-          status: "closed",
-          closed_at: now,
-          contact_phone: null,
-          contact_email: null,
-          source_url: row.source_url ?? closedOriginalSourceUrl(row),
-          metadata: { ...originalMeta.get(row.id), held_from_staff_post: { at: now, reasons: p.reasons } },
-        })
-        .eq("id", row.id);
-      outcomes.push(
-        e
-          ? { id: row.id, title: row.title, verdict: "error", message: e.message }
-          : { id: row.id, title: row.title, verdict: "held", reasons: p.reasons }
-      );
+      outcomes.push(await holdPost(admin, row, originalMeta.get(row.id), p.reasons, now));
       continue;
     }
 
@@ -188,7 +205,15 @@ export async function GET(req: NextRequest) {
     const ingested = data as { listing_id?: string; business_id?: string } | null;
     const newId = ingested?.listing_id;
     if (ingErr || !newId) {
-      outcomes.push({ id: row.id, title: row.title, verdict: "error", message: ingErr?.message ?? "no listing id" });
+      // The phone guard refused it: another live listing in this category
+      // already has the phone. The RPC rolled back, so nothing was written;
+      // hold the post for a person instead of failing on it every day.
+      const dupReason = duplicatePhoneHoldReason(ingErr?.message);
+      outcomes.push(
+        dupReason
+          ? await holdPost(admin, row, originalMeta.get(row.id), [dupReason], now)
+          : { id: row.id, title: row.title, verdict: "error", message: ingErr?.message ?? "no listing id" }
+      );
       continue;
     }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildDirectoryRecord } from "@/lib/directory-records";
 import {
   closedOriginalSourceUrl,
+  duplicatePhoneHoldReason,
   parseFoundOn,
   planStaffPost,
   screenStaffPost,
@@ -147,5 +148,20 @@ describe("closedOriginalSourceUrl", () => {
     expect(closedOriginalSourceUrl({ title: "Kings Fencing & Gates", postcode: "2800", state: null })).toBe(
       "https://www.google.com/search?q=Kings+Fencing+and+Gates+2800+NSW"
     );
+  });
+});
+
+describe("duplicatePhoneHoldReason", () => {
+  it("turns the phone guard's refusal into a hold reason naming the other listing", () => {
+    expect(
+      duplicatePhoneHoldReason("duplicate_contractor_phone: this phone is already on live listing LST-AB12CD34 in the same category")
+    ).toBe("same phone as live listing LST-AB12CD34 in this category: add anything new to that one");
+    expect(duplicatePhoneHoldReason("duplicate_contractor_phone")).toBe("same phone as another live listing in this category");
+  });
+
+  it("leaves every other error alone (it stays an error and is retried)", () => {
+    expect(duplicatePhoneHoldReason("connection reset")).toBeNull();
+    expect(duplicatePhoneHoldReason(null)).toBeNull();
+    expect(duplicatePhoneHoldReason(undefined)).toBeNull();
   });
 });

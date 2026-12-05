@@ -17,6 +17,7 @@ import {
 } from "@/lib/posting";
 import { saleSchema } from "@/lib/posting";
 import { dollarsToCents } from "@/lib/sale";
+import { contactColumns, isQuickPost, quickEditInput } from "@/lib/guest-post";
 
 /**
  * Edit a listing in place. Polymorphic on listing.kind. Verifies ownership
@@ -46,7 +47,7 @@ export async function editListing(formData: FormData): Promise<ActionResult> {
   // Load existing listing to get its kind + verify ownership
   const { data: existing } = await supabase
     .from("listings")
-    .select("id, kind, user_id, postcode, slug")
+    .select("id, kind, user_id, postcode, slug, metadata, data_source")
     .eq("id", id)
     .maybeSingle();
 
@@ -57,7 +58,11 @@ export async function editListing(formData: FormData): Promise<ActionResult> {
     return { ok: false, errors: { _: "That listing isn't yours" } };
   }
 
-  const raw = formDataToRecord(formData);
+  // A claimed no-account post may keep its mobile private (blank contacts).
+  const { input: raw, keepPrivateMobile } = quickEditInput(
+    formDataToRecord(formData),
+    isQuickPost(existing.metadata, existing.data_source)
+  );
   const admin = createAdminClient();
   if (!admin) {
     return { ok: false, errors: { _: "Edit isn't configured. Try again later." } };
@@ -86,8 +91,7 @@ export async function editListing(formData: FormData): Promise<ActionResult> {
         title: data.title,
         description: data.description,
         postcode: data.postcode,
-        contact_email: data.contact_email || null,
-        contact_phone: data.contact_phone || null,
+        ...contactColumns(data, keepPrivateMobile),
         contact_best_time: data.contact_best_time || null,
         side: data.direction === "available_for_work" ? "supply" : "demand",
       })
@@ -130,8 +134,7 @@ export async function editListing(formData: FormData): Promise<ActionResult> {
         title: data.title,
         description: data.description,
         postcode: data.postcode,
-        contact_email: data.contact_email || null,
-        contact_phone: data.contact_phone || null,
+        ...contactColumns(data, keepPrivateMobile),
         contact_best_time: data.contact_best_time || null,
         side: data.direction === "offering_truck" ? "supply" : "demand",
       })
@@ -168,8 +171,7 @@ export async function editListing(formData: FormData): Promise<ActionResult> {
         title: data.title,
         description: data.description,
         postcode: data.postcode,
-        contact_email: data.contact_email || null,
-        contact_phone: data.contact_phone || null,
+        ...contactColumns(data, keepPrivateMobile),
         contact_best_time: data.contact_best_time || null,
         side: data.side,
       })
@@ -210,8 +212,7 @@ export async function editListing(formData: FormData): Promise<ActionResult> {
         title: data.title,
         description: data.description,
         postcode: data.postcode,
-        contact_email: data.contact_email || null,
-        contact_phone: data.contact_phone || null,
+        ...contactColumns(data, keepPrivateMobile),
         contact_best_time: data.contact_best_time || null,
       })
       .eq("id", id);

@@ -28,14 +28,21 @@
 --     - inactive source rows (active = false). The adopt-staff-posts cron
 --       writes one to archive a staff post's contact privately; it is not a
 --       directory row;
---     - a clash with a staff member's own public-form post. The same cron
---       re-files those as unclaimed directory rows (ingest first, then it
---       closes the original), so the original must not count as a duplicate.
---       Mirrors the cron's own selection: data_source 'manual', owned by a
---       non-admin staff or directory-contributor account;
---     - 13 / 1300 / 1800 numbers and anything that isn't a full 10-digit
---       Australian number: franchises share those, so they don't identify one
---       business;
+--     - a clash with a staff member's own public-form post while the cron can
+--       still pick it up: active, data_source 'manual', owned by a non-admin
+--       staff or directory-contributor account (the cron's own selection). The
+--       cron ingests the re-filed row first and closes the original after, so
+--       the original must not count as a duplicate of its own copy. If a THIRD
+--       live row in the category has the phone, the guard still refuses the
+--       ingest, and the cron now holds the staff post for a person
+--       (app/api/cron/adopt-staff-posts/route.ts, PR #31). Non-admin staff
+--       have been sent to /dashboard/directory/add instead of the public
+--       offering form since 2 Oct 2026 (d959f86); 0 such posts are live today;
+--     - anything that isn't an 02/03/04/07/08 number (landline or mobile, 10
+--       digits). 13 / 1300 / 1800 numbers are shared by franchises, so they
+--       don't identify one business. That also means the guard would NOT have
+--       caught one of the 5 Dec duplicates (Sunset Fencing, two rows on one
+--       1300 number): name-and-town checks and the review worklist find those;
 --     - other categories: one business can honestly offer two services (an
 --       earthmover who also fences). Same phone + same category is the
 --       duplicate pattern;
@@ -44,6 +51,11 @@
 --     - changes on the UPDATE path (a re-import that moves a row to another
 --       category, an admin status change). Inserts are where duplicates came
 --       from.
+--   * It does not lock. Two inserts with the same phone in transactions that
+--     overlap can both pass, because neither sees the other's row until it
+--     commits. Staff add rows one at a time and the bulk import calls the RPC
+--     one row after another, so this needs two people adding the same business
+--     in the same second; a later duplicate check would catch it.
 --
 -- public.phone_key() mirrors phoneKey() in lib/au-mobile.ts; keep the two in
 -- step (tests/guest-posting-libs.test.ts covers the TypeScript side).
@@ -52,8 +64,9 @@
 -- inserts). Objects: +2 functions, +1 expression index on listing_sources
 -- (1,020 rows with a phone key), +1 trigger. After the dedupe migration, 4
 -- live pairs still share a phone in the same category (all 4 on the review
--- worklist); the guard leaves them alone. The adopt cron has 0 candidates
--- today.
+-- worklist); the guard leaves them alone. The staff-post exemption covers 0
+-- live rows today (1 non-admin staff account, 0 active manual offerings), and
+-- the adopt cron has 0 candidates.
 --
 -- Rollback (exact):
 --   drop trigger if exists listing_sources_duplicate_phone_guard on public.listing_sources;
@@ -120,13 +133,16 @@ begin
      and o.category_id = v_cat
      and o.status in ('active', 'pending_review', 'pending_verification')
      and o.canonical_listing_id is null
-     -- a staff member's public-form post, which the adopt cron is re-filing
+     -- a staff member's public-form post that the adopt cron will re-file
+     -- (the cron's selection: active, manual, non-admin staff or contributor)
      and not (
        o.data_source = 'manual'
-       and o.user_id in (
-         select p.user_id
+       and o.status = 'active'
+       and exists (
+         select 1
            from public.user_profiles p
-          where (coalesce(p.is_staff, false) or coalesce(p.directory_contributor, false))
+          where p.user_id = o.user_id
+            and (coalesce(p.is_staff, false) or coalesce(p.directory_contributor, false))
             and not coalesce(p.is_admin, false)))
      and (
        o.id in (

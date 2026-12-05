@@ -22,11 +22,18 @@ function is not executable by them, the `listing-photos` bucket is public with
 a 2 MB cap and 3 image types, security advisors unchanged, 752 live listings.
 
 The other two were NOT applied. A read-only review against live data before
-applying found they would do harm as written (details under "Migration
-drafts"). They were revised, two new drafts were added, and all four need
-Josh's OK again. `20261205110000_quick_post_contact_private.sql` must be
-applied BEFORE this branch deploys, or every no-account post fails the
+applying found they would do harm as written (details under "Migrations").
+They were revised, two new drafts were added, a second review found more, and
+all four need Josh's OK again. `20261205110000_quick_post_contact_private.sql`
+must be applied BEFORE this branch deploys, or every no-account post fails the
 `listings_contact_required` check (the farmer sees an error; nothing leaks).
+**The dedupe must be applied before 17 Dec 2026 17:45 UTC (end of Thu 17 Dec
+AEDT)**: then its first duplicate's clock runs out and the migration aborts
+(safe, but the dry run must be redone).
+
+Applied file vs remote version: the MCP records a migration under its apply
+time, so `20261205090000_guest_job_posts.sql` shows as `20261205043554` in
+`supabase migration list`. Same migration; don't re-apply it.
 
 ### What the branch does
 
@@ -48,11 +55,20 @@ applied BEFORE this branch deploys, or every no-account post fails the
      after 12 months by the existing cron). The detail pages read the mobile
      from there on the server and show it to signed-in viewers only
      (`lib/guest-contact.ts`, `isQuickPost()`); JSON-LD never includes it. The
-     IP is stored only if it parses as one.
+     IP is stored only if it parses as one (`lib/request-ip.ts`). The row
+     builders (`quickListingInsert`, `quickPublishPatch` in
+     `lib/guest-post.ts`) are tested to carry no mobile, email or surname.
+   - Quote requests on a no-account post go to help@ marked "(forward)": a
+     person forwards them. The admin enquiries page shows the poster's private
+     mobile/email from `guest_post_contacts` (staff only). After `/post/claim`
+     the owner can edit the job and leave Email and Phone blank to keep the
+     mobile private; anything typed there is saved and shown instead.
    - Photos go in a public `listing-photos` bucket and are only shown from
-     that bucket's URL. The server strips EXIF/GPS, XMP and text chunks first
-     (`lib/strip-image-metadata.ts`, JPEG/PNG/WebP, tested); a file that isn't
-     a well-formed image of its declared type is dropped, not uploaded.
+     that bucket's URL. The server keeps only the parts needed to draw the
+     image (`lib/strip-image-metadata.ts`, an allowlist per format), so
+     EXIF/GPS, XMP, C2PA, text and unknown chunks go. A file that isn't a
+     well-formed still image of its declared type (animated WebP included) is
+     dropped, not uploaded.
    - Optional account: a signed 30-day link ("Create an account to manage
      this job") -> `/post/claim` moves the job onto the new account. Never
      forced. Needs `URL_SIGNING_SECRET`.
@@ -91,12 +107,14 @@ applied BEFORE this branch deploys, or every no-account post fails the
    able to fetch a page to see its noindex. robots.txt is unchanged.
 8. **Directory cleanup: dry run only.** Report: `docs/DIRECTORY-DEDUPE-2026-12.md`.
    24 duplicates in 22 groups to merge into the most complete row (old URLs
-   redirect, 308), 4 older closed rows and 1 business re-pointed so no link
-   points at a hidden row, WNS Contracting hidden, 0 rows without a contact
+   redirect, 308), 5 older closed rows and 1 business re-pointed so no link
+   points at a hidden row, 5 kept rows given a duplicate's later expiry, WNS
+   Contracting hidden, 0 rows without a contact
    method, 45 rows on a staff-only worklist (non-fencing, pool/glass, location
    contradictions, shared phones, wrong kind). Plus a trigger that refuses a
    NEW directory row whose phone is already on a live contractor listing in
-   the same category. Found on the
+   the same category (when it refuses the adopt-staff-posts cron, the cron
+   now holds that staff post for a person). Found on the
    way: `regions.lga` is wrong for several postcodes (2800 -> "Dubbo"), and
    the description builder falls back to it, which is how Terence Kelly got
    "based in Dubbo". Not fixed here; needs Josh's call.
@@ -111,10 +129,10 @@ applied BEFORE this branch deploys, or every no-account post fails the
 | File | What | State / dry run (5 Dec) |
 |---|---|---|
 | `20261205090000_guest_job_posts.sql` | `guest_post_contacts` (private), purge function, `listing-photos` bucket, `user_profiles.signup_utm` | **APPLIED** 5 Dec (remote `20261205043554`). 0 existing rows changed |
-| `_drafts/20261205110000_quick_post_contact_private.sql` | widens `listings_contact_required` for first-party `posted_via = 'quick_form'` rows only | Draft, needs OK; **must go before deploy**. 0 rows change, 0 fail the new check |
-| `_drafts/20261205100000_directory_dedupe_dec2026.sql` | merges, re-points, WNS hide | Draft, needs OK. 24 businesses merged, 1 business + 4 listings re-pointed, 24 + 2 listings hidden, 2 businesses hidden; 752 -> 726 live |
-| `_drafts/20261205100200_listing_review_flags.sql` | staff-only worklist table + the 45 rows | Draft, needs OK. +1 table, 45 rows, 0 existing rows change |
-| `_drafts/20261205100500_contractor_phone_guard.sql` | `phone_key()`, index, AFTER INSERT trigger | Draft, needs OK. 0 rows change; adopt cron has 0 candidates today |
+| `_drafts/20261205110000_quick_post_contact_private.sql` | widens `listings_contact_required` for first-party `posted_via = 'quick_form'` rows only | Draft, needs OK; **must go before deploy**. 0 of 1,029 rows fail the new check. SQL test: `supabase/tests/listings_contact_required.sql` (disposable database only) |
+| `_drafts/20261205100000_directory_dedupe_dec2026.sql` | merges, re-points, expiry, WNS hide | Draft, needs OK; **apply before 17 Dec 17:45 UTC**. 24 businesses merged, 1 business + 5 listings re-pointed, 5 kept rows' expiry extended, 24 + 2 listings hidden, 2 businesses hidden; 752 -> 726 live |
+| `_drafts/20261205100200_listing_review_flags.sql` | staff-only worklist table + the 45 rows | Draft, needs OK. +1 table, 45 rows (active or expired; all 45 active today), 0 existing rows change |
+| `_drafts/20261205100500_contractor_phone_guard.sql` | `phone_key()`, index, AFTER INSERT trigger | Draft, needs OK. 0 rows change; staff-post exemption covers 0 rows; adopt cron has 0 candidates today |
 
 Why the first dedupe and guard drafts were not applied (pre-apply review):
 
@@ -129,7 +147,34 @@ Why the first dedupe and guard drafts were not applied (pre-apply review):
 - The guard would have blocked the daily adopt-staff-posts cron (it writes an
   inactive `listing_sources` row with the staff post's phone, and re-files a
   staff post that clashes with itself). Now skips inactive source rows and
-  staff members' own public-form posts; only full 10-digit numbers count.
+  staff members' own public-form posts; only 02/03/04/07/08 numbers count.
+
+What the second review (5 Dec, before asking Josh again) changed:
+
+- **Contact check had a NULL hole.** `metadata->>'posted_via' = 'quick_form'`
+  is NULL when the key is missing, and a CHECK passes on NULL, so every
+  first-party row without the key could have skipped the contact rule. Now
+  `metadata @> '{"posted_via":"quick_form"}'`, which is never NULL.
+- **Dedupe:** a fifth re-point (a West Shear staff post two hops from a hidden
+  row); kept rows take a duplicate's later expiry (5 rows), or the business
+  would drop out months early; the first check also needs unexpired rows and
+  unmerged businesses; the apply deadline above.
+- **Flags:** count active or expired rows, since one flagged row expires on
+  17 Dec.
+- **Guard:** the staff-post exemption matches the cron exactly (active only);
+  when a third live row has the phone, the cron now holds the staff post
+  instead of failing daily (`duplicatePhoneHoldReason()`); the header now says
+  the guard would have missed the Sunset Fencing 1300 duplicate and doesn't
+  lock.
+- **Code:** the photo stripper switched from a blocklist to an allowlist (PNG
+  `caBX`/`zxIf`, WebP `C2PA` and a non-JFIF JPEG APP0 were getting through);
+  new tests for the row builders, the mobile reveal rule, the edit form and
+  the IP parser.
+
+To renew a kept row later, re-add it under the kept row's own source platform
+and name. A re-add under a hidden duplicate's key finds the hidden row and
+leaves it alone ('preserved_moderation'). For PTP (LST-PFQQENF4) that's
+platform "public directory" (yellow_pages), not "web".
 
 When a draft is applied, move it out of `_drafts/` into `supabase/migrations/`
 in the same commit, as AGENTS.md requires.
@@ -154,7 +199,13 @@ in the same commit, as AGENTS.md requires.
 - Search alerts have no confirm-your-email step.
 - Magic links go by email only (no SMS provider).
 - The import preview doesn't warn about a duplicate phone yet; the guard
-  only stops it on write.
+  only stops it on write, and the bulk import counts that row as failed
+  without saying why.
+- The guard doesn't lock: two people adding the same business in the same
+  second could both get through.
+- The member edit form needs a 30-character description; the quick form
+  takes 20. A claimed quick post with a short description must be lengthened
+  before its first edit saves.
 
 ---
 

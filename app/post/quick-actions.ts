@@ -24,7 +24,6 @@
 // If a step fails the row stays 'draft' (never shown, never hard-deleted)
 // and the farmer is asked to try again. Emails (help@, the poster's copy,
 // contractors in the region, search alerts) go out after the response.
-import { isIP } from "node:net";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
@@ -46,12 +45,15 @@ import {
   QUICK_PHOTO_MAX,
   QUICK_PILLAR,
   quickConfirmationPath,
+  quickListingInsert,
   quickPostSchema,
+  quickPublishPatch,
   quickReference,
   quickTitle,
   resolveQuickCategory,
   type QuickPostKind,
 } from "@/lib/guest-post";
+import { clientIpFromHeaders } from "@/lib/request-ip";
 import { verifyTurnstile, TURNSTILE_FIELD } from "@/lib/turnstile";
 import { pickUtm, type Utm } from "@/lib/utm";
 import { listingHref } from "@/lib/format";
@@ -80,12 +82,8 @@ function echo(fd: FormData): Record<string, string> {
 
 async function requestMeta(): Promise<{ ip: string | null; ua: string | null }> {
   const h = await headers();
-  const xff = h.get("x-forwarded-for");
-  const ip = (xff ? xff.split(",")[0]?.trim() : null) || h.get("x-real-ip") || null;
-  // inet column: keep only a real IPv4/IPv6 address (anything else would make
-  // the private insert fail and lose the post).
-  const safeIp = ip && isIP(ip) !== 0 ? ip : null;
-  return { ip: safeIp, ua: (h.get("user-agent") || "").slice(0, 512) || null };
+  // inet column: only a real IPv4/IPv6 address (lib/request-ip.ts).
+  return { ip: clientIpFromHeaders(h), ua: (h.get("user-agent") || "").slice(0, 512) || null };
 }
 
 function fail(fd: FormData, message: string, field = "_"): QuickPostState {
@@ -188,32 +186,24 @@ export async function postQuickJob(_prev: QuickPostState, formData: FormData): P
   const utm: Utm = pickUtm(formData);
   const title = quickTitle(kind, category.label, data.description);
   const description = publicDescription(data.description);
-  const vertical = kind === "job" ? "job" : "service";
 
-  // 1. listing, invisible until everything else is in place
+  // 1. listing, invisible until everything else is in place (no contact
+  // column: see quickListingInsert)
   const { data: inserted, error: insErr } = await admin
     .from("listings")
-    .insert({
-      user_id: null,
-      kind,
-      vertical,
-      side: "demand",
-      category_id: category.id,
-      title,
-      description,
-      postcode: data.postcode,
-      contact_phone: null,
-      contact_email: null,
-      policy_version_id: policyId,
-      data_source: "manual",
-      status: "draft",
-      slug: `pending-${data.postcode}-${Math.random().toString(36).slice(2, 10)}`,
-      metadata: {
-        posted_via: "quick_form",
-        poster_first_name: firstName(data.name),
-        ...(Object.keys(utm).length ? { utm } : {}),
-      },
-    })
+    .insert(
+      quickListingInsert({
+        kind,
+        categoryId: category.id,
+        title,
+        description,
+        postcode: data.postcode,
+        policyVersionId: policyId,
+        posterName: data.name,
+        utm,
+        pendingSlug: `pending-${data.postcode}-${Math.random().toString(36).slice(2, 10)}`,
+      })
+    )
     .select("id, anonymised_id")
     .single();
   if (insErr || !inserted) {
@@ -285,15 +275,7 @@ export async function postQuickJob(_prev: QuickPostState, formData: FormData): P
   // 5. live
   const { error: liveErr } = await admin
     .from("listings")
-    .update({
-      status: "active",
-      metadata: {
-        posted_via: "quick_form",
-        poster_first_name: firstName(data.name),
-        ...(Object.keys(utm).length ? { utm } : {}),
-        ...(photoUrls.length ? { photos: photoUrls } : {}),
-      },
-    })
+    .update(quickPublishPatch({ posterName: data.name, utm, photoUrls }))
     .eq("id", listingId);
   if (liveErr) {
     console.error("[quick-post] publish failed:", liveErr.message);

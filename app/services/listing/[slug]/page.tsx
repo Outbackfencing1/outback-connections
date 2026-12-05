@@ -9,7 +9,7 @@ import ContactBlock from "@/components/detail/ContactBlock";
 import ScrapedNotice from "@/components/detail/ScrapedNotice";
 import TradeOfferCard from "@/components/detail/TradeOfferCard";
 import QuickPostExtras from "@/components/detail/QuickPostExtras";
-import { isQuickPost } from "@/lib/guest-post";
+import { shouldRevealGuestMobile } from "@/lib/guest-post";
 import { guestPosterMobile } from "@/lib/guest-contact";
 import EnquiryForm from "@/components/detail/EnquiryForm";
 import ExpiredListingBanner from "@/components/detail/ExpiredListingBanner";
@@ -214,7 +214,14 @@ export default async function ServiceDetailPage({
   // A no-account post keeps its mobile in the private guest_post_contacts
   // table; signed-in viewers of a live one get it from the server.
   const guestMobile =
-    viewer && !isExpiredOrFilled && !listing.contact_phone && isQuickPost(listing.metadata, listing.data_source)
+    shouldRevealGuestMobile({
+      signedIn: !!viewer,
+      expiredOrFilled: isExpiredOrFilled,
+      contactPhone: listing.contact_phone,
+      contactEmail: listing.contact_email,
+      metadata: listing.metadata,
+      dataSource: listing.data_source,
+    })
       ? await guestPosterMobile(listing.id)
       : null;
   const resolvedPhone = isUnclaimedScraped

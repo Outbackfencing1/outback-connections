@@ -1,8 +1,14 @@
 # Directory cleanup, December 2026 — dry-run report
 
 Read-only checks on the live database, 5 Dec 2026. **Nothing here has been applied.**
-The SQL is in `supabase/migrations/_drafts/` (revised 5 Dec after a review
-against live data; the revised drafts need Josh's OK again):
+The SQL is in `supabase/migrations/_drafts/` (revised twice on 5 Dec after two
+read-only reviews against live data; the revised drafts need Josh's OK again).
+
+**Apply the dedupe before 17 Dec 2026 17:45 UTC (Fri 18 Dec 04:45 AEDT), in
+practice by the end of Thu 17 Dec.** Then the first duplicate's clock runs out
+(LST-QJZWVVR5), the migration's first check counts 23 instead of 24, and the
+whole migration aborts. Nothing would be half-applied, but the dry run would
+have to be redone.
 
 - `20261205100000_directory_dedupe_dec2026.sql` — merges, re-points, WNS hide
 - `20261205100200_listing_review_flags.sql` — the staff-only worklist (45 rows)
@@ -19,6 +25,25 @@ What the review changed, and why:
 - The guard would have blocked the daily adopt-staff-posts cron. The revised
   guard skips inactive source rows and a staff member's own public-form post.
 
+The second review changed:
+
+- A fifth re-point. LST-WV7NDWQQ (a West Shear staff post the cron re-filed)
+  points at LST-LKC3B9YD, the closed West Shear row, which points at the row
+  being hidden. Both now point straight at the kept row.
+- A kept row takes its group's latest expiry when a duplicate would have
+  outlived it (5 rows). Without that, hiding a duplicate that runs to October
+  2027 behind a kept row that expires in January would drop the business 9
+  months early, and the redirects into it would stop.
+- The first check also requires every row to be unexpired and neither business
+  to be merged already, so it aborts rather than merging stale data.
+- The flags count rows that are active or expired, so a row that expires
+  before the migration runs is still flagged (one flagged row expires on 17
+  Dec).
+- The guard's staff-post exemption now matches the cron exactly (active rows
+  only). When a third live row has the phone, the guard refuses the cron's
+  ingest; the cron now holds that post for a person instead of failing on it
+  every day.
+
 Phone numbers are not shown. "Same phone" means the two numbers give the
 same digits key (`phoneKey()` in `lib/au-mobile.ts`).
 
@@ -28,7 +53,8 @@ same digits key (`phoneKey()` in `lib/au-mobile.ts`).
 |---|---|
 | Duplicate listings hidden and pointed at the kept row (old URL redirects, 308 permanent) | 24, in 22 groups |
 | Their businesses marked `merged` into the kept business | 24 |
-| Older closed rows that pointed at a hidden row, re-pointed at the kept row | 4 |
+| Older closed rows that pointed at a hidden row (or at a row that points at one), re-pointed at the kept row | 5 |
+| Kept rows given a duplicate's later expiry | 5 (PFQQENF4, FFUALBRV, N5Y4ZMUR, JDPYWNRY, E4KPGHVD) |
 | Business that pointed at a merged business, re-pointed at the kept business | 1 |
 | WNS Contracting listings hidden | 2 (+2 businesses hidden) |
 | Listings with no contact method | 0 (every live row has a phone or an email) |
@@ -45,13 +71,15 @@ whole migration rolls back and nothing changes.
 | Pointed at (hidden) | Now points at (kept) | What it is |
 |---|---|---|
 | LST-KUHQSLHW | LST-DLXAG2D5 | LST-LKC3B9YD, a closed directory row |
+| LST-LKC3B9YD (closed, re-pointed above) | LST-DLXAG2D5 | LST-WV7NDWQQ, a staff post the cron re-filed |
 | LST-BBKTHHEP | LST-5BZBZUU5 | LST-PQ32GEP6, a closed first-party row |
 | LST-5TLSBHRH | LST-FFUALBRV | LST-PBZ59ZK4, a closed first-party row |
 | LST-P5KFZKCM | LST-EA483HA4 | LST-TX2T779Z, a closed first-party row |
 | BIZ-FPDL4SNS (West Shear, merged) | BIZ-5EX8B35D (West Shear, kept) | BIZ-5HLTNYFL, an earlier merged business |
 
 The redirect follows one hop, and only to a live row, so without these the
-four closed rows' old links would stop redirecting.
+five closed rows' old links would stop redirecting. After this every chain is
+one hop long.
 
 ## Merges (kept row first)
 
@@ -154,11 +182,20 @@ phone is already on a live contractor listing in the same category. Re-imports
 of rows we already have are never blocked (they take the upsert's update
 path). First-party posts are not blocked. Not checked: inactive source rows
 (the adopt-staff-posts cron writes one to keep a staff post's contact private),
-and a clash with a staff member's own public-form post (the same cron re-files
-those as directory rows). Only full 10-digit numbers count; 13 / 1300 / 1800
-numbers are shared by franchises. Ali sees the clash in
-/dashboard/directory/add as "duplicate_contractor_phone: ... LST-XXXXXXXX".
-The import preview (`preview_scraped_import`) does not yet warn about it.
+and a clash with a staff member's own active public-form post (the same cron
+re-files those as directory rows). If a third live row has the phone, the
+guard refuses the cron's ingest and the cron holds the staff post for a person.
+
+Only 02/03/04/07/08 numbers count; 13 / 1300 / 1800 numbers are shared by
+franchises. So the guard would **not** have caught the Sunset Fencing
+duplicate above, which shares a 1300 number. Name-and-town checks and the
+review worklist find those.
+
+It does not lock: two people adding the same business in the same second could
+both get through. Ali sees a clash in /dashboard/directory/add as
+"duplicate_contractor_phone: ... LST-XXXXXXXX". The import preview
+(`preview_scraped_import`) does not yet warn about it, and the bulk import
+counts the row as failed without showing why.
 
 After the dedupe, 4 live pairs still share a phone in the same category. All 4
 are on the review worklist; the guard leaves existing rows alone.

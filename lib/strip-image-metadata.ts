@@ -6,8 +6,11 @@
 // original when it can't decode one, and a no-JavaScript post sends the
 // original as is. So the server always strips too.
 //
-// Pure byte surgery, no image decoding: the pixels are untouched. Returns
-// null when the bytes are not a well-formed file of the declared type; the
+// Pure byte surgery, no image decoding: the pixels are untouched. Each format
+// keeps only the parts it knows are image data or colour information (an
+// allowlist), so a chunk we have never heard of, e.g. a C2PA manifest that
+// can carry GPS, is dropped too. Returns null when the bytes are not a
+// well-formed file of the declared type (or are an animated WebP); the
 // caller then drops that photo rather than upload something it couldn't clean.
 // (Dropping a JPEG's EXIF also drops its orientation tag; a photo the browser
 // couldn't re-encode may then show on its side. Better than a GPS leak.)
@@ -50,12 +53,17 @@ function concat(parts: Uint8Array[]): Uint8Array {
 }
 
 // ---------------------------------------------------------------- JPEG
-// Keep: APP0 (JFIF), APP2 only when it is an ICC colour profile, APP14
-// (Adobe colour transform), and every non-APP segment. Drop: APP1 (EXIF,
-// XMP), other APP2 (FlashPix), APP3-APP13 (incl. APP13 Photoshop/IPTC),
+// Keep: APP0 only when it is JFIF/JFXX, APP2 only when it is an ICC colour
+// profile, APP14 (Adobe colour transform), and every non-APP segment (tables,
+// frame and scan headers). Drop: other APP0, APP1 (EXIF, XMP), other APP2
+// (FlashPix, MPF), APP3-APP13 (incl. APP11 C2PA and APP13 Photoshop/IPTC),
 // APP15, COM. Anything after EOI (maker trailers, motion-photo video) goes.
 function keepJpegSegment(b: Uint8Array, marker: number, start: number, end: number): boolean {
-  if (marker === 0xe0 || marker === 0xee) return true;
+  if (marker === 0xe0) {
+    const id = ascii(b, start + 4, 5);
+    return id === "JFIF\u0000" || id === "JFXX\u0000";
+  }
+  if (marker === 0xee) return true;
   if (marker === 0xe2) return ascii(b, start + 4, 12) === "ICC_PROFILE\u0000";
   if (marker >= 0xe1 && marker <= 0xef) return false;
   if (marker === 0xfe) return false;
@@ -111,7 +119,12 @@ function stripJpeg(b: Uint8Array): Uint8Array | null {
 }
 
 // ---------------------------------------------------------------- PNG
-const PNG_DROP = new Set(["eXIf", "tEXt", "iTXt", "zTXt", "tIME"]);
+// Image data, colour and animation chunks only. Everything else (eXIf, the
+// text chunks, tIME, C2PA caBX, private chunks) is dropped.
+const PNG_KEEP = new Set([
+  "IHDR", "PLTE", "IDAT", "IEND", "tRNS", "cHRM", "gAMA", "iCCP", "sBIT", "sRGB",
+  "cICP", "mDCV", "cLLI", "bKGD", "hIST", "pHYs", "sPLT", "acTL", "fcTL", "fdAT",
+]);
 
 function stripPng(b: Uint8Array): Uint8Array | null {
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -122,7 +135,7 @@ function stripPng(b: Uint8Array): Uint8Array | null {
     const type = ascii(b, i + 4, 4);
     const end = i + 12 + len;
     if (end > b.length) return null;
-    if (!PNG_DROP.has(type)) parts.push(b.subarray(i, end));
+    if (PNG_KEEP.has(type)) parts.push(b.subarray(i, end));
     i = end;
     if (type === "IEND") return concat(parts);
   }
@@ -130,9 +143,16 @@ function stripPng(b: Uint8Array): Uint8Array | null {
 }
 
 // ---------------------------------------------------------------- WebP
+// Still images only: the bitstream ("VP8 " lossy, note the space; "VP8L"
+// lossless), its alpha, the extended header and the colour profile. Animated
+// files (ANIM/ANMF) are refused: their frames can nest chunks this walk does
+// not reach. Everything else (EXIF, XMP, C2PA, unknown) is dropped.
+const WEBP_KEEP = new Set(["VP8 ", "VP8L", "VP8X", "ALPH", "ICCP"]);
+
 function stripWebp(b: Uint8Array): Uint8Array | null {
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const chunks: Uint8Array[] = [];
+  let hasImage = false;
   let i = 12;
   while (i + 8 <= b.length) {
     const fourcc = ascii(b, i, 4);
@@ -142,10 +162,12 @@ function stripWebp(b: Uint8Array): Uint8Array | null {
       if (i + 8 + size === b.length) end = b.length; // last chunk without its pad byte
       else return null;
     }
-    if (fourcc === "EXIF" || fourcc === "XMP ") {
+    if (fourcc === "ANIM" || fourcc === "ANMF") return null;
+    if (!WEBP_KEEP.has(fourcc)) {
       i = end;
       continue;
     }
+    if (fourcc === "VP8 " || fourcc === "VP8L") hasImage = true;
     if (fourcc === "VP8X") {
       if (size < 1) return null;
       const copy = b.slice(i, end);
@@ -156,7 +178,7 @@ function stripWebp(b: Uint8Array): Uint8Array | null {
     }
     i = end;
   }
-  if (i !== b.length || chunks.length === 0) return null;
+  if (i !== b.length || !hasImage) return null;
   const body = concat(chunks);
   const head = new Uint8Array(12);
   head.set(b.subarray(0, 4), 0);

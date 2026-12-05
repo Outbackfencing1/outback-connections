@@ -168,3 +168,18 @@ export function closedOriginalSourceUrl(row: Pick<StaffPostRow, "title" | "postc
   const state = resolveState(row.state, "", row.postcode) || "NSW";
   return buildSearchUrl("web", row.title ?? "", row.postcode ?? "", state);
 }
+
+/**
+ * The database phone guard (listing_sources_duplicate_phone_guard, draft
+ * 20261205100500) refuses an ingest whose phone is already on another live
+ * listing in the same category. Retrying would fail every day, so the cron
+ * holds such a post for a person to merge. Returns the hold reason, or null
+ * for any other error (which stays an error and is retried).
+ */
+export function duplicatePhoneHoldReason(ingestError: string | null | undefined): string | null {
+  if (typeof ingestError !== "string" || !ingestError.includes("duplicate_contractor_phone")) return null;
+  const clash = ingestError.match(/\bLST-[A-Z0-9]{8}\b/)?.[0];
+  return clash
+    ? `same phone as live listing ${clash} in this category: add anything new to that one`
+    : "same phone as another live listing in this category";
+}

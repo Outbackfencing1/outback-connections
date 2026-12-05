@@ -5,6 +5,7 @@ import PostJobForm from "@/components/posting/PostJobForm";
 import PostFreightForm from "@/components/posting/PostFreightForm";
 import PostSaleForm from "@/components/posting/PostSaleForm";
 import PostServiceForm from "@/components/posting/PostServiceForm";
+import { isQuickPost } from "@/lib/guest-post";
 import { editListing } from "./actions";
 
 export const metadata = {
@@ -31,7 +32,7 @@ export default async function EditListingPage({
     .select(`
       id, kind, side, user_id, status,
       category_id, title, description, postcode,
-      contact_email, contact_phone, contact_best_time
+      contact_email, contact_phone, contact_best_time, metadata, data_source
     `)
     .eq("id", id)
     .maybeSingle();
@@ -187,6 +188,18 @@ export default async function EditListingPage({
       <p className="mt-2 text-sm text-neutral-700">
         Save changes to update the listing. Existing slug + posted date are kept.
       </p>
+
+      {isQuickPost(listing.metadata, listing.data_source) && (
+        <div className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-900">
+          <p className="font-semibold">You posted this without an account.</p>
+          <p className="mt-1">
+            Contractors who are signed in see the mobile you gave when you posted. Leave Email and
+            Phone below blank to keep it that way. If you type an email or phone there, it is
+            saved on the listing and shown instead. To change the mobile itself, email
+            help@outbackconnections.com.au.
+          </p>
+        </div>
+      )}
 
       <div className="mt-8">{body}</div>
 

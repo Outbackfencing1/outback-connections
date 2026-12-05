@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { stripImageMetadata } from "@/lib/strip-image-metadata";
 
@@ -47,6 +45,24 @@ describe("stripImageMetadata: JPEG", () => {
     expect(Array.from(stripImageMetadata(once, "image/jpeg")!)).toEqual(Array.from(once));
   });
 
+  it("keeps APP0 only when it is JFIF or JFXX", () => {
+    const j = bytes(
+      [0xff, 0xd8],
+      seg(0xe0, [...enc("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0]),
+      seg(0xe0, enc("JFXX\0\x10")),
+      seg(0xe0, enc("ODD0\0GPS-IN-APP0")),
+      seg(0xeb, enc("JP\0\0c2pa-manifest-GPS")), // APP11, where JPEG keeps C2PA
+      seg(0xda, [1, 1, 0, 0, 63, 0]),
+      [0x12, 0x34],
+      [0xff, 0xd9]
+    );
+    const out = stripImageMetadata(j, "image/jpeg")!;
+    expect(out).not.toBeNull();
+    expect(has(out, "JFIF")).toBe(true);
+    expect(has(out, "JFXX")).toBe(true);
+    for (const gone of ["ODD0", "GPS", "c2pa"]) expect(has(out, gone)).toBe(false);
+  });
+
   it("refuses a truncated file (no end marker) and a file that isn't a JPEG", () => {
     const j = jpeg(false);
     expect(stripImageMetadata(j.subarray(0, j.length - 2), "image/jpeg")).toBeNull();
@@ -57,26 +73,39 @@ describe("stripImageMetadata: JPEG", () => {
 function pngChunk(type: string, data: number[]) {
   return [...be32(data.length), ...enc(type), ...data, 0, 0, 0, 0];
 }
+const PNG_SIMPLE = bytes(
+  [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  pngChunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]),
+  pngChunk("IDAT", [1, 2, 3]),
+  pngChunk("IEND", [])
+);
 const PNG = bytes(
   [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
   pngChunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]),
   pngChunk("tEXt", enc("Comment\0GPS-LAT")),
   pngChunk("eXIf", enc("MM\0*EXIF-GPS")),
   pngChunk("iTXt", enc("XML:com.adobe.xmp\0\0\0\0\0xmp")),
+  pngChunk("caBX", enc("c2pa-manifest-GPS")), // C2PA
+  pngChunk("zxIf", enc("old-exif-GPS")), // pre-standard EXIF name
+  pngChunk("prVt", enc("private-GPS")), // any private chunk
+  pngChunk("iCCP", enc("icc\0\0profile")),
   pngChunk("IDAT", [1, 2, 3]),
-  pngChunk("IEND", [])
+  pngChunk("IEND", []),
+  enc("AFTER-IEND-GPS")
 );
 
 describe("stripImageMetadata: PNG", () => {
-  it("drops tEXt, iTXt and eXIf chunks and keeps the image chunks", () => {
+  it("keeps only image and colour chunks: text, EXIF, C2PA, private chunks and trailing data go", () => {
     const out = stripImageMetadata(PNG, "image/png")!;
     expect(out).not.toBeNull();
-    for (const gone of ["tEXt", "eXIf", "iTXt", "GPS"]) expect(has(out, gone)).toBe(false);
-    for (const kept of ["IHDR", "IDAT", "IEND"]) expect(has(out, kept)).toBe(true);
+    for (const gone of ["tEXt", "eXIf", "iTXt", "caBX", "zxIf", "prVt", "GPS", "AFTER"]) expect(has(out, gone)).toBe(false);
+    for (const kept of ["IHDR", "iCCP", "IDAT", "IEND"]) expect(has(out, kept)).toBe(true);
+    expect(Array.from(stripImageMetadata(out, "image/png")!)).toEqual(Array.from(out)); // idempotent
   });
 
   it("refuses a PNG with no IEND, and PNG bytes declared as JPEG", () => {
-    expect(stripImageMetadata(PNG.subarray(0, PNG.length - 12), "image/png")).toBeNull();
+    expect(stripImageMetadata(PNG_SIMPLE, "image/png")).not.toBeNull();
+    expect(stripImageMetadata(PNG_SIMPLE.subarray(0, PNG_SIMPLE.length - 12), "image/png")).toBeNull();
     expect(stripImageMetadata(PNG, "image/jpeg")).toBeNull();
   });
 });
@@ -84,15 +113,19 @@ describe("stripImageMetadata: PNG", () => {
 function riffChunk(fourcc: string, data: number[]) {
   return [...enc(fourcc), ...le32(data.length), ...data, ...(data.length % 2 ? [0] : [])];
 }
-function webp(): Uint8Array {
-  const body = [
-    ...enc("WEBP"),
-    ...riffChunk("VP8X", [0x0c | 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-    ...riffChunk("VP8L", [1, 2, 3]),
-    ...riffChunk("EXIF", enc("EXIF-GPS")),
-    ...riffChunk("XMP ", enc("<xmp>GPS</xmp>")),
-  ];
+function riff(chunks: number[][]): Uint8Array {
+  const body = [...enc("WEBP"), ...chunks.flat()];
   return bytes(enc("RIFF"), le32(body.length), body);
+}
+function webp(): Uint8Array {
+  return riff([
+    riffChunk("VP8X", [0x0c | 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    riffChunk("VP8L", [1, 2, 3]),
+    riffChunk("EXIF", enc("EXIF-GPS")),
+    riffChunk("XMP ", enc("<xmp>GPS</xmp>")),
+    riffChunk("C2PA", enc("c2pa-manifest-GPS")),
+    riffChunk("ZZZZ", enc("unknown-GPS")),
+  ]);
 }
 
 describe("stripImageMetadata: WebP", () => {
@@ -108,16 +141,29 @@ describe("stripImageMetadata: WebP", () => {
     expect(out[20]).toBe(0x10);
   });
 
-  it("refuses an unknown type", () => {
-    expect(stripImageMetadata(webp(), "image/gif")).toBeNull();
+  it("drops C2PA and unknown chunks too", () => {
+    const out = stripImageMetadata(webp(), "image/webp")!;
+    for (const gone of ["C2PA", "ZZZZ", "c2pa", "unknown"]) expect(has(out, gone)).toBe(false);
+    expect(Array.from(stripImageMetadata(out, "image/webp")!)).toEqual(Array.from(out)); // idempotent
   });
-});
 
-describe("no-account posts keep the mobile out of listings", () => {
-  it("the quick post action writes no contact column on the listing", () => {
-    const src = readFileSync(path.join(__dirname, "..", "app", "post", "quick-actions.ts"), "utf8");
-    expect(src).toMatch(/contact_phone: null,/);
-    expect(src).toMatch(/contact_email: null,/);
-    expect(src).not.toMatch(/contact_phone: data\./);
+  it("keeps a simple lossy WebP's bitstream ('VP8 ' with its space), odd size padded", () => {
+    const lossy = riff([riffChunk("VP8 ", [9, 8, 7, 6, 5]), riffChunk("EXIF", enc("EXIF-GPS"))]);
+    const out = stripImageMetadata(lossy, "image/webp")!;
+    expect(out).not.toBeNull();
+    expect(has(out, "VP8 ")).toBe(true);
+    expect(Buffer.from(out).includes(Buffer.from([9, 8, 7, 6, 5, 0]))).toBe(true);
+    expect(has(out, "GPS")).toBe(false);
+  });
+
+  it("refuses an animated WebP, a WebP with no image data, and an unknown type", () => {
+    const animated = riff([
+      riffChunk("VP8X", [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+      riffChunk("ANIM", [0, 0, 0, 0, 0, 0]),
+      riffChunk("ANMF", [...new Array(16).fill(0), ...riffChunk("VP8L", [1, 2, 3])]),
+    ]);
+    expect(stripImageMetadata(animated, "image/webp")).toBeNull();
+    expect(stripImageMetadata(riff([riffChunk("EXIF", enc("EXIF-GPS"))]), "image/webp")).toBeNull();
+    expect(stripImageMetadata(webp(), "image/gif")).toBeNull();
   });
 });

@@ -5,6 +5,7 @@
 // whatever the page shows. Detail pages call this only for a SIGNED-IN viewer
 // of a live quick post, the same people who see a member's phone.
 // Server only (service role).
+import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseAuMobile } from "@/lib/au-mobile";
 

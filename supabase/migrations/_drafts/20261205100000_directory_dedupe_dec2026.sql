@@ -1,5 +1,13 @@
 -- DRAFT — NOT APPLIED. Needs Josh's OK (rule: show the SQL and a dry-run count first).
--- Revised 5 Dec 2026 after a read-only review against live data (PR #31).
+-- Revised twice on 5 Dec 2026 after read-only reviews against live data (PR #31).
+--
+-- APPLY BEFORE 17 Dec 2026 17:45 UTC (Fri 18 Dec 04:45 AEDT); in practice by
+-- the end of Thu 17 Dec AEDT. At that moment the first duplicate's clock runs
+-- out (LST-QJZWVVR5), the first check below (which requires expires_at > now())
+-- finds 23, and the whole migration aborts. That is safe, but the dry run
+-- would have to be redone. Apply only through apply_migration or
+-- the Supabase CLI, which run the file as ONE transaction: the temp table
+-- below is ON COMMIT DROP, so a statement-by-statement run would half-apply.
 --
 -- Directory cleanup, 5 Dec 2026: merge duplicate contractor rows and hide WNS
 -- Contracting. Nothing is hard-deleted. The 45 "check this" flags are a
@@ -13,13 +21,23 @@
 --     gets a permanent (308) redirect to the kept one (redirectToCanonical in
 --     app/services/listing/[slug]/page.tsx, which follows ONE hop and only to
 --     an active row);
---   * so any older row that already redirects TO a duplicate is re-pointed
---     at the kept listing too (4 closed listings: 3 adopted staff posts and
---     the West Shear redirect), and the one business whose
---     canonical_business_id names a duplicate business is re-pointed at the
---     kept business;
---   * metadata.dedupe / metadata.dedupe_repoint record the previous values,
---     so this can be undone row by row;
+--   * so any older row that already redirects TO a duplicate, or to a row
+--     that redirects to one, is re-pointed at the kept listing (5 closed
+--     listings: 3 staff posts the adopt cron re-filed, one of which (West
+--     Shear, LST-WV7NDWQQ) points at the closed West Shear directory row
+--     LST-LKC3B9YD, that closed row itself, and a closed first-party Sunset
+--     Fencing post, LST-PQ32GEP6), and the one
+--     business whose canonical_business_id names a duplicate business
+--     (BIZ-5HLTNYFL) is re-pointed at the kept business;
+--   * a kept row takes its group's latest expiry when a duplicate would have
+--     outlived it (5 rows; the other 17 kept rows already run to Oct 2027).
+--     Otherwise hiding a duplicate that runs to Oct 2027 behind a kept row
+--     that expires in January would drop the business from the directory 9
+--     months early, and the redirects into it (308 only to a live row) would
+--     stop. This is a one-off, not automatic re-sighting: the business keeps
+--     the lifespan it already had;
+--   * metadata.dedupe / dedupe_repoint / dedupe_keep record the previous
+--     values, so this can be undone row by row;
 --   * the duplicate's business -> status 'merged', canonical_business_id -> the
 --     kept business. ingest_scraped_business() resolves a source key to its
 --     canonical business, and it never touches a listing whose status is not
@@ -33,7 +51,9 @@
 -- Dry run, live data 5 Dec 2026 (read-only SELECTs, same WHERE clauses):
 --   listings  -> deleted_by_admin (merged):   24   (22 groups)
 --   businesses -> merged:                      24
---   older listings re-pointed (all closed):    4
+--   kept rows given a duplicate's later expiry: 5  (PFQQENF4, FFUALBRV,
+--                                                  N5Y4ZMUR, JDPYWNRY, E4KPGHVD)
+--   older listings re-pointed (all closed):    5
 --   businesses re-pointed (status duplicate):  1
 --   listings  -> deleted_by_admin (WNS):        2
 --   businesses -> hidden (WNS):                 2
@@ -43,7 +63,11 @@
 -- Every UPDATE checks the number of rows it changed and aborts the whole
 -- migration (nothing is applied) if the data has moved since the dry run.
 --
--- Rollback (exact, this batch only; run in this order):
+-- Rollback (exact, this batch only; run as one transaction, in this order):
+--   begin;
+--   update public.listings set expires_at = (metadata->'dedupe_keep'->>'prev_expires_at')::timestamptz,
+--          metadata = metadata - 'dedupe_keep'
+--     where metadata->'dedupe_keep'->>'batch' = 'dedupe-2026-12';
 --   update public.listings x set canonical_listing_id = (x.metadata->'dedupe_repoint'->>'prev_canonical')::uuid,
 --          metadata = x.metadata - 'dedupe_repoint'
 --     where x.metadata->'dedupe_repoint'->>'batch' = 'dedupe-2026-12';
@@ -62,7 +86,15 @@
 --   update public.listings set status = metadata->'hidden'->>'prev_status',
 --          metadata = metadata - 'hidden'
 --     where metadata->'hidden'->>'batch' = 'dedupe-2026-12';
+--   commit;
 -- (updated_at cannot be restored: the set_updated_at trigger sets it.)
+--
+-- Known limit: if staff later re-add one of these businesses through
+-- /dashboard/directory/add (or the adopt-staff-posts cron re-files one) under
+-- a HIDDEN duplicate's source key, ingest finds the deleted_by_admin row and
+-- leaves it alone ('preserved_moderation'); the kept row is not renewed. To
+-- renew a kept row, use the kept row's own platform and name. For PTP
+-- (LST-PFQQENF4) that is platform "public directory" (yellow_pages), not "web".
 
 -- ---------------------------------------------------------------------------
 -- 1. Merge duplicates
@@ -102,9 +134,9 @@ insert into _merge (dup_aid, keep_aid, grp) values
 do $$
 declare n int;
 begin
-  -- Every duplicate and every kept row must still be a live, unowned scraped
-  -- row whose business is active and unclaimed: a claim or an owner post
-  -- since the dry run stops it.
+  -- Every duplicate and every kept row must still be a live, unexpired,
+  -- unowned scraped row whose business is active, unclaimed and not already
+  -- pointing elsewhere: a claim or an owner post since the dry run stops it.
   select count(*) into n
     from _merge m
     join public.listings d on d.anonymised_id = m.dup_aid
@@ -112,11 +144,13 @@ begin
     join public.businesses db on db.id = d.business_id
     join public.businesses kb on kb.id = k.business_id
    where d.status = 'active' and k.status = 'active'
+     and d.expires_at > now() and k.expires_at > now()
      and d.data_source = 'scraped' and k.data_source = 'scraped'
      and d.user_id is null and k.user_id is null
      and d.canonical_listing_id is null and k.canonical_listing_id is null
      and db.status = 'active' and db.claim_status = 'unclaimed'
      and kb.status = 'active' and kb.claim_status = 'unclaimed'
+     and db.canonical_business_id is null and kb.canonical_business_id is null
      and d.business_id is distinct from k.business_id;
   if n <> 24 then
     raise exception 'dedupe: expected 24 mergeable rows, found % (data changed since the dry run)', n;
@@ -149,6 +183,7 @@ begin
 end $$;
 
 -- the one business that already points at a duplicate business follows it
+-- (named, so the hard-coded rollback line always matches what changed)
 do $$
 declare n int;
 begin
@@ -160,15 +195,43 @@ begin
     join public.listings k on k.anonymised_id = m.keep_aid
     join public.businesses kb on kb.id = k.business_id
    where x.canonical_business_id = d.business_id
-     and x.id <> d.business_id;
+     and x.id <> d.business_id
+     and x.anonymised_id = 'BIZ-5HLTNYFL';
   get diagnostics n = row_count;
   if n <> 1 then
     raise exception 'dedupe: expected 1 business re-pointed, changed %', n;
   end if;
 end $$;
 
--- older rows that redirect to a duplicate follow it to the kept listing
--- (runs before the duplicates change, while they are still plain rows)
+-- a kept row takes its group's latest expiry when a duplicate would have
+-- outlived it (aggregated first: TL Rural has two duplicates)
+do $$
+declare n int;
+begin
+  update public.listings k
+     set expires_at = g.max_exp,
+         updated_at = now(),
+         metadata = coalesce(k.metadata, '{}'::jsonb) || jsonb_build_object(
+           'dedupe_keep', jsonb_build_object(
+             'prev_expires_at', k.expires_at,
+             'at', now(),
+             'batch', 'dedupe-2026-12'))
+    from (select m.keep_aid, max(d.expires_at) as max_exp
+            from _merge m
+            join public.listings d on d.anonymised_id = m.dup_aid
+           group by m.keep_aid) g
+   where k.anonymised_id = g.keep_aid
+     and g.max_exp > k.expires_at;
+  get diagnostics n = row_count;
+  if n <> 5 then
+    raise exception 'dedupe: expected 5 kept rows given a later expiry, changed %', n;
+  end if;
+end $$;
+
+-- older rows that redirect to a duplicate, or to a row that redirects to
+-- one, follow it to the kept listing, so every chain into the group is one
+-- hop (runs before the duplicates change, while they are still plain rows;
+-- the subquery reads the rows as they were before this statement)
 do $$
 declare n int;
 begin
@@ -184,10 +247,12 @@ begin
     from _merge m
     join public.listings d on d.anonymised_id = m.dup_aid
     join public.listings k on k.anonymised_id = m.keep_aid
-   where x.canonical_listing_id = d.id;
+   where x.canonical_listing_id = d.id
+      or x.canonical_listing_id in (
+           select y.id from public.listings y where y.canonical_listing_id = d.id);
   get diagnostics n = row_count;
-  if n <> 4 then
-    raise exception 'dedupe: expected 4 older listings re-pointed, changed %', n;
+  if n <> 5 then
+    raise exception 'dedupe: expected 5 older listings re-pointed, changed %', n;
   end if;
 end $$;
 

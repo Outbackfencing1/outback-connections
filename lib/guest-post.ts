@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { AU_MOBILE_ERROR, parseAuMobile } from "./au-mobile";
 import { redactStreetAddressForPublicDisplay } from "./fencing-job";
+import type { Utm } from "./utm";
 
 /** Which board a quick post goes on. */
 export type QuickPostKind = "service_request" | "job";
@@ -258,4 +259,120 @@ export function quickPostDisplay(
 export function quickReference(kind: QuickPostKind, anonymisedId: string): string {
   const tail = anonymisedId.replace(/^LST/i, "").slice(-8).toUpperCase();
   return `${kind === "job" ? "JOB" : "REQ"}-${tail}`;
+}
+
+/**
+ * The public metadata of a quick post. Only the first name, utm tags and our
+ * own photo URLs: never the full name, mobile or email (anon can read
+ * listings.metadata through the public API key).
+ */
+export function quickPostMetadata(args: {
+  posterName: string;
+  utm: Utm;
+  photoUrls?: string[];
+}): Record<string, unknown> {
+  return {
+    posted_via: "quick_form",
+    poster_first_name: firstName(args.posterName),
+    ...(Object.keys(args.utm).length ? { utm: args.utm } : {}),
+    ...(args.photoUrls?.length ? { photos: args.photoUrls } : {}),
+  };
+}
+
+/**
+ * The listings row a quick post inserts (step 1 in app/post/quick-actions.ts):
+ * a hidden draft with NO contact column. listings_contact_required lets a
+ * first-party row through without one only when metadata says quick_form
+ * (supabase/migrations/_drafts/20261205110000_quick_post_contact_private.sql).
+ */
+export function quickListingInsert(args: {
+  kind: QuickPostKind;
+  categoryId: string;
+  title: string;
+  description: string;
+  postcode: string;
+  policyVersionId: string;
+  posterName: string;
+  utm: Utm;
+  pendingSlug: string;
+}) {
+  return {
+    user_id: null,
+    kind: args.kind,
+    vertical: args.kind === "job" ? "job" : "service",
+    side: "demand",
+    category_id: args.categoryId,
+    title: args.title,
+    description: args.description,
+    postcode: args.postcode,
+    contact_phone: null,
+    contact_email: null,
+    policy_version_id: args.policyVersionId,
+    data_source: "manual",
+    status: "draft",
+    slug: args.pendingSlug,
+    metadata: quickPostMetadata({ posterName: args.posterName, utm: args.utm }),
+  } as const;
+}
+
+/** The update that publishes a quick post (step 5): status and metadata only. */
+export function quickPublishPatch(args: { posterName: string; utm: Utm; photoUrls: string[] }) {
+  return {
+    status: "active",
+    metadata: quickPostMetadata(args),
+  } as const;
+}
+
+/**
+ * Editing a quick post after the poster claimed it (/post/claim). Its mobile
+ * is private (guest_post_contacts), so the owner may leave Email and Phone
+ * blank, which the member schemas refuse. Then the schema sees a stand-in
+ * phone, and contactColumns() writes both contact columns as null: the
+ * listing keeps showing the private mobile to signed-in viewers only.
+ * Anything the owner does type is saved as typed.
+ */
+export const QUICK_EDIT_PHONE_STANDIN = "(private mobile)";
+
+export function quickEditInput(
+  raw: Record<string, unknown>,
+  quick: boolean
+): { input: Record<string, unknown>; keepPrivateMobile: boolean } {
+  const blank = (v: unknown) => typeof v !== "string" || v.trim() === "";
+  const keepPrivateMobile = quick && blank(raw.contact_email) && blank(raw.contact_phone);
+  return {
+    input: keepPrivateMobile ? { ...raw, contact_phone: QUICK_EDIT_PHONE_STANDIN } : raw,
+    keepPrivateMobile,
+  };
+}
+
+export function contactColumns(
+  data: { contact_email?: string | null; contact_phone?: string | null },
+  keepPrivateMobile: boolean
+): { contact_email: string | null; contact_phone: string | null } {
+  if (keepPrivateMobile) return { contact_email: null, contact_phone: null };
+  return { contact_email: data.contact_email || null, contact_phone: data.contact_phone || null };
+}
+
+/**
+ * Whether a detail page may look up and show a quick post's private mobile
+ * (from guest_post_contacts): only to a signed-in viewer, only while the post
+ * is live, only on a quick-form row, and only when the owner hasn't put a
+ * contact of their own on the listing (a claimed owner who chose email-only
+ * gets email-only).
+ */
+export function shouldRevealGuestMobile(args: {
+  signedIn: boolean;
+  expiredOrFilled: boolean;
+  contactPhone: string | null | undefined;
+  contactEmail: string | null | undefined;
+  metadata: unknown;
+  dataSource: string | null | undefined;
+}): boolean {
+  return (
+    args.signedIn &&
+    !args.expiredOrFilled &&
+    !args.contactPhone &&
+    !args.contactEmail &&
+    isQuickPost(args.metadata, args.dataSource)
+  );
 }

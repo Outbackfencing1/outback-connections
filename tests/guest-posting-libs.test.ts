@@ -65,6 +65,10 @@ describe("phoneKey", () => {
     expect(phoneKey("n/a")).toBeNull();
     expect(phoneKey("123")).toBeNull();
     expect(phoneKey(null)).toBeNull();
+    // JS \D is ASCII-only, like the SQL [^0-9] in phone_key(): full-width or
+    // Arabic-Indic digits never form a key (made-up numbers)
+    expect(phoneKey("０４１２００００００")).toBeNull();
+    expect(phoneKey("٠٤١٢٠٠٠٠٠٠")).toBeNull();
   });
 });
 
