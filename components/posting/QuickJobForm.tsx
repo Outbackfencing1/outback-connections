@@ -55,10 +55,15 @@ export default function QuickJobForm({
     if (startedRef.current && !startedRef.current.value) startedRef.current.value = String(Date.now());
   }, []);
 
-  // Move focus to the first problem so a screen reader / thumb lands on it.
+  // Move focus to the first problem so a screen reader / thumb lands on it,
+  // and scroll it to the middle of the screen: a plain focus() can leave the
+  // field and its message under the sticky header on a phone.
   useEffect(() => {
     const first = Object.keys(errors).find((k) => k !== "_");
-    if (first) document.getElementById(`q-${first}`)?.focus();
+    const el = document.getElementById(first ? `q-${first}` : "q-form-error");
+    if (!el) return;
+    if (first) el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "center" });
   }, [errors]);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {

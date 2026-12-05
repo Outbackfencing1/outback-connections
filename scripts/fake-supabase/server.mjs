@@ -97,10 +97,59 @@ const send = (res, code, body, headers = {}) => {
   res.end(JSON.stringify(body));
 };
 
+// No-account job posts (app/post/quick-actions.ts) made against this fake:
+// kept in memory so the confirmation page can find the row it just wrote.
+export const POSTED = [];
+const readBody = (req) =>
+  new Promise((resolve) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+  });
+const ALNUM = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const anonId = () => "LST-" + Array.from({ length: 8 }, () => ALNUM[Math.floor(Math.random() * ALNUM.length)]).join("");
+
+async function guestPostRoutes(req, res, url, single) {
+  if (url.pathname === "/rest/v1/policy_versions") {
+    const row = { id: "00000000-0000-4000-8000-0000000000a1" };
+    return send(res, 200, single ? row : [row]), true;
+  }
+  if (url.pathname === "/rest/v1/guest_post_contacts") {
+    if (req.method === "POST") await readBody(req);
+    return send(res, req.method === "POST" ? 201 : 200, [], { "content-range": "*/0" }), true;
+  }
+  if (url.pathname === "/rest/v1/listings" && req.method === "POST") {
+    const body = JSON.parse((await readBody(req)).toString() || "{}");
+    const row = { id: crypto.randomUUID(), anonymised_id: anonId(), ...(Array.isArray(body) ? body[0] : body) };
+    POSTED.push(row);
+    return send(res, 201, single ? row : [row]), true;
+  }
+  if (url.pathname === "/rest/v1/listings" && req.method === "PATCH") {
+    const body = JSON.parse((await readBody(req)).toString() || "{}");
+    const id = (url.searchParams.get("id") ?? "").replace(/^eq\./, "");
+    const row = POSTED.find((r) => r.id === id);
+    if (row) Object.assign(row, body);
+    return send(res, 200, []), true;
+  }
+  const anon = (url.searchParams.get("anonymised_id") ?? "").replace(/^eq\./, "");
+  if (url.pathname === "/rest/v1/listings" && req.method === "GET" && anon) {
+    const row = POSTED.find((r) => r.anonymised_id === anon);
+    const out = row ? { ...row, category: { slug: "fencing-contractor" } } : null;
+    if (single) return (out ? send(res, 200, out) : send(res, 406, { code: "PGRST116" })), true;
+    return send(res, 200, out ? [out] : []), true;
+  }
+  if (url.pathname.startsWith("/storage/v1/object/listing-photos/") && req.method === "POST") {
+    await readBody(req);
+    return send(res, 200, { Key: url.pathname.replace("/storage/v1/object/", "") }), true;
+  }
+  return false;
+}
+
 export function start(port) {
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const who = personaOf(req);
+    if (await guestPostRoutes(req, res, url, (req.headers.accept ?? "").includes("vnd.pgrst.object"))) return;
     if (url.pathname === "/auth/v1/user") {
       if (!who) return send(res, 401, { code: 401, msg: "invalid token" });
       const p = PERSONAS[who];
