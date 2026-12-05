@@ -20,6 +20,10 @@ const STATIC: Array<{ path: string; priority: number }> = [
   { path: "/freight", priority: 0.8 },
   { path: "/sale", priority: 0.8 },
   { path: "/post", priority: 0.5 },
+  // The no-account job forms and the contractor door: indexable landing pages.
+  { path: "/post/service/request", priority: 0.7 },
+  { path: "/post/job", priority: 0.5 },
+  { path: "/for-contractors", priority: 0.6 },
   { path: "/about", priority: 0.4 },
   { path: "/faq", priority: 0.4 },
   { path: "/privacy", priority: 0.2 },

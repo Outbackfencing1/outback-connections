@@ -7,6 +7,7 @@ import {
   signInWithPassword,
   signUpWithPassword,
 } from "@/app/signin/actions";
+import { hasUtm, parseStoredUtm, pickUtm, UTM_STORAGE_KEY } from "@/lib/utm";
 
 type Props = {
   /** "sign in" or "sign up" — copy + which extra fields render */
@@ -15,6 +16,20 @@ type Props = {
 };
 
 type Method = "magic" | "password";
+
+/**
+ * Campaign tags for a new account: the sign-up page's own URL first, else
+ * what UtmCapture kept for this tab. Cleaned again on the server.
+ */
+function signupUtm(): Record<string, string> | undefined {
+  try {
+    const fromUrl = pickUtm(new URLSearchParams(window.location.search));
+    const u = hasUtm(fromUrl) ? fromUrl : parseStoredUtm(window.sessionStorage.getItem(UTM_STORAGE_KEY));
+    return hasUtm(u) ? (u as Record<string, string>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export default function AuthForm({ mode, returnTo = "/dashboard" }: Props) {
   const router = useRouter();
@@ -48,6 +63,7 @@ export default function AuthForm({ mode, returnTo = "/dashboard" }: Props) {
       return;
     }
     const trimmedEmail = email.trim();
+    const utm = isSignup ? signupUtm() : undefined;
 
     start(async () => {
       if (method === "magic") {
@@ -58,6 +74,7 @@ export default function AuthForm({ mode, returnTo = "/dashboard" }: Props) {
           confirmAge,
           marketing,
           next: returnTo,
+          utm,
         });
         if (result.ok) {
           setSent("magic");
@@ -76,6 +93,7 @@ export default function AuthForm({ mode, returnTo = "/dashboard" }: Props) {
           confirmAge,
           marketing,
           next: returnTo,
+          utm,
         });
         if (!result.ok) {
           setError(result.message);

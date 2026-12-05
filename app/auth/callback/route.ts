@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getRequestContext, logAuthEvent } from "@/lib/auth-events";
 import { safeNextPath } from "@/lib/safe-next";
+import { recordSignupAttribution } from "@/lib/signup-attribution";
 
 const SIGNUP_CONSENT_COOKIE = "oc_signup_consent";
 
@@ -38,9 +39,16 @@ export async function GET(request: NextRequest) {
         agreed_at: string;
         marketing: boolean;
         dob_confirmed: boolean;
+        utm?: Record<string, string>;
       };
       const { data: userData } = await supabase.auth.getUser();
       if (userData.user) {
+        // Separate write: works before and after the signup_utm column exists.
+        await recordSignupAttribution({
+          userId: userData.user.id,
+          utm: consent.utm ?? {},
+          method: "email_link",
+        });
         const admin = createAdminClient();
         if (admin) {
           const reqCtx = await getRequestContext();

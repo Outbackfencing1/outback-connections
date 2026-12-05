@@ -3,6 +3,7 @@
 // description / postcode / contact (email + phone + best time).
 // Honeypot is also rendered here so each form gets it for free.
 import type { Category } from "@/components/posting/types";
+import UtmFields from "@/components/posting/UtmFields";
 
 type Props = {
   categories: Category[];
@@ -25,6 +26,8 @@ export default function BaseFields({
 
   return (
     <>
+      {/* Campaign tags this tab arrived with (saved on job posts; see lib/utm.ts) */}
+      <UtmFields initial={{}} />
       {/* Honeypot */}
       <div
         aria-hidden="true"

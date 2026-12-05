@@ -16,6 +16,7 @@ import {
 } from "@/lib/posting";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyProvidersOfRequest } from "@/lib/request-notify";
+import { pickUtm } from "@/lib/utm";
 
 export async function postServiceRequest(formData: FormData): Promise<ActionResult> {
   const guard = await checkPostingGuard({ skipAccountAge: true });
@@ -66,6 +67,7 @@ export async function postServiceRequest(formData: FormData): Promise<ActionResu
       abn: data.abn || null,
       email_verified: guard.emailVerified,
       account_age_days: guard.accountAgeDays,
+      utm: pickUtm(formData) as Record<string, string>,
     },
     "service_details",
     {

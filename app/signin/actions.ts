@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { logAuthEvent } from "@/lib/auth-events";
 import { getLockdownState } from "@/lib/lockdown";
 import { safeNextPath } from "@/lib/safe-next";
+import { hasUtm, pickUtm } from "@/lib/utm";
+import { recordSignupAttribution } from "@/lib/signup-attribution";
 
 const EmailSchema = z
   .string()
@@ -26,6 +28,7 @@ const MagicLinkSchema = z.object({
   confirmAge: z.boolean().optional(),
   marketing: z.boolean().optional(),
   next: z.string().max(2048).optional(),
+  utm: z.record(z.string(), z.string().max(200)).optional(),
 });
 
 const PasswordSignInSchema = z.object({
@@ -41,6 +44,7 @@ const PasswordSignUpSchema = z.object({
   confirmAge: z.boolean(),
   marketing: z.boolean().optional(),
   next: z.string().max(2048).optional(),
+  utm: z.record(z.string(), z.string().max(200)).optional(),
 });
 
 const ResetSchema = z.object({ email: EmailSchema });
@@ -66,7 +70,10 @@ async function stashSignupConsent(opts: {
   marketing: boolean;
   dob_confirmed: boolean;
   host: string;
+  /** Campaign tags the person arrived with (cleaned here; applied at /auth/callback). */
+  utm?: Record<string, string>;
 }) {
+  const utm = pickUtm(opts.utm ?? {});
   (await cookies()).set(
     SIGNUP_CONSENT_COOKIE,
     JSON.stringify({
@@ -74,6 +81,7 @@ async function stashSignupConsent(opts: {
       agreed_at: new Date().toISOString(),
       marketing: opts.marketing,
       dob_confirmed: opts.dob_confirmed,
+      ...(hasUtm(utm) ? { utm } : {}),
     }),
     {
       maxAge: 60 * 60,
@@ -97,12 +105,13 @@ export async function sendMagicLink(input: {
   confirmAge?: boolean;
   marketing?: boolean;
   next?: string;
+  utm?: Record<string, string>;
 }): Promise<AuthResult> {
   const parsed = MagicLinkSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
-  const { email, mode, agreeTerms, confirmAge, marketing, next } = parsed.data;
+  const { email, mode, agreeTerms, confirmAge, marketing, next, utm } = parsed.data;
 
   if (mode === "signup") {
     const lockdown = await getLockdownState();
@@ -151,6 +160,7 @@ export async function sendMagicLink(input: {
       marketing: !!marketing,
       dob_confirmed: !!confirmAge,
       host,
+      utm,
     });
   }
 
@@ -212,6 +222,7 @@ export async function signUpWithPassword(input: {
   confirmAge: boolean;
   marketing?: boolean;
   next?: string;
+  utm?: Record<string, string>;
 }): Promise<AuthResult> {
   const lockdown = await getLockdownState();
   if (lockdown.active) {
@@ -225,7 +236,7 @@ export async function signUpWithPassword(input: {
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
-  const { email, password, agreeTerms, confirmAge, marketing, next } = parsed.data;
+  const { email, password, agreeTerms, confirmAge, marketing, next, utm } = parsed.data;
 
   if (!agreeTerms) {
     return {
@@ -269,7 +280,13 @@ export async function signUpWithPassword(input: {
     marketing: !!marketing,
     dob_confirmed: !!confirmAge,
     host,
+    utm,
   });
+  // Signed in straight away (email confirmation off): /auth/callback won't
+  // run, so record where they came from now.
+  if (data.session && data.user) {
+    await recordSignupAttribution({ userId: data.user.id, utm: pickUtm(utm ?? {}), method: "password" });
+  }
 
   void logAuthEvent({
     userId: data.user?.id ?? null,

@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { pickUtm } from "@/lib/utm";
 import {
   checkPostingGuard,
   checkPostingRateLimit,
@@ -72,6 +73,7 @@ export async function postJob(formData: FormData): Promise<ActionResult> {
       abn: data.abn || null,
       email_verified: guard.emailVerified,
       account_age_days: guard.accountAgeDays,
+      utm: pickUtm(formData) as Record<string, string>,
     },
     "job_details",
     {

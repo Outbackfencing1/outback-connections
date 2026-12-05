@@ -431,6 +431,8 @@ type ListingsInsert = {
   email_verified?: boolean;
   /** Account age in days */
   account_age_days?: number;
+  /** Campaign tags the poster arrived with (lib/utm.ts pickUtm); saved in metadata.utm */
+  utm?: Record<string, string>;
 };
 
 export async function insertListing<DetailRow extends Record<string, unknown>>(
@@ -450,8 +452,10 @@ export async function insertListing<DetailRow extends Record<string, unknown>>(
     abn: rawAbn,
     email_verified: emailVerified,
     account_age_days: accountAgeDays,
+    utm: rawUtm,
     ...listingRow
   } = listing;
+  const utm = rawUtm && Object.keys(rawUtm).length > 0 ? rawUtm : null;
 
   const cleanAbn = normaliseAbn(rawAbn);
   if (cleanAbn) {
@@ -526,6 +530,7 @@ export async function insertListing<DetailRow extends Record<string, unknown>>(
       vertical,
       side,
       status: initialStatus,
+      ...(utm ? { metadata: { utm } } : {}),
     })
     .select("id, anonymised_id, expires_at")
     .single();

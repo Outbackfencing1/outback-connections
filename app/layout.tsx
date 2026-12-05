@@ -5,6 +5,7 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import LockdownBanner from "@/components/LockdownBanner";
 import HumanPing from "@/components/HumanPing";
+import UtmCapture from "@/components/UtmCapture";
 import { organizationJsonLd, jsonLdScript, socialMeta } from "@/lib/seo";
 
 const baseUrl =
@@ -44,6 +45,7 @@ export default function RootLayout({
           <Footer />
         </div>
         <HumanPing />
+        <UtmCapture />
       </body>
     </html>
   );
