@@ -1,7 +1,7 @@
 import Link from "next/link";
 import PostedAt from "@/components/PostedAt";
 import { liveListingCount } from "@/lib/live-counts";
-import { browseRobots, hasFilterParams } from "@/lib/seo";
+import { browseRobots, hasFilterParams, socialMeta } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
 import { getCategoryCounts, getTagCounts } from "@/lib/category-counts";
 import Pagination from "@/components/browse/Pagination";
@@ -37,6 +37,11 @@ export async function generateMetadata({
     title: "Livestock, Hay, Grain & Gear For Sale — Outback Connections",
     description:
       "Livestock, hay, grain, machinery and gear for sale across rural Australia. Free to browse, no commission, contact the seller directly.",
+    ...socialMeta({
+      title: "Livestock, hay, grain & gear for sale",
+      description: "Rural for-sale board: livestock, hay, grain, machinery and gear. Free, no commission, deal with the seller directly.",
+      path: "/sale",
+    }),
     robots: browseRobots({ liveCount, filtered: hasFilterParams(resolvedSearchParams) }),
   };
 }

@@ -9,6 +9,7 @@ import { postQuickJob } from "../../quick-actions";
 import { pickUtm } from "@/lib/utm";
 import { turnstileSiteKey } from "@/lib/turnstile";
 import { resolveQuickCategory } from "@/lib/guest-post";
+import { socialMeta } from "@/lib/seo";
 
 // Crawlable on purpose: it is the page a farmer searching "fencing contractor
 // near me" should land on, and it has its own content. The confirmation page
@@ -18,12 +19,11 @@ export const metadata: Metadata = {
   description:
     "Need a fencer? Post your fencing job free in under a minute: no account, no fees. Fencing contractors in your area see it and contact you directly.",
   alternates: { canonical: "/post/service/request" },
-  openGraph: {
+  ...socialMeta({
     title: "Post a fencing job free — no account needed",
     description: "Post in under a minute. Fencing contractors in your area contact you directly. Free, no fees.",
-    url: "/post/service/request",
-    type: "website",
-  },
+    path: "/post/service/request",
+  }),
 };
 
 export const dynamic = "force-dynamic";

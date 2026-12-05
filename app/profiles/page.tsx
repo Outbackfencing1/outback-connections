@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { listingHref } from "@/lib/format";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
-import { breadcrumbJsonLd, itemListJsonLd } from "@/lib/seo";
+import { breadcrumbJsonLd, itemListJsonLd, socialMeta } from "@/lib/seo";
 import JsonLd from "@/components/seo/JsonLd";
 import {
   ROLE_TAGS,
@@ -22,6 +22,12 @@ export const metadata = {
   title: "Verified Contractors, Carriers, Skilled Labour & Customer Profiles — Outback Connections",
   description:
     "Find verified rural fencing contractors, livestock & hay carriers, header operators, earthmovers, shearers, bore drillers, and property profiles with 1-click phone numbers, ABN verification, and community vouches.",
+  alternates: { canonical: "/profiles" },
+  ...socialMeta({
+    title: "Rural contractor & carrier profiles",
+    description: "Fencing contractors, carriers, operators and shearers who have claimed their profile on Outback Connections.",
+    path: "/profiles",
+  }),
 };
 
 type TrustedProfileItem = {

@@ -10,18 +10,18 @@ import { postQuickJob } from "../quick-actions";
 import { pickUtm } from "@/lib/utm";
 import { turnstileSiteKey } from "@/lib/turnstile";
 import { resolveQuickCategory } from "@/lib/guest-post";
+import { socialMeta } from "@/lib/seo";
 
 export const metadata = {
   title: "Post a rural job free — no account | Outback Connections",
   description:
     "Hiring on the farm? Post a rural job free in under a minute, no account needed. Or list your skills, licences and availability. Direct contact, no fees.",
   alternates: { canonical: "/post/job" },
-  openGraph: {
+  ...socialMeta({
     title: "Post a rural job free — no account needed",
     description: "Post in under a minute. Workers and contractors contact you directly. Free, no fees.",
-    url: "/post/job",
-    type: "website",
-  },
+    path: "/post/job",
+  }),
 };
 
 export const dynamic = "force-dynamic";

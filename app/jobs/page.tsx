@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { liveListingCount } from "@/lib/live-counts";
-import { browseRobots, hasFilterParams } from "@/lib/seo";
+import { browseRobots, hasFilterParams, socialMeta } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
 import { getCategoryCounts, getTagCounts } from "@/lib/category-counts";
 import ListingCard from "@/components/browse/ListingCard";
@@ -21,11 +21,18 @@ export async function generateMetadata({
     liveListingCount({ kinds: ["job"] }),
     searchParams,
   ]);
+  const title = "Rural jobs & workers: drivers, operators, station hands | Outback Connections";
+  const description =
+    "Rural jobs and workers in one place: farm hands, truck drivers, header and machine operators, shearers and fencers. Post a job free with no account, or list your skills.";
   return {
     alternates: { canonical: "/jobs" },
-    title: "Work & Skills Board — Jobs, Drivers & Operators — Outback Connections",
-    description:
-      "Rural work & skills board across Australia: find truck drivers, header & machine operators, fencers, station hands and shearers, or list your skills and availability for free.",
+    title,
+    description,
+    ...socialMeta({
+      title: "Rural jobs & workers board",
+      description: "Farm hands, truck drivers, machine operators and shearers. Post a job free, no account needed.",
+      path: "/jobs",
+    }),
     robots: browseRobots({ liveCount, filtered: hasFilterParams(resolvedSearchParams) }),
   };
 }

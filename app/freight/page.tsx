@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { liveListingCount } from "@/lib/live-counts";
-import { browseRobots, hasFilterParams } from "@/lib/seo";
+import { browseRobots, hasFilterParams, socialMeta } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
 import ListingCard from "@/components/browse/ListingCard";
 import Pagination from "@/components/browse/Pagination";
@@ -22,9 +22,14 @@ export async function generateMetadata({
   ]);
   return {
     alternates: { canonical: "/freight" },
-    title: "Freight — Outback Connections",
+    title: "Rural freight: livestock, hay, grain & machinery | Outback Connections",
     description:
       "Rural freight: livestock, hay, grain, machinery. Farmers needing freight, truckies with available runs. Free to browse.",
+    ...socialMeta({
+      title: "Rural freight board",
+      description: "Farmers needing livestock, hay, grain or machinery moved, and truckies with runs available. Free to browse.",
+      path: "/freight",
+    }),
     robots: browseRobots({ liveCount, filtered: hasFilterParams(resolvedSearchParams) }),
   };
 }

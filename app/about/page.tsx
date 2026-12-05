@@ -1,12 +1,17 @@
 import Link from "next/link";
 import JsonLd from "@/components/seo/JsonLd";
-import { faqPageJsonLd } from "@/lib/seo";
+import { faqPageJsonLd, socialMeta } from "@/lib/seo";
 
 export const metadata = {
   alternates: { canonical: "/about" },
   title: "About — Outback Connections",
   description:
     "Who runs Outback Connections, what it is, what it isn't, and how it's funded. Plain English, no spin.",
+  ...socialMeta({
+    title: "About Outback Connections",
+    description: "Who runs it, what it is, what it isn't, and how it's funded. Plain English, no spin.",
+    path: "/about",
+  }),
 };
 
 const ABOUT_FAQS = [

@@ -1,12 +1,17 @@
 import Link from "next/link";
 import JsonLd from "@/components/seo/JsonLd";
-import { faqPageJsonLd } from "@/lib/seo";
+import { faqPageJsonLd, socialMeta } from "@/lib/seo";
 
 export const metadata = {
   title: "FAQ — Outback Connections",
   description:
     "How to get a quote from a fencing contractor, where the listings come from, how to post immediately, and how a business claims, fixes or removes its entry.",
   alternates: { canonical: "/faq" },
+  ...socialMeta({
+    title: "Outback Connections FAQ",
+    description: "How to get a fencing quote, where the listings come from, and how a business claims, fixes or removes its entry.",
+    path: "/faq",
+  }),
 };
 
 const FAQ_SCHEMA_ITEMS = [
