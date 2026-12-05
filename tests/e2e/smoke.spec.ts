@@ -91,7 +91,7 @@ test("search: a typo postcode is explained and kept out of the index", async ({ 
 
 test("share cards: pages carry Open Graph tags and the card image loads", async ({ page, request }) => {
   await page.goto("/");
-  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", /fencing contractor/i);
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", /fenc/i);
   const image = await page.locator('meta[property="og:image"]').first().getAttribute("content");
   expect(image).toBeTruthy();
   const res = await request.get(new URL(image!).pathname + new URL(image!).search);
@@ -131,11 +131,101 @@ test("guarded pages bounce anonymous visitors to sign-in", async ({ page }) => {
     "/dashboard/admin/sales-upload",
     "/dashboard/directory/add",
     "/post/sale",
-    "/post/service/request",
+    // Hiring needs no account (below); listing yourself as a worker does.
+    "/post/job?direction=available_for_work",
   ]) {
     await page.goto(path);
     await expect(page, path).toHaveURL(/\/signin\?next=/);
   }
+});
+
+test("home: fencing first, with the farmer's door and the contractor's door", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: /need a fencer/i })).toBeVisible();
+  const post = page.getByRole("link", { name: /post a fencing job free/i }).first();
+  await expect(post).toHaveAttribute("href", /^\/post\/service\/request/);
+  const door = page.getByRole("link", { name: /fencing contractor\? get jobs free/i }).first();
+  await expect(door).toHaveAttribute("href", /^\/for-contractors/);
+  const body = (await page.textContent("body")) ?? "";
+  expect(body).not.toMatch(/new this week/i);
+});
+
+test("QR short links: /job and /fencer redirect with the insert's tags", async ({ direct }) => {
+  const job = await direct.get("/job", { maxRedirects: 0 });
+  expect(job.status()).toBe(307);
+  const jobTo = job.headers()["location"] ?? "";
+  expect(jobTo).toContain("/post/service/request");
+  expect(jobTo).toContain("category=fencing-contractor");
+  expect(jobTo).toContain("utm_source=order_insert");
+  expect(jobTo).toContain("utm_medium=qr");
+
+  const fencer = await direct.get("/fencer?utm_campaign=test_run&evil=1", { maxRedirects: 0 });
+  expect(fencer.status()).toBe(307);
+  const fencerTo = fencer.headers()["location"] ?? "";
+  expect(fencerTo).toContain("/for-contractors");
+  expect(fencerTo).toContain("utm_campaign=test_run");
+  expect(fencerTo).not.toContain("evil");
+});
+
+test("no-account fencing form: every field, a hidden trap, indexable", async ({ page }) => {
+  const res = await page.goto("/post/service/request?category=fencing-contractor");
+  expect(res?.status()).toBe(200);
+  await expect(page).toHaveURL(/\/post\/service\/request/); // no bounce to sign-in
+  await expect(page.getByRole("heading", { level: 1, name: /post your fencing job free/i })).toBeVisible();
+  await expect(page.getByLabel(/what fencing do you need/i)).toBeVisible();
+  await expect(page.getByLabel(/postcode of the job/i)).toBeVisible();
+  await expect(page.getByLabel(/your first name/i)).toBeVisible();
+  await expect(page.getByLabel(/^mobile/i)).toBeVisible();
+  await expect(page.getByLabel(/email \(optional\)/i)).toBeVisible();
+  await expect(page.locator("input[type='file'][name='photos']")).toHaveCount(1);
+  await expect(page.locator("input[name='website']")).not.toBeInViewport();
+  await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(0);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/post\/service\/request$/);
+  // Do not submit.
+});
+
+test("no-account job form for people hiring", async ({ page }) => {
+  const res = await page.goto("/post/job?direction=hiring");
+  expect(res?.status()).toBe(200);
+  await expect(page).toHaveURL(/\/post\/job/);
+  await expect(page.getByRole("heading", { level: 1, name: /post a job free/i })).toBeVisible();
+  await expect(page.getByLabel(/what's the job/i)).toBeVisible();
+  await expect(page.getByLabel(/^mobile/i)).toBeVisible();
+});
+
+test("contractor door: search works, the welcome page needs an account", async ({ page }) => {
+  const res = await page.goto("/for-contractors");
+  expect(res?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: /fencing contractor\? get jobs free/i })).toBeVisible();
+  const empty = await page.goto("/for-contractors?q=zzqx-no-such-business");
+  expect(empty?.status()).toBe(200);
+  expect((await page.textContent("body")) ?? "").not.toMatch(/application error|internal server error/i);
+  await page.goto("/for-contractors/welcome");
+  await expect(page).toHaveURL(/\/signup\?next=/);
+});
+
+test("confirmation and claim pages: noindex, and safe with no or bad tokens", async ({ page }) => {
+  for (const path of ["/post/posted", "/post/posted?kind=service_request&ref=REQ-ZZZZZZZZ"]) {
+    const res = await page.goto(path);
+    expect(res?.status(), path).toBe(200);
+    await expect(page.getByRole("heading", { level: 1, name: /posted/i })).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  }
+  for (const path of ["/post/claim", "/post/claim?t=not-a-token"]) {
+    const res = await page.goto(path);
+    expect(res?.status(), path).toBe(200);
+    await expect(page.getByRole("heading", { level: 1, name: /isn't valid/i })).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  }
+});
+
+test("share cards: each board has its own share text", async ({ page }) => {
+  const titles: Record<string, string | null> = {};
+  for (const path of ["/", "/jobs", "/sale", "/freight"]) {
+    await page.goto(path);
+    titles[path] = await page.locator('meta[property="og:title"]').first().getAttribute("content");
+  }
+  expect(new Set(Object.values(titles)).size).toBe(4);
 });
 
 test("crawler rails: robots and sitemap", async ({ request }) => {

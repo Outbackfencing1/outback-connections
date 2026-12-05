@@ -1,10 +1,109 @@
 # HANDOFF
 
-Date: 2026-10-17 (previous: 2026-10-10)
+Date: 2026-12-05 (previous: 2026-10-17)
 Branch: `main`. Live: https://www.outbackconnections.com.au
 
 Everything from the 6 Sep, 2 Oct, 10 Oct, and 17 Oct sessions is on `main` and deployed.
-Pushing to `main` deploys production.
+Pushing to `main` deploys production. The 5 Dec work below is on a branch, not on `main`.
+
+---
+
+## 5 Dec 2026: ready for paid ads and QR order inserts (branch `ccr-ae5e761a-tmp4r7`, draft PR #31, NOT merged)
+
+Goal (Josh): a farmer scans a QR code on a box insert and posts a fencing job
+in under 60 seconds with no account. Paid ads land on the same form.
+
+**Nothing in the database has been changed.** Three migrations are drafts in
+`supabase/migrations/_drafts/`, each waiting for Josh's OK (his rule: see the
+SQL and a dry-run count first). The guest-post draft must be applied BEFORE
+this branch deploys, or posting fails at the private-contact insert (the
+listing stays a hidden draft and the farmer sees an error; nothing leaks).
+
+### What the branch does
+
+1. **No-account posting.** Signed out, `/post/service/request` (fencing by
+   default) and `/post/job?direction=hiring` show `QuickJobForm`: first name,
+   mobile (AU, validated), postcode, description, optional email, up to 3
+   photos. Spam: honeypot + 3-second time trap, 3 posts per IP per hour and 3
+   per mobile per day (fail open if the count query errors), invisible
+   Turnstile when keys are set (fails open on a Cloudflare outage, closed if
+   only one key is set). Server action `app/post/quick-actions.ts`.
+   Listing then publishes; `/post/posted` says "Posted — contractors will
+   contact you"; help@ gets an email; the poster gets a copy if they gave an
+   email. Signed in, the old full forms are unchanged.
+   - Farmer data: the mobile shows on the listing to signed-in users only
+     (same as every first-party post). Name/mobile/email/IP/consent go in the
+     new private `guest_post_contacts` table (service role only, purged after
+     12 months by the existing cron). Photos go in a public `listing-photos`
+     bucket and are only shown from that bucket's URL.
+   - Optional account: a signed 30-day link ("Create an account to manage
+     this job") -> `/post/claim` moves the job onto the new account. Never
+     forced. Needs `URL_SIGNING_SECRET`.
+2. **QR short links.** `/job` -> the fencing form, `/fencer` -> the new
+   contractor door `/for-contractors`. Both 307 and add
+   `utm_source=order_insert&utm_medium=qr` (a printed URL's own utm_ tags win;
+   other params are dropped).
+3. **UTM capture.** `UtmCapture` keeps first-touch utm_ tags in
+   sessionStorage; they are saved on job posts (`listings.metadata.utm`, guest
+   and signed-in) and on contractor sign-ups (`user_profiles.signup_utm`, new
+   column in the guest-post draft) plus a `signup`/`job_posted` analytics event.
+4. **Conversions.** `ConversionEvent` fires GA4 `generate_lead` / `sign_up` and
+   Meta `Lead` / `CompleteRegistration` on `/post/posted` and
+   `/for-contractors/welcome` (new accounts only) IF gtag/fbq are on the page.
+   The site loads no tags today and the cookies page promises none without
+   consent, so these do nothing until Josh adds GA4/Meta behind a banner.
+5. **Fencing-first homepage.** H1 "Need a fencer? Post your job free — no
+   account, no fees."; primary CTA to the no-account form, secondary "Fencing
+   contractor? Get jobs free" to `/for-contractors`; only "contractors listed"
+   and "postcodes covered" (no "new this week"); doors, tags and boards with
+   0 live listings are hidden (home, /jobs and /sale sidebars); "Post in under
+   a minute" everywhere; the "Two-Sided Work & Skills Board" pill is gone.
+6. **One source of truth for counts** (`lib/category-counts.ts`). Each live
+   row counts on the board for its KIND, whatever its category, rural filter
+   on services only, paged past PostgREST's 1,000-row cap, one 60s cache.
+   Why the numbers disagreed: 752 was every live row; one scraped `job` row
+   (DNW Livestock Services) is filed under a services category, so /jobs
+   listed 4 while its sidebar counted 3. Tests: `tests/site-counts.test.ts`.
+7. **SEO.** Each public board sets its own title, description and share card
+   (`socialMeta`): /, /jobs, /sale, /freight, /about, /faq, /profiles, the two
+   post forms, /for-contractors. Robots decision: `/post/service/request` and
+   `/post/job` are crawlable, canonical and in the sitemap (they are the
+   pages a farmer searching for a fencer should land on, and they have their
+   own content). `/post/posted`, `/post/claim` and `/for-contractors/welcome`
+   are `noindex` but NOT blocked in robots.txt, because a crawler has to be
+   able to fetch a page to see its noindex. robots.txt is unchanged.
+8. **Directory cleanup: dry run only.** Report: `docs/DIRECTORY-DEDUPE-2026-12.md`.
+   24 duplicates in 22 groups to merge into the most complete row (old URLs
+   301), WNS Contracting hidden, 0 rows without a contact method, 45 rows
+   flagged (non-fencing, pool/glass, location contradictions, shared phones,
+   wrong kind). Plus a trigger that refuses a NEW directory row whose phone is
+   already on a live contractor listing in the same category. Found on the
+   way: `regions.lga` is wrong for several postcodes (2800 -> "Dubbo"), and
+   the description builder falls back to it, which is how Terence Kelly got
+   "based in Dubbo". Not fixed here; needs Josh's call.
+9. **Smoke.** `tests/e2e/smoke.spec.ts` covers the hero doors, `/job` and
+   `/fencer`, both no-account forms (fields, honeypot, indexable), the
+   contractor door, the confirmation/claim pages (noindex, bad tokens) and
+   per-board share cards. `/post/service/request` left the "guarded pages"
+   list because it no longer needs an account.
+
+### Migration drafts (apply in this order, each after Josh's OK)
+
+| Draft | What | Dry run (5 Dec) |
+|---|---|---|
+| `20261205090000_guest_job_posts.sql` | `guest_post_contacts` (private), purge function, `listing-photos` bucket, `user_profiles.signup_utm` | 0 existing rows change; +1 table, +1 function, +1 bucket, +1 nullable column on 18 profile rows |
+| `20261205100000_directory_dedupe_dec2026.sql` | merges, WNS hide, flags | 24 + 2 listings hidden, 24 businesses merged, 2 hidden, 45 flagged; 752 -> 726 live |
+| `20261205100500_contractor_phone_guard.sql` | `phone_key()`, index, AFTER INSERT trigger | 0 rows change |
+
+When applied, move each out of `_drafts/` into `supabase/migrations/` in the
+same commit, as AGENTS.md requires.
+
+### Known gaps
+
+- Search alerts have no confirm-your-email step.
+- Magic links go by email only (no SMS provider).
+- The import preview doesn't warn about a duplicate phone yet; the guard
+  only stops it on write.
 
 ---
 
