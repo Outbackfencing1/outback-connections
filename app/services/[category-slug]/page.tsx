@@ -226,7 +226,7 @@ export default async function ServiceCategoryPage({
           resetHref={`/services/${cat.slug}`}
         >
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Type</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Type</span>
             <select
               name="direction"
               defaultValue={direction}

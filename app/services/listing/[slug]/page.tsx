@@ -1,4 +1,5 @@
 import Link from "next/link";
+import PostedAt from "@/components/PostedAt";
 import { notFound, permanentRedirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { regionsForPostcodes } from "@/lib/regions";
@@ -334,7 +335,7 @@ export default async function ServiceDetailPage({
         {cat?.label ?? "—"} ·{" "}
         {resolvedSuburb ? `${resolvedSuburb}, ` : ""}
         {listing.state ? `${listing.postcode} ${listing.state}` : `Postcode ${listing.postcode}`}{" "}
-        · {postedVerb(listing.data_source)} {relativeTime(listing.created_at)} ·{" "}
+        · <PostedAt date={listing.created_at} dataSource={listing.data_source} withDate /> ·{" "}
         {isExpiredOrFilled
           ? `Expired ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`
           : `Expires ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`}

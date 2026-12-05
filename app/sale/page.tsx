@@ -1,4 +1,5 @@
 import Link from "next/link";
+import PostedAt from "@/components/PostedAt";
 import { liveListingCount } from "@/lib/live-counts";
 import { browseRobots, hasFilterParams } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
@@ -7,7 +8,7 @@ import Pagination from "@/components/browse/Pagination";
 import FilterBar from "@/components/browse/FilterBar";
 import SearchAlertBox from "@/components/browse/SearchAlertBox";
 import { logSearch } from "@/lib/analytics";
-import { relativeTime, teaser } from "@/lib/format";
+import { teaser } from "@/lib/format";
 import {
   COMMODITY_GROUPS,
   DELIVERY,
@@ -283,20 +284,20 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
       <div className="mt-4">
         <FilterBar action="/sale" postcode={postcode} resetHref="/sale">
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Looking for</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Looking for</span>
             <select
               name="side"
               defaultValue={side}
               className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm"
             >
-              <option value="">Both for sale &amp; wanted</option>
+              <option value="">Any: for sale and wanted</option>
               <option value="supply">For sale (Available)</option>
               <option value="demand">Wanted to buy (Chasing)</option>
             </select>
           </label>
 
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Category</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Category</span>
             <select
               name="category"
               defaultValue={category}
@@ -312,7 +313,7 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
           </label>
 
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Stock, crop or gear type</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Stock, crop or gear type</span>
             <select
               name="sub_category"
               defaultValue={subCategory}
@@ -332,13 +333,13 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
           </label>
 
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Pickup / delivery</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Pickup / delivery</span>
             <select
               name="delivery"
               defaultValue={delivery}
               className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm"
             >
-              <option value="">Any</option>
+              <option value="">Any: pickup or delivery</option>
               {DELIVERY.map((d) => (
                 <option key={d} value={d}>
                   {DELIVERY_LABELS[d as Delivery]}
@@ -486,7 +487,7 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
                       {lot?.totalLotText ? ` (${lot.totalLotText})` : ""}
                       {d?.harvest_season ? ` · ${d.harvest_season}` : ""} ·{" "}
                       {l.state ? `${l.postcode} ${l.state}` : `Postcode ${l.postcode}`} ·{" "}
-                      {relativeTime(l.created_at)}
+                      <PostedAt date={l.created_at} />
                     </p>
                     {proofs.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1.5">

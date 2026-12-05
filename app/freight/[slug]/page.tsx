@@ -1,4 +1,5 @@
 import Link from "next/link";
+import PostedAt from "@/components/PostedAt";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -12,7 +13,7 @@ import EnquiryForm from "@/components/detail/EnquiryForm";
 import VendorTrustSection from "@/components/detail/VendorTrustSection";
 import ShareListingBar from "@/components/detail/ShareListingBar";
 import JsonLd from "@/components/seo/JsonLd";
-import { kindLabel, relativeTime } from "@/lib/format";
+import { kindLabel } from "@/lib/format";
 import {
   buildDescription,
   buildTitle,
@@ -242,7 +243,7 @@ export default async function FreightDetailPage({
         {cat?.label ?? "—"} ·{" "}
         {resolvedSuburb ? `${resolvedSuburb}, ` : ""}
         {listing.state ? `${listing.postcode} ${listing.state}` : `Postcode ${listing.postcode}`}{" "}
-        · Posted {relativeTime(listing.created_at)} ·{" "}
+        · <PostedAt date={listing.created_at} dataSource={listing.data_source} withDate /> ·{" "}
         {isExpiredOrFilled
           ? `Expired ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`
           : `Expires ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`}

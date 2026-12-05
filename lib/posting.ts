@@ -677,6 +677,7 @@ async function notifyMatchingSearchAlerts(args: {
     }
 
     const link = `${BASE_URL}${listingHref(args.kind, args.slug)}`;
+    const { signToken } = await import("./signed-tokens");
     for (const a of alerts) {
       const postcodeMatches =
         !a.postcode ||
@@ -686,12 +687,27 @@ async function notifyMatchingSearchAlerts(args: {
         !a.signal || a.signal === "all" || signalsOnListing.has(a.signal);
       if (!postcodeMatches || !signalMatches) continue;
 
+      // Spam Act 2003: every alert email carries a working way to stop it.
+      let stopUrl: string | null = null;
+      try {
+        stopUrl = `${BASE_URL}/alerts/stop?t=${encodeURIComponent(
+          signToken({ p: "alert_off", u: a.id, ttlMs: 365 * 24 * 60 * 60 * 1000 })
+        )}`;
+      } catch {
+        stopUrl = null; // URL_SIGNING_SECRET missing: fall back to "reply to stop"
+      }
+      const stopText = stopUrl
+        ? `Stop this alert: ${stopUrl}`
+        : "To stop this alert, reply to this email with STOP.";
+      const stopHtml = stopUrl
+        ? `<a href="${stopUrl}">Stop this alert</a>`
+        : "To stop this alert, reply to this email with STOP.";
       await sendEmail({
         to: a.email,
         from: DEFAULT_FROM,
         subject: `New match on Outback Connections: ${args.title}`,
-        text: `G'day,\n\nA new listing matching your alert was just posted near postcode ${args.postcode}:\n\n${args.title}\n${link}\n\n— Outback Connections\n${BASE_URL}`,
-        html: `<p>G'day,</p><p>A new listing matching your alert was just posted near postcode <strong>${escapeHtml(args.postcode)}</strong>:</p><p><a href="${link}"><strong>${escapeHtml(args.title)}</strong></a></p><p>— Outback Connections</p>`,
+        text: `G'day,\n\nA new listing matching your alert was just posted near postcode ${args.postcode}:\n\n${args.title}\n${link}\n\n— Outback Connections\n${BASE_URL}\n\nYou asked for these alerts on outbackconnections.com.au. ${stopText}`,
+        html: `<p>G'day,</p><p>A new listing matching your alert was just posted near postcode <strong>${escapeHtml(args.postcode)}</strong>:</p><p><a href="${link}"><strong>${escapeHtml(args.title)}</strong></a></p><p>— Outback Connections</p><p style="color:#666;font-size:12px;">You asked for these alerts on outbackconnections.com.au. ${stopHtml}</p>`,
       });
 
       await supa

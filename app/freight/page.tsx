@@ -171,20 +171,20 @@ export default async function FreightBrowsePage({
       <div className="mt-4">
         <FilterBar action="/freight" postcode={postcode} resetHref="/freight">
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Direction</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Direction</span>
             <select
               name="direction"
               defaultValue={direction}
               className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm"
             >
-              <option value="">Both</option>
+              <option value="">Any direction</option>
               <option value="need_freight">Needs freight moved</option>
               <option value="offering_truck">Truck with space</option>
             </select>
           </label>
 
           <label className="block">
-            <span className="block text-xs font-medium text-neutral-700">Vehicle type</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-600">Vehicle type</span>
             <select
               name="vehicle_type"
               defaultValue={vehicle}

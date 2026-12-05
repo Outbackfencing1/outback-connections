@@ -18,12 +18,38 @@ export function relativeTime(date: string | Date): string {
 }
 
 /**
- * Verb for a listing's timestamp. Entries we found online (scraped) or bulk
- * imported were added by us, not posted by the business, so saying "Posted"
- * would read as if the owner put them up.
+ * Verb for a listing's timestamp: "Posted" everywhere, on every card and
+ * detail page (Dec 2026 decision: one consistent word). Honesty for rows we
+ * found online is carried by the Unclaimed badge, the "found online" notice
+ * and the hover text from postedTitle(), never by this verb alone.
+ * The argument is kept so callers don't change if the wording ever splits again.
  */
-export function postedVerb(dataSource: string | null | undefined): "Added" | "Posted" {
-  return dataSource === "scraped" || dataSource === "imported" ? "Added" : "Posted";
+export function postedVerb(_dataSource?: string | null): "Posted" {
+  return "Posted";
+}
+
+/** "2 Dec 2026", in Australian (Sydney) time, for hover text and detail pages. */
+export function absoluteDate(date: string | Date): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-AU", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Australia/Sydney",
+  });
+}
+
+/**
+ * Hover text for a "Posted 3 days ago" stamp: the exact date, and for a row
+ * we found online, that it was found online (so the stamp never reads as the
+ * business posting it).
+ */
+export function postedTitle(date: string | Date, dataSource?: string | null): string {
+  const when = absoluteDate(date);
+  return dataSource === "scraped" || dataSource === "imported"
+    ? `Posted on Outback Connections ${when} (found online, not posted by the business)`
+    : `Posted ${when}`;
 }
 
 export function teaser(text: string, max = 120): string {

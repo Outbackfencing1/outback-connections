@@ -43,34 +43,44 @@ export default function SearchAlertBox({
           🔔 Get emailed when new <span className="text-green-900">{signalLabel}</span> listings go up
         </p>
         <p className="mt-0.5 text-neutral-600">
-          No spam — only instant alerts when a matching listing is posted in your region.
+          One email per matching listing, nothing else. Every alert email has a link to stop it.
         </p>
         {state.error && (
           <p className="mt-1 font-semibold text-red-700">{state.error}</p>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="email"
-          name="email"
-          required
-          placeholder="Your email address"
-          className="w-48 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-900"
-        />
-        <input
-          type="text"
-          name="postcode"
-          inputMode="numeric"
-          maxLength={4}
-          defaultValue={postcode}
-          placeholder="Postcode (opt.)"
-          className="w-28 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-900"
-        />
+      <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
+        <label className="flex w-full flex-col gap-1 font-medium text-neutral-800 sm:w-56">
+          Your email
+          <input
+            type="email"
+            name="email"
+            required
+            autoComplete="email"
+            inputMode="email"
+            placeholder="you@example.com"
+            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-normal text-neutral-900"
+          />
+        </label>
+        <label className="flex w-32 flex-col gap-1 font-medium text-neutral-800">
+          Postcode (optional)
+          <input
+            type="text"
+            name="postcode"
+            inputMode="numeric"
+            autoComplete="postal-code"
+            pattern="[0-9]{4}"
+            maxLength={4}
+            defaultValue={postcode}
+            placeholder="2850"
+            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-normal text-neutral-900"
+          />
+        </label>
         <button
           type="submit"
           disabled={pending}
-          className="rounded-lg bg-green-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-green-800 disabled:opacity-50"
+          className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-50"
         >
           {pending ? "Saving..." : "Alert me"}
         </button>

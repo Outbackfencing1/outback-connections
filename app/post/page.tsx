@@ -22,61 +22,61 @@ export default async function PostHubPage() {
         Pick the right kind of listing. Free forever, no lead fees, no commission.
       </p>
       <p className="mt-1 text-sm text-neutral-600">
-        Posting needs a free account (takes 1 minute — post straight away). Asking a listed business for a quote
-        doesn&apos;t.
+        Farmers: a fencing job or a job ad needs no account. Post in under a minute. Everything else needs a free
+        account, and asking a listed business for a quote doesn&apos;t.
       </p>
 
       {!guard.ok && <PostingGate guard={guard} />}
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
         <PostCard
-          href="/post/job?direction=available_for_work"
-          title="List your skills (Available for work)"
-          blurb="Truck driver, header/machine operator, fencer, station hand, shearer or welder? List your tickets, rate & availability."
-          eyebrow="Work & Skills — available"
-          disabled={!guard.ok}
+          href="/post/service/request?category=fencing-contractor"
+          title="Need a fencer or a contractor"
+          blurb="Got a fencing job, earthworks, spraying or bore repair? Post what you need and let contractors get in touch."
+          eyebrow="Services — job request · no account needed"
+          disabled={!guard.ok && guard.reason !== "not_signed_in"}
         />
         <PostCard
           href="/post/job?direction=hiring"
           title="Post a job (Hiring)"
           blurb="Need a driver, machine operator, station hand, fencer, or harvest crew? Describe the work and rate."
-          eyebrow="Work & Skills — hiring"
-          disabled={!guard.ok}
+          eyebrow="Work & Skills — hiring · no account needed"
+          disabled={!guard.ok && guard.reason !== "not_signed_in"}
+        />
+        <PostCard
+          href="/post/job?direction=available_for_work"
+          title="List your skills (Available for work)"
+          blurb="Truck driver, header/machine operator, fencer, station hand, shearer or welder? List your tickets, rate & availability."
+          eyebrow="Work & Skills — available"
+          disabled={!guard.ok && guard.reason !== "not_signed_in"}
         />
         <PostCard
           href="/post/sale?side=supply"
           title="Sell livestock, hay, grain or gear"
           blurb="Cattle, sheep, lucerne/cereal hay, grain, machinery, trailers, fencing steel. Zero commission; buyers contact you direct."
           eyebrow="Livestock & Harvest — For Sale"
-          disabled={!guard.ok}
+          disabled={!guard.ok && guard.reason !== "not_signed_in"}
         />
         <PostCard
           href="/post/sale?side=demand"
           title="Wanted to buy — stock, hay, grain or gear"
           blurb="Chasing weaner steers, breeding ewes, lucerne hay, feed barley or a tractor/header? Post what you need and your postcode."
           eyebrow="Livestock & Harvest — Wanted"
-          disabled={!guard.ok}
+          disabled={!guard.ok && guard.reason !== "not_signed_in"}
         />
         <PostCard
           href="/post/service/offering"
           title="Offering a rural service"
           blurb="Fencing contractor, bore pumps, drone spraying, mobile diesel mechanic, contract cropping, earthworks. Add your business."
           eyebrow="Services — contractor directory"
-          disabled={!guard.ok}
-        />
-        <PostCard
-          href="/post/service/request"
-          title="Need a contractor or service done"
-          blurb="Got a fencing job, earthworks, spraying or bore repair? Post what you need and let contractors get in touch."
-          eyebrow="Services — job request"
-          disabled={!guard.ok}
+          disabled={!guard.ok && guard.reason !== "not_signed_in"}
         />
         <PostCard
           href="/post/freight"
           title="Freight & backloads"
           blurb="Need livestock, hay, grain or machinery moved — or got a truck with empty deck space on a run?"
           eyebrow="Freight"
-          disabled={!guard.ok}
+          disabled={!guard.ok && guard.reason !== "not_signed_in"}
         />
       </div>
 

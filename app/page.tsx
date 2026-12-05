@@ -1,7 +1,8 @@
 import Link from "next/link";
+import PostedAt from "@/components/PostedAt";
 import { createClient } from "@/lib/supabase/server";
 import { getCountsByPillar, type PillarStats } from "@/lib/category-counts";
-import { kindLabel, listingHref, postedVerb, relativeTime } from "@/lib/format";
+import { kindLabel, listingHref } from "@/lib/format";
 import FencingFinder from "@/components/home/FencingFinder";
 import RuralMarketplaceHub from "@/components/home/RuralMarketplaceHub";
 import { socialMeta } from "@/lib/seo";
@@ -398,7 +399,7 @@ function RecentCard({ listing }: { listing: RecentListing }) {
         {listing.category?.label ?? "—"} · {location}
       </p>
       <p className="mt-1 text-xs text-neutral-500">
-        {postedVerb(listing.data_source)} {relativeTime(listing.created_at)}
+        <PostedAt date={listing.created_at} dataSource={listing.data_source} />
       </p>
     </Link>
   );
