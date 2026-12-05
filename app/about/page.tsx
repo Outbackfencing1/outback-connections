@@ -196,7 +196,7 @@ export default function AboutPage() {
       <section className="mt-12 rounded-xl border border-neutral-200 bg-white p-6">
         <h2 className="text-lg font-semibold">Ready to post or claim your profile?</h2>
         <p className="mt-2 text-sm text-neutral-700">
-          Takes a few minutes. Free forever.
+          Post in under a minute. Free forever.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           <Link

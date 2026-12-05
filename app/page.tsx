@@ -1,7 +1,7 @@
 import Link from "next/link";
 import PostedAt from "@/components/PostedAt";
 import { createClient } from "@/lib/supabase/server";
-import { getCountsByPillar, type PillarStats } from "@/lib/category-counts";
+import { getSiteCounts, getTagCounts, type PillarStats } from "@/lib/category-counts";
 import { kindLabel, listingHref } from "@/lib/format";
 import FencingFinder from "@/components/home/FencingFinder";
 import RuralMarketplaceHub from "@/components/home/RuralMarketplaceHub";
@@ -11,10 +11,9 @@ const RECENT_MIN_TO_SHOW = 5;
 const RECENT_LIMIT = 6;
 const PILLAR_COUNT_MIN = 10;
 
-const HOME_TITLE =
-  "Find a fencing contractor, rural workers, livestock & hay — Outback Connections";
+const HOME_TITLE = "Need a fencer? Post your fencing job free | Outback Connections";
 const HOME_DESCRIPTION =
-  "Rural Australia's free one-stop marketplace & work board: find a fencing contractor, hire drivers & machine operators, list your skills, or buy and sell livestock, hay, grain and gear with no lead fees or commission.";
+  "Post your fencing job free in under a minute: no account, no fees. Fencing contractors in your area contact you directly. Or find a fencing contractor near you across NSW.";
 
 export const metadata = {
   alternates: { canonical: "/" },
@@ -24,40 +23,6 @@ export const metadata = {
 };
 
 export const dynamic = "force-dynamic";
-
-async function getLiveStats() {
-  const supabase = createClient();
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const nowIso = new Date().toISOString();
-
-  const [active, recent, postcodes] = await Promise.all([
-    supabase
-      .from("listings")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "active")
-      .gt("expires_at", nowIso),
-    supabase
-      .from("listings")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "active")
-      .gt("expires_at", nowIso)
-      .gte("created_at", sevenDaysAgo),
-    supabase
-      .from("listings")
-      .select("postcode")
-      .eq("status", "active")
-      .gt("expires_at", nowIso),
-  ]);
-
-  const distinctPostcodes = new Set((postcodes.data ?? []).map((r) => r.postcode))
-    .size;
-
-  return {
-    active: active.count ?? 0,
-    recent: recent.count ?? 0,
-    postcodes: distinctPostcodes,
-  };
-}
 
 type RecentListing = {
   slug: string;
@@ -88,7 +53,8 @@ async function getRecentListings(): Promise<RecentListing[]> {
       )
       .eq("status", "active")
       .gt("expires_at", nowIso)
-      .in("data_source", ["first_party", "claimed"])
+      // first-party rows: posted by the person ("manual"), claimed or verified
+      .in("data_source", ["manual", "claimed", "verified"])
       .order("created_at", { ascending: false })
       .limit(RECENT_LIMIT),
     supabase
@@ -128,94 +94,64 @@ async function getRecentListings(): Promise<RecentListing[]> {
 }
 
 export default async function HomePage() {
-  const [stats, recent, pillarCounts] = await Promise.all([
-    getLiveStats(),
-    getRecentListings(),
-    getCountsByPillar(),
-  ]);
-  const showStats = stats.active >= 10;
-  const showRecent = stats.active >= RECENT_MIN_TO_SHOW && recent.length > 0;
-  const totalActive =
-    pillarCounts.services.total +
-    pillarCounts.jobs.total +
-    pillarCounts.freight.total +
-    pillarCounts.sale.total;
-  const showPillarCounts = totalActive >= PILLAR_COUNT_MIN;
+  const [counts, recent, tags] = await Promise.all([getSiteCounts(), getRecentListings(), getTagCounts()]);
+  const pillarCounts = counts;
+  // Every number on this page comes from lib/category-counts.ts, so it adds
+  // up with /services, /jobs, /sale and /freight. Never show fake numbers.
+  const showStats = counts.contractors >= 10;
+  const showRecent = counts.total >= RECENT_MIN_TO_SHOW && recent.length > 0;
+  const showPillarCounts = counts.total >= PILLAR_COUNT_MIN;
 
   return (
     <div>
-      {/* Hero — one-stop rural work board, contractor directory & marketplace. */}
+      {/* Hero: fencing first. The QR inserts and ads send farmers to the same form. */}
       <section className="mx-auto max-w-5xl px-4 pb-8 pt-10 sm:pt-14">
-        <p className="text-xs font-semibold uppercase tracking-wider text-green-800">
-          Rural Australia&apos;s One-Stop Marketplace &amp; Work Board
-        </p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl md:text-5xl">
-          Find workers, machine operators, contractors, livestock &amp; harvest — in one place.
+        <h1 className="text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl md:text-5xl">
+          Need a fencer? Post your job free — no account, no fees.
         </h1>
         <p className="mt-4 max-w-3xl text-base text-neutral-700 sm:text-lg">
-          Built so rural people don&apos;t have to dig through messy Facebook comments. List your
-          skills &amp; licences, find truck drivers and header operators, book fencing contractors,
-          or buy and sell livestock, hay, grain and gear — 100% free with zero commission.
+          Tell us what fencing you need and your postcode. Fencing contractors in your area see it and
+          contact you directly. Post in under a minute.
         </p>
-        <div className="mt-6 flex flex-wrap items-center gap-3">
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Link
-            href="/jobs"
-            className="inline-flex items-center justify-center rounded-xl bg-green-700 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-800 focus:ring-offset-2"
+            href="/post/service/request?category=fencing-contractor"
+            className="inline-flex items-center justify-center rounded-xl bg-green-700 px-6 py-4 text-lg font-semibold text-white shadow-sm hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-800 focus:ring-offset-2"
           >
-            Browse Work &amp; Skills Board
+            Post a fencing job free
           </Link>
           <Link
-            href="/post/job?direction=available_for_work"
-            className="inline-flex items-center justify-center rounded-xl border border-green-700 bg-white px-5 py-3 text-base font-semibold text-green-800 shadow-sm hover:bg-green-50"
+            href="/for-contractors"
+            className="inline-flex items-center justify-center rounded-xl border border-green-700 bg-white px-5 py-3.5 text-base font-semibold text-green-800 shadow-sm hover:bg-green-50"
           >
-            + List your skills &amp; tickets
-          </Link>
-          <Link
-            href="/sale"
-            className="inline-flex items-center justify-center rounded-xl border border-neutral-300 bg-white px-5 py-3 text-base font-semibold text-neutral-800 shadow-sm hover:border-green-700"
-          >
-            Livestock, Hay &amp; Gear
-          </Link>
-          <Link
-            href="/services/fencing-contractor"
-            className="inline-flex items-center justify-center rounded-xl border border-neutral-300 bg-white px-5 py-3 text-base font-semibold text-neutral-800 shadow-sm hover:border-green-700"
-          >
-            Find a fencer
+            Fencing contractor? Get jobs free
           </Link>
         </div>
-        <p className="mt-4 text-sm text-neutral-700">
-          Or{" "}
-          <Link href="/post" className="font-medium text-green-800 underline">
-            post a job, livestock/crop sale, freight run or service
-          </Link>{" "}
-          — free account, post immediately on Day 1.
+        {showStats && (
+          <p className="mt-4 text-sm text-neutral-700">
+            <strong>{counts.contractors.toLocaleString("en-AU")}</strong> contractors listed ·{" "}
+            <strong>{counts.contractorPostcodes.toLocaleString("en-AU")}</strong> postcodes covered
+          </p>
+        )}
+        <p className="mt-3 text-sm text-neutral-700">
+          Rather pick one yourself?{" "}
+          <Link href="/services/fencing-contractor" className="font-medium text-green-800 underline">
+            Find a fencing contractor near you
+          </Link>
+          .
         </p>
       </section>
-
-      {/* Interactive Two-Door Hub: Work & Skills Board + Livestock, Harvest & Gear */}
-      <RuralMarketplaceHub />
 
       {/* The thing farmers ask for most. Renders nothing while the category is empty. */}
       <FencingFinder />
 
-      {/* Live stats (item 12). Hidden if active count < 10 — never show
-          fake numbers. */}
-      {showStats && (
-        <section className="mx-auto max-w-4xl px-4 pb-3">
-          <p className="text-sm text-neutral-700">
-            <strong>{stats.active.toLocaleString("en-AU")}</strong> active
-            listing{stats.active === 1 ? "" : "s"}.{" "}
-            <strong>{stats.recent.toLocaleString("en-AU")}</strong> new
-            this week.{" "}
-            <strong>{stats.postcodes.toLocaleString("en-AU")}</strong>{" "}
-            postcode{stats.postcodes === 1 ? "" : "s"} covered.
-          </p>
-        </section>
-      )}
+      {/* Work board + livestock/harvest marketplace: only boards with live listings. */}
+      <RuralMarketplaceHub jobsTotal={counts.jobs.total} saleTotal={counts.sale.total} tags={tags} />
 
-      {/* Four pillars — always link to the browse boards so visitors are never bounced to /signin. */}
+      {/* Boards with live listings only — always link to the browse boards so visitors are never bounced to /signin. */}
       <section className="mx-auto max-w-6xl px-4 pb-6 sm:px-6 lg:px-8">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {pillarCounts.services.total > 0 && (
           <PillarCard
             href="/services"
             icon={<WrenchIcon />}
@@ -228,6 +164,8 @@ export default async function HomePage() {
             }
             cta="Browse services"
           />
+          )}
+          {pillarCounts.jobs.total > 0 && (
           <PillarCard
             href="/jobs"
             icon={<HammerIcon />}
@@ -240,6 +178,8 @@ export default async function HomePage() {
             }
             cta="Open work & skills board"
           />
+          )}
+          {pillarCounts.sale.total > 0 && (
           <PillarCard
             href="/sale"
             icon={<WheatTagIcon />}
@@ -252,6 +192,8 @@ export default async function HomePage() {
             }
             cta="Open livestock & harvest"
           />
+          )}
+          {pillarCounts.freight.total > 0 && (
           <PillarCard
             href="/freight"
             icon={<TruckIcon />}
@@ -264,6 +206,7 @@ export default async function HomePage() {
             }
             cta="Open freight & backloads"
           />
+          )}
         </div>
       </section>
 
@@ -300,15 +243,15 @@ export default async function HomePage() {
           <li className="flex gap-3">
             <span className="shrink-0 font-bold text-green-800">1.</span>
             <span>
-              <strong>Post straight away.</strong> Create a free account in one minute and list your
-              skills, a job, livestock, hay, grain, or freight immediately.
+              <strong>Post in under a minute.</strong> A fencing job needs no account: your first
+              name, mobile, postcode and what you need. It goes up straight away.
             </span>
           </li>
           <li className="flex gap-3">
             <span className="shrink-0 font-bold text-green-800">2.</span>
             <span>
-              <strong>Search by postcode, skill or crop.</strong> Filter by postcode, licence/ticket
-              (MC, header, excavator, fencing) or hay/stock type — instead of scrolling endlessly through Facebook comments.
+              <strong>Contractors near you see it.</strong> Fencing contractors who&apos;ve claimed
+              their listing in your region are emailed. Or search contractors by postcode yourself.
             </span>
           </li>
           <li className="flex gap-3">
@@ -338,23 +281,23 @@ export default async function HomePage() {
       <section className="mx-auto max-w-3xl px-4 py-10">
         <div className="rounded-2xl border border-green-200 bg-green-50 p-8 text-center sm:p-10">
           <h2 className="text-2xl font-bold text-neutral-900 sm:text-3xl">
-            Put your skills, job or stock on the board.
+            Got a fence to build or fix?
           </h2>
           <p className="mt-2 text-sm text-neutral-700 sm:text-base">
-            Free forever with an account. Post immediately in 2 minutes.
+            Free, no account, no fees. Post in under a minute.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
             <Link
-              href="/post/job?direction=available_for_work"
+              href="/post/service/request?category=fencing-contractor"
               className="inline-flex items-center justify-center rounded-xl bg-green-700 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-green-800"
             >
-              List your skills
+              Post a fencing job free
             </Link>
             <Link
               href="/post"
               className="inline-flex items-center justify-center rounded-xl border border-green-700 bg-white px-5 py-3 text-base font-semibold text-green-800 shadow-sm hover:bg-green-100"
             >
-              Post a job, stock or service
+              Post something else
             </Link>
           </div>
         </div>

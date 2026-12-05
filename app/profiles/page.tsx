@@ -362,7 +362,7 @@ export default async function TrustedProfilesDirectoryPage({
             No profiles match those exact filters yet
           </p>
           <p className="mt-1 text-sm text-neutral-600">
-            Clear a filter to see all {withPhoneCount}+ regional contractors, or add your own profile in 60 seconds.
+            Clear a filter to see all {withPhoneCount}+ regional contractors, or add your own profile. Post in under a minute.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-3">
             <Link

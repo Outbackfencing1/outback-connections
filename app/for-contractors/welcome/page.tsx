@@ -19,12 +19,17 @@ export const dynamic = "force-dynamic";
 
 const NEW_ACCOUNT_MS = 24 * 60 * 60 * 1000;
 
+/** Created in the last day: a sign-up, not an old account signing in again. */
+function isNewAccount(createdAt: string): boolean {
+  return Date.now() - new Date(createdAt).getTime() < NEW_ACCOUNT_MS;
+}
+
 export default async function ContractorWelcomePage() {
   const supa = createClient();
   const { data } = await supa.auth.getUser();
   if (!data.user) redirect(`/signup?next=${encodeURIComponent("/for-contractors/welcome")}`);
 
-  const isNew = Date.now() - new Date(data.user.created_at).getTime() < NEW_ACCOUNT_MS;
+  const isNew = isNewAccount(data.user.created_at);
   // Not the account id: a one-way tag, so the ad platforms never see who it is.
   const reference = `SU-${createHash("sha256").update(data.user.id).digest("hex").slice(0, 10).toUpperCase()}`;
 

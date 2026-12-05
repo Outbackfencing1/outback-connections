@@ -2,7 +2,7 @@ import Link from "next/link";
 import { liveListingCount } from "@/lib/live-counts";
 import { browseRobots, hasFilterParams } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
-import { getCategoryCounts } from "@/lib/category-counts";
+import { getCategoryCounts, getTagCounts } from "@/lib/category-counts";
 import ListingCard from "@/components/browse/ListingCard";
 import Pagination from "@/components/browse/Pagination";
 import FilterBar from "@/components/browse/FilterBar";
@@ -106,16 +106,17 @@ export default async function JobsBrowsePage({
   const payType = getStr(resolvedSearchParams, "pay_type").trim();
   const page = Math.max(1, parseInt(getStr(resolvedSearchParams, "page") || "1", 10) || 1);
 
-  // Categories for the filter dropdown, with active counts.
-  const [{ data: cats }, jobCounts] = await Promise.all([
-    supabase
-      .from("categories")
-      .select("id, slug, label")
-      .eq("pillar", "jobs")
-      .eq("active", true)
-      .order("sort_order"),
-    getCategoryCounts("jobs"),
-  ]);
+  // Categories for the filter dropdown, with active counts: only categories
+  // that have live jobs (plus the one already picked), from the same counts
+  // module as the home page (lib/category-counts.ts).
+  const [jobCounts, tagCounts] = await Promise.all([getCategoryCounts("jobs"), getTagCounts()]);
+  const liveCatIds = Object.keys(jobCounts.byCategory);
+  const { data: cats } = await supabase
+    .from("categories")
+    .select("id, slug, label")
+    .in("id", category ? [...liveCatIds, category] : liveCatIds.length ? liveCatIds : ["00000000-0000-0000-0000-000000000000"])
+    .order("sort_order");
+  const liveTickets = WORKER_TICKETS.filter((t) => (tagCounts.tickets[t] ?? 0) > 0 || t === ticket);
 
   const nowIso = new Date().toISOString();
   const from = (page - 1) * PAGE_SIZE;
@@ -256,9 +257,10 @@ export default async function JobsBrowsePage({
         </Link>
       </nav>
 
-      {/* Quick ticket / licence chips */}
+      {/* Quick ticket / licence chips: only tickets someone on the board has */}
+      {liveTickets.length > 0 && (
       <nav aria-label="Filter by ticket or skill" className="mt-3 flex flex-wrap gap-1.5">
-        {WORKER_TICKETS.map((t) => {
+        {liveTickets.map((t) => {
           const active = ticket === t;
           return (
             <Link
@@ -281,6 +283,7 @@ export default async function JobsBrowsePage({
           );
         })}
       </nav>
+      )}
 
       <div className="mt-4">
         <FilterBar action="/jobs" postcode={postcode} resetHref="/jobs">
@@ -304,7 +307,7 @@ export default async function JobsBrowsePage({
               defaultValue={category}
               className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm"
             >
-              <option value="">All roles</option>
+              <option value="">All roles ({jobCounts.total})</option>
               {(cats ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label} ({jobCounts.byCategory[c.id] ?? 0})
@@ -321,9 +324,9 @@ export default async function JobsBrowsePage({
               className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm"
             >
               <option value="">Any ticket or skill</option>
-              {WORKER_TICKETS.map((t) => (
+              {liveTickets.map((t) => (
                 <option key={t} value={t}>
-                  {WORKER_TICKET_LABELS[t as WorkerTicket]}
+                  {WORKER_TICKET_LABELS[t as WorkerTicket]} ({tagCounts.tickets[t] ?? 0})
                 </option>
               ))}
             </select>

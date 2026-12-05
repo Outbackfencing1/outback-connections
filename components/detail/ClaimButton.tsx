@@ -54,7 +54,7 @@ export default function ClaimButton({
         <Link href={`/signup?next=${next}`} className="font-medium underline">
           Claim it free
         </Link>{" "}
-        (a couple of minutes, or{" "}
+        (under a minute, or{" "}
         <Link href={`/signin?next=${next}`} className="underline">
           sign in
         </Link>{" "}

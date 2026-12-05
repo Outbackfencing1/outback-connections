@@ -3,7 +3,7 @@ import PostedAt from "@/components/PostedAt";
 import { liveListingCount } from "@/lib/live-counts";
 import { browseRobots, hasFilterParams } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
-import { getCategoryCounts } from "@/lib/category-counts";
+import { getCategoryCounts, getTagCounts } from "@/lib/category-counts";
 import Pagination from "@/components/browse/Pagination";
 import FilterBar from "@/components/browse/FilterBar";
 import SearchAlertBox from "@/components/browse/SearchAlertBox";
@@ -114,10 +114,20 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
   const delivery = (DELIVERY as readonly string[]).includes(rawDelivery) ? rawDelivery : "";
   const page = Math.max(1, parseInt(getStr(sp, "page") || "1", 10) || 1);
 
-  const [{ data: cats }, counts] = await Promise.all([
-    supabase.from("categories").select("id, slug, label").eq("pillar", "sale").eq("active", true).order("sort_order"),
-    getCategoryCounts("sale"),
-  ]);
+  // Only categories and commodity types with live listings (plus whatever is
+  // already picked), counted by lib/category-counts.ts like the home page.
+  const [counts, tagCounts] = await Promise.all([getCategoryCounts("sale"), getTagCounts()]);
+  const liveCatIds = Object.keys(counts.byCategory);
+  const { data: cats } = await supabase
+    .from("categories")
+    .select("id, slug, label")
+    .in("id", category ? [...liveCatIds, category] : liveCatIds.length ? liveCatIds : ["00000000-0000-0000-0000-000000000000"])
+    .order("sort_order");
+  const hasType = (code: string) => (tagCounts.saleTypes[code] ?? 0) > 0 || code === subCategory;
+  const liveChips = QUICK_SALE_CHIPS.filter((c) => hasType(c.code));
+  const liveGroups = COMMODITY_GROUPS.map((g) => ({ ...g, options: g.options.filter((o) => hasType(o.code)) })).filter(
+    (g) => g.options.length > 0
+  );
 
   const nowIso = new Date().toISOString();
   const from = (page - 1) * PAGE_SIZE;
@@ -255,9 +265,10 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
         </Link>
       </nav>
 
-      {/* Quick commodity chips */}
+      {/* Quick commodity chips: only types with something listed */}
+      {liveChips.length > 0 && (
       <nav aria-label="Filter by stock, crop or gear" className="mt-3 flex flex-wrap gap-1.5">
-        {QUICK_SALE_CHIPS.map((chip) => {
+        {liveChips.map((chip) => {
           const active = subCategory === chip.code;
           return (
             <Link
@@ -280,6 +291,7 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
           );
         })}
       </nav>
+      )}
 
       <div className="mt-4">
         <FilterBar action="/sale" postcode={postcode} resetHref="/sale">
@@ -303,7 +315,7 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
               defaultValue={category}
               className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm"
             >
-              <option value="">All categories</option>
+              <option value="">All categories ({counts.total})</option>
               {(cats ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label} ({counts.byCategory[c.id] ?? 0})
@@ -320,11 +332,11 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
               className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm"
             >
               <option value="">All types</option>
-              {COMMODITY_GROUPS.map((g) => (
+              {liveGroups.map((g) => (
                 <optgroup key={g.categorySlug} label={g.groupLabel}>
                   {g.options.map((opt) => (
                     <option key={opt.code} value={opt.code}>
-                      {opt.label}
+                      {opt.label} ({tagCounts.saleTypes[opt.code] ?? 0})
                     </option>
                   ))}
                 </optgroup>

@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { createAnonClient } from "@/lib/supabase/anon";
 import { regionCounts } from "@/lib/regions";
+import { postcodesMatching } from "@/lib/category-counts";
 
 const CATEGORY = "fencing-contractor";
 
@@ -20,14 +21,9 @@ export default async function FencingFinder() {
     .maybeSingle();
   if (!cat) return null;
 
-  const { data: rows } = await sb
-    .from("listings")
-    .select("postcode")
-    .eq("category_id", cat.id)
-    .eq("status", "active")
-    .gt("expires_at", new Date().toISOString())
-    .limit(2000);
-  const postcodes = (rows ?? []).map((r) => r.postcode as string);
+  // Contractors only (not farmers' job requests), counted by the site-wide
+  // counts module so this number matches the home page and /services.
+  const postcodes = (await postcodesMatching({ kinds: ["service_offering"], categoryId: cat.id })) ?? [];
   if (postcodes.length === 0) return null;
   const regions = (await regionCounts(postcodes)).slice(0, 8);
   const states = Array.from(new Set(regions.map((r) => r.state)));
@@ -82,9 +78,9 @@ export default async function FencingFinder() {
             href={`/post/service/request?category=${CATEGORY}`}
             className="font-semibold text-green-800 underline"
           >
-            Post the fencing job
+            Post the fencing job free
           </Link>{" "}
-          and the contractors listed in your region are told.
+          (no account, under a minute) and contractors who&apos;ve claimed their listing in your region are emailed.
         </p>
         <p className="mt-3 text-xs text-neutral-600">
           Free to use. Ask any contractor for a quote straight from their listing, no account

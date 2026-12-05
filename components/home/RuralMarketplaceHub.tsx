@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { WORKER_TICKETS, WORKER_TICKET_LABELS } from "@/lib/work-board";
 import { COMMODITY_GROUPS } from "@/lib/sale";
+import type { TagCounts } from "@/lib/category-counts";
 
 const QUICK_TICKETS: { code: string; label: string }[] = [
   { code: "mc_licence", label: "MC Truck Drivers" },
@@ -29,19 +30,40 @@ const QUICK_COMMODITIES: { code: string; label: string }[] = [
   { code: "fencing-materials", label: "Mesh, Pickets & Gates" },
 ];
 
-export default function RuralMarketplaceHub() {
+type Props = {
+  /** live counts for the two boards (lib/category-counts.ts) */
+  jobsTotal: number;
+  saleTotal: number;
+  tags: TagCounts;
+};
+
+/**
+ * The work board and the livestock/harvest marketplace, side by side. A door
+ * only shows when its board has live listings, and only the tickets and
+ * commodity types with something behind them are offered (never advertise an
+ * empty shelf). Renders the trust strip alone when both boards are empty.
+ */
+export default function RuralMarketplaceHub({ jobsTotal, saleTotal, tags }: Props) {
+  const showJobs = jobsTotal > 0;
+  const showSale = saleTotal > 0;
+  const tickets = WORKER_TICKETS.filter((t) => (tags.tickets[t] ?? 0) > 0);
+  const quickTickets = QUICK_TICKETS.filter((t) => (tags.tickets[t.code] ?? 0) > 0);
+  const hasType = (code: string) => (tags.saleTypes[code] ?? 0) > 0;
+  const groups = COMMODITY_GROUPS.map((g) => ({ ...g, options: g.options.filter((o) => hasType(o.code)) })).filter(
+    (g) => g.options.length > 0
+  );
+  const quickCommodities = QUICK_COMMODITIES.filter((c) => hasType(c.code));
   return (
     <section
       aria-label="Rural marketplace search and quick actions"
       className="mx-auto max-w-6xl px-4 pb-8 sm:px-6 lg:px-8"
     >
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Door 1: Two-Sided Rural Work & Skills Board */}
+      {(showJobs || showSale) && (
+      <div className={`grid gap-6 ${showJobs && showSale ? "lg:grid-cols-2" : ""}`}>
+        {/* Door 1: rural work & skills board */}
+        {showJobs && (
         <div className="flex flex-col rounded-2xl border border-green-300 bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-900">
-              Two-Sided Work &amp; Skills Board
-            </span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Link
               href="/jobs"
               className="text-xs font-semibold text-green-800 underline hover:text-green-950"
@@ -80,7 +102,7 @@ export default function RuralMarketplaceHub() {
                 className="mt-1 block w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm"
               >
                 <option value="">Any ticket or skill</option>
-                {WORKER_TICKETS.map((t) => (
+                {tickets.map((t) => (
                   <option key={t} value={t}>
                     {WORKER_TICKET_LABELS[t]}
                   </option>
@@ -109,12 +131,13 @@ export default function RuralMarketplaceHub() {
             </label>
           </form>
 
+          {quickTickets.length > 0 && (
           <div className="mt-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
               Jump straight to a skill or ticket:
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {QUICK_TICKETS.map((t) => (
+              {quickTickets.map((t) => (
                 <Link
                   key={t.code}
                   href={`/jobs?ticket=${t.code}`}
@@ -125,6 +148,7 @@ export default function RuralMarketplaceHub() {
               ))}
             </div>
           </div>
+          )}
 
           <div className="mt-auto pt-5">
             <div className="flex flex-wrap items-center gap-2.5 border-t border-neutral-100 pt-4">
@@ -149,8 +173,10 @@ export default function RuralMarketplaceHub() {
             </div>
           </div>
         </div>
+        )}
 
         {/* Door 2: Livestock, Harvest & Gear Marketplace */}
+        {showSale && (
         <div className="flex flex-col rounded-2xl border border-amber-300 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-950">
@@ -194,7 +220,7 @@ export default function RuralMarketplaceHub() {
                 className="mt-1 block w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm"
               >
                 <option value="">All stock, crops &amp; gear</option>
-                {COMMODITY_GROUPS.map((g) => (
+                {groups.map((g) => (
                   <optgroup key={g.categorySlug} label={g.groupLabel}>
                     {g.options.map((opt) => (
                       <option key={opt.code} value={opt.code}>
@@ -227,12 +253,13 @@ export default function RuralMarketplaceHub() {
             </label>
           </form>
 
+          {quickCommodities.length > 0 && (
           <div className="mt-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
               Browse by livestock, harvest or machinery:
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {QUICK_COMMODITIES.map((c) => (
+              {quickCommodities.map((c) => (
                 <Link
                   key={c.code}
                   href={`/sale?sub_category=${c.code}`}
@@ -243,6 +270,7 @@ export default function RuralMarketplaceHub() {
               ))}
             </div>
           </div>
+          )}
 
           <div className="mt-auto pt-5">
             <div className="flex flex-wrap items-center gap-2.5 border-t border-neutral-100 pt-4">
@@ -267,7 +295,9 @@ export default function RuralMarketplaceHub() {
             </div>
           </div>
         </div>
+        )}
       </div>
+      )}
 
       {/* Trust, Verification & Community Reviews Banner */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-green-200 bg-green-50/70 px-5 py-4">
