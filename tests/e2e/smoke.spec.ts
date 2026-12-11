@@ -126,6 +126,7 @@ test("public pages are honest when empty, and unknown slugs 404", async ({ page 
 test("guarded pages bounce anonymous visitors to sign-in", async ({ page }) => {
   for (const path of [
     "/dashboard/admin/enquiries",
+    "/dashboard/admin/daryl",
     "/dashboard/admin/contractor-outreach",
     "/dashboard/admin/demand",
     "/dashboard/admin/sales-upload",
