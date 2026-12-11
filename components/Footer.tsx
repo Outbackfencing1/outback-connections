@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export default function Footer() {
   return (
-    <footer className="mt-16 border-t bg-white/60 backdrop-blur supports-[backdrop-filter]:bg-white/40">
+    <footer className="mt-16 border-t bg-white/60 backdrop-blur supports-[backdrop-filter]:bg-white/40 print:hidden">
       <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
         {/* COI at top — visible on every page. */}
         <div className="border-l-4 border-amber-400 pl-4 text-sm text-neutral-700 space-y-1">
@@ -33,6 +33,7 @@ export default function Footer() {
               <li><Link href="/sale" className="hover:text-neutral-900">Livestock, Harvest &amp; Gear</Link></li>
               <li><Link href="/freight" className="hover:text-neutral-900">Freight &amp; Backloads</Link></li>
               <li><Link href="/profiles" className="hover:text-neutral-900">Trusted People &amp; Vendors</Link></li>
+              <li><Link href="/guides/orange-fencing" className="hover:text-neutral-900">Orange Fencing Guide (Free)</Link></li>
               <li><Link href="/post/job?direction=available_for_work" className="hover:text-neutral-900">List your skills</Link></li>
               <li><Link href="/post" className="hover:text-neutral-900">Post a listing</Link></li>
               <li><Link href="/about" className="hover:text-neutral-900">About</Link></li>
