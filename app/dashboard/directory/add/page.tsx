@@ -23,6 +23,17 @@ export default async function DirectoryAddPage({
 }) {
   const sp = await searchParams;
   const fromPost = sp.from === "post";
+  const pickStr = (v: string | string[] | undefined) =>
+    (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
+  const initialVerticalRaw = pickStr(sp.vertical);
+  const initialVertical: "service" | "job" | "freight" =
+    initialVerticalRaw === "job" || initialVerticalRaw === "freight"
+      ? initialVerticalRaw
+      : "service";
+  const initialCategorySlug = pickStr(sp.category);
+  const initialPostcode = pickStr(sp.postcode);
+  const initialSuburb = pickStr(sp.suburb);
+  const initialState = pickStr(sp.state) || "NSW";
   const access = await requireDirectoryContributor();
   if (!access.ok && access.reason === "not_signed_in") {
     redirect("/signin?next=/dashboard/directory/add");
@@ -82,7 +93,14 @@ export default async function DirectoryAddPage({
       </p>
 
       <div className="mt-8">
-        <DirectoryAddForm categories={(cats ?? []) as DirectoryCategory[]} />
+        <DirectoryAddForm
+          categories={(cats ?? []) as DirectoryCategory[]}
+          initialVertical={initialVertical}
+          initialCategorySlug={initialCategorySlug}
+          initialPostcode={initialPostcode}
+          initialSuburb={initialSuburb}
+          initialState={initialState}
+        />
       </div>
 
       {access.isAdmin && (

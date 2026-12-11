@@ -5,6 +5,9 @@ import { kindLabel, listingHref, postedVerb, relativeTime } from "@/lib/format";
 import FencingFinder from "@/components/home/FencingFinder";
 import RuralMarketplaceHub from "@/components/home/RuralMarketplaceHub";
 import { socialMeta } from "@/lib/seo";
+import { deduplicateDirectoryListings } from "@/lib/directory-records";
+import { isRuralPostcode } from "@/lib/rural-postcodes";
+import { isEligiblePublishedJobListing } from "@/lib/work-board";
 
 const RECENT_MIN_TO_SHOW = 5;
 const RECENT_LIMIT = 6;
@@ -26,34 +29,40 @@ export const dynamic = "force-dynamic";
 
 async function getLiveStats() {
   const supabase = createClient();
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const nowIso = new Date().toISOString();
 
-  const [active, recent, postcodes] = await Promise.all([
-    supabase
-      .from("listings")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "active")
-      .gt("expires_at", nowIso),
-    supabase
-      .from("listings")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "active")
-      .gt("expires_at", nowIso)
-      .gte("created_at", sevenDaysAgo),
-    supabase
-      .from("listings")
-      .select("postcode")
-      .eq("status", "active")
-      .gt("expires_at", nowIso),
-  ]);
+  const { data: rows } = await supabase
+    .from("listings")
+    .select(
+      `
+      id, slug, kind, title, description, postcode, state, created_at,
+      user_id, business_id, data_source, source_platform, source_url, metadata,
+      contact_phone, contact_email,
+      category:categories(slug, label, pillar),
+      business:businesses(claim_status, contact_phone, contact_email, website_url),
+      job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
+    `
+    )
+    .eq("status", "active")
+    .is("canonical_listing_id", null)
+    .gt("expires_at", nowIso);
 
-  const distinctPostcodes = new Set((postcodes.data ?? []).map((r) => r.postcode))
-    .size;
+  const eligibleRows = (rows ?? []).filter((r) => {
+    if (!isRuralPostcode(r.postcode, r.state)) return false;
+    if (r.kind === "job" && !isEligiblePublishedJobListing(r)) return false;
+    return true;
+  });
+
+  const { uniqueListings } = deduplicateDirectoryListings(eligibleRows);
+  const distinctPostcodes = new Set(uniqueListings.map((r) => r.postcode)).size;
+  const recentCount = uniqueListings.filter(
+    (r) => new Date(r.created_at).getTime() >= sevenDaysAgoMs
+  ).length;
 
   return {
-    active: active.count ?? 0,
-    recent: recent.count ?? 0,
+    active: uniqueListings.length,
+    recent: recentCount,
     postcodes: distinctPostcodes,
   };
 }
@@ -69,11 +78,6 @@ type RecentListing = {
   category: { label: string } | null;
 };
 
-function isMetroSydneyPostcode(postcode: string): boolean {
-  const n = Number.parseInt(postcode, 10);
-  return Number.isFinite(n) && n >= 2000 && n <= 2249;
-}
-
 async function getRecentListings(): Promise<RecentListing[]> {
   const supabase = createClient();
   const nowIso = new Date().toISOString();
@@ -83,9 +87,17 @@ async function getRecentListings(): Promise<RecentListing[]> {
     supabase
       .from("listings")
       .select(
-        `slug, kind, title, postcode, state, created_at, data_source, category:categories(label)`
+        `
+        id, slug, kind, title, description, postcode, state, created_at,
+        user_id, business_id, data_source, source_platform, source_url, metadata,
+        contact_phone, contact_email,
+        category:categories(slug, label, pillar),
+        business:businesses(claim_status, contact_phone, contact_email, website_url),
+        job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
+      `
       )
       .eq("status", "active")
+      .is("canonical_listing_id", null)
       .gt("expires_at", nowIso)
       .in("data_source", ["first_party", "claimed"])
       .order("created_at", { ascending: false })
@@ -93,23 +105,34 @@ async function getRecentListings(): Promise<RecentListing[]> {
     supabase
       .from("listings")
       .select(
-        `slug, kind, title, postcode, state, created_at, data_source, category:categories(label)`
+        `
+        id, slug, kind, title, description, postcode, state, created_at,
+        user_id, business_id, data_source, source_platform, source_url, metadata,
+        contact_phone, contact_email,
+        category:categories(slug, label, pillar),
+        business:businesses(claim_status, contact_phone, contact_email, website_url),
+        job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
+      `
       )
       .eq("status", "active")
+      .is("canonical_listing_id", null)
       .gt("expires_at", nowIso)
       .gte("postcode", "2300")
       .order("created_at", { ascending: false })
       .limit(20),
   ]);
 
-  const combined = [...(priorityRes.data ?? []), ...(recentRes.data ?? [])];
-  const seen = new Set<string>();
+  const combined = [...(priorityRes.data ?? []), ...(recentRes.data ?? [])].filter(
+    (row) => {
+      if (!isRuralPostcode(row.postcode, row.state)) return false;
+      if (row.kind === "job" && !isEligiblePublishedJobListing(row)) return false;
+      return true;
+    }
+  );
+  const { uniqueListings } = deduplicateDirectoryListings(combined);
   const picked: RecentListing[] = [];
 
-  for (const row of combined) {
-    if (seen.has(row.slug)) continue;
-    if (row.data_source === "scraped" && isMetroSydneyPostcode(row.postcode)) continue;
-    seen.add(row.slug);
+  for (const row of uniqueListings) {
     picked.push({
       slug: row.slug,
       kind: row.kind,
@@ -143,64 +166,59 @@ export default async function HomePage() {
 
   return (
     <div>
-      {/* Hero — one-stop rural work board, contractor directory & marketplace. */}
-      <section className="mx-auto max-w-5xl px-4 pb-8 pt-10 sm:pt-14">
+      {/* Hero — leads with what has real regional depth today: the contractor
+          directory. The number is the live services count, never a typed one. */}
+      <section className="mx-auto max-w-6xl px-4 pb-6 pt-8 sm:px-6 sm:pt-12 lg:px-8">
         <p className="text-xs font-semibold uppercase tracking-wider text-green-800">
-          Rural Australia&apos;s One-Stop Marketplace &amp; Work Board
+          Free Rural Contractor Directory, Work Board &amp; Marketplace
         </p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl md:text-5xl">
-          Find workers, machine operators, contractors, livestock &amp; harvest — in one place.
+        <h1 className="mt-2 max-w-4xl text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl md:text-5xl">
+          Find local fencing &amp; rural contractors across regional Australia.
         </h1>
-        <p className="mt-4 max-w-3xl text-base text-neutral-700 sm:text-lg">
-          Built so rural people don&apos;t have to dig through messy Facebook comments. List your
-          skills &amp; licences, find truck drivers and header operators, book fencing contractors,
-          or buy and sell livestock, hay, grain and gear — 100% free with zero commission.
+        <p className="mt-3 max-w-3xl text-base text-neutral-700 sm:text-lg">
+          Search{" "}
+          {pillarCounts.services.total >= PILLAR_COUNT_MIN
+            ? `${pillarCounts.services.total.toLocaleString("en-AU")} regional contractor and rural service listings`
+            : "regional contractors"}{" "}
+          by town or postcode and ask for a quote with no account
+          and zero lead fees — plus a free community board for rural work, freight, livestock and
+          gear.
         </p>
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Link
-            href="/jobs"
-            className="inline-flex items-center justify-center rounded-xl bg-green-700 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-800 focus:ring-offset-2"
-          >
-            Browse Work &amp; Skills Board
-          </Link>
-          <Link
-            href="/post/job?direction=available_for_work"
-            className="inline-flex items-center justify-center rounded-xl border border-green-700 bg-white px-5 py-3 text-base font-semibold text-green-800 shadow-sm hover:bg-green-50"
-          >
-            + List your skills &amp; tickets
-          </Link>
-          <Link
-            href="/sale"
-            className="inline-flex items-center justify-center rounded-xl border border-neutral-300 bg-white px-5 py-3 text-base font-semibold text-neutral-800 shadow-sm hover:border-green-700"
-          >
-            Livestock, Hay &amp; Gear
-          </Link>
+        <div className="mt-5 flex flex-wrap items-center gap-3">
           <Link
             href="/services/fencing-contractor"
+            className="inline-flex items-center justify-center rounded-xl bg-green-700 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-800 focus:ring-offset-2"
+          >
+            Find a fencing contractor →
+          </Link>
+          <Link
+            href="/services"
+            className="inline-flex items-center justify-center rounded-xl border border-green-700 bg-white px-5 py-3 text-base font-semibold text-green-800 shadow-sm hover:bg-green-50"
+          >
+            All rural services
+          </Link>
+          <Link
+            href="/freight"
             className="inline-flex items-center justify-center rounded-xl border border-neutral-300 bg-white px-5 py-3 text-base font-semibold text-neutral-800 shadow-sm hover:border-green-700"
           >
-            Find a fencer
+            Freight &amp; carriers
+          </Link>
+          <Link
+            href="/post"
+            className="inline-flex items-center justify-center rounded-xl border border-neutral-300 bg-white px-5 py-3 text-base font-semibold text-neutral-800 shadow-sm hover:border-green-700"
+          >
+            + Post free listing
           </Link>
         </div>
-        <p className="mt-4 text-sm text-neutral-700">
-          Or{" "}
-          <Link href="/post" className="font-medium text-green-800 underline">
-            post a job, livestock/crop sale, freight run or service
-          </Link>{" "}
-          — free account, post immediately on Day 1.
-        </p>
       </section>
 
-      {/* Interactive Two-Door Hub: Work & Skills Board + Livestock, Harvest & Gear */}
-      <RuralMarketplaceHub />
-
-      {/* The thing farmers ask for most. Renders nothing while the category is empty. */}
+      {/* Primary search: Fencing & rural contractors by town or postcode */}
       <FencingFinder />
 
       {/* Live stats (item 12). Hidden if active count < 10 — never show
           fake numbers. */}
       {showStats && (
-        <section className="mx-auto max-w-4xl px-4 pb-3">
+        <section className="mx-auto max-w-6xl px-4 pb-4 sm:px-6 lg:px-8">
           <p className="text-sm text-neutral-700">
             <strong>{stats.active.toLocaleString("en-AU")}</strong> active
             listing{stats.active === 1 ? "" : "s"}.{" "}
@@ -265,6 +283,9 @@ export default async function HomePage() {
           />
         </div>
       </section>
+
+      {/* Interactive Two-Door Hub: Work & Skills Board + Livestock, Harvest & Gear */}
+      <RuralMarketplaceHub />
 
       {/* What's on now — only shown if we have ≥ 5 active listings site-wide. */}
       {showRecent && (

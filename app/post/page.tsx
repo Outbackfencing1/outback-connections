@@ -34,49 +34,49 @@ export default async function PostHubPage() {
           title="List your skills (Available for work)"
           blurb="Truck driver, header/machine operator, fencer, station hand, shearer or welder? List your tickets, rate & availability."
           eyebrow="Work & Skills — available"
-          disabled={!guard.ok}
+          guard={guard}
         />
         <PostCard
           href="/post/job?direction=hiring"
           title="Post a job (Hiring)"
           blurb="Need a driver, machine operator, station hand, fencer, or harvest crew? Describe the work and rate."
           eyebrow="Work & Skills — hiring"
-          disabled={!guard.ok}
+          guard={guard}
         />
         <PostCard
           href="/post/sale?side=supply"
           title="Sell livestock, hay, grain or gear"
           blurb="Cattle, sheep, lucerne/cereal hay, grain, machinery, trailers, fencing steel. Zero commission; buyers contact you direct."
           eyebrow="Livestock & Harvest — For Sale"
-          disabled={!guard.ok}
+          guard={guard}
         />
         <PostCard
           href="/post/sale?side=demand"
           title="Wanted to buy — stock, hay, grain or gear"
           blurb="Chasing weaner steers, breeding ewes, lucerne hay, feed barley or a tractor/header? Post what you need and your postcode."
           eyebrow="Livestock & Harvest — Wanted"
-          disabled={!guard.ok}
+          guard={guard}
         />
         <PostCard
           href="/post/service/offering"
           title="Offering a rural service"
           blurb="Fencing contractor, bore pumps, drone spraying, mobile diesel mechanic, contract cropping, earthworks. Add your business."
           eyebrow="Services — contractor directory"
-          disabled={!guard.ok}
+          guard={guard}
         />
         <PostCard
           href="/post/service/request"
           title="Need a contractor or service done"
           blurb="Got a fencing job, earthworks, spraying or bore repair? Post what you need and let contractors get in touch."
           eyebrow="Services — job request"
-          disabled={!guard.ok}
+          guard={guard}
         />
         <PostCard
           href="/post/freight"
           title="Freight & backloads"
           blurb="Need livestock, hay, grain or machinery moved — or got a truck with empty deck space on a run?"
           eyebrow="Freight"
-          disabled={!guard.ok}
+          guard={guard}
         />
       </div>
 
@@ -97,20 +97,28 @@ function PostingGate({
   if (guard.ok) return null;
 
   return (
-    <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+    <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
       <p className="font-semibold">{titleFor(guard)}</p>
-      <p className="mt-2">{guard.message}</p>
+      <p className="mt-1.5 text-amber-900">
+        {guard.reason === "not_signed_in"
+          ? "Click any listing type below to continue — we'll ask you to sign in or create a free 1-minute account and take you straight to that form."
+          : guard.message}
+      </p>
       {guard.reason === "not_signed_in" && (
-        <p className="mt-3">
-          <Link href="/signin?next=/post" className="font-medium underline">
+        <div className="mt-3 flex flex-wrap gap-2.5">
+          <Link
+            href="/signup?next=/post"
+            className="rounded-lg bg-green-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-green-800"
+          >
+            Create free account →
+          </Link>
+          <Link
+            href="/signin?next=/post"
+            className="rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+          >
             Sign in
-          </Link>{" "}
-          or{" "}
-          <Link href="/signup?next=/post" className="font-medium underline">
-            create a free account
-          </Link>{" "}
-          to post right away.
-        </p>
+          </Link>
+        </div>
       )}
     </div>
   );
@@ -121,7 +129,7 @@ function titleFor(
 ): string {
   switch (guard.reason) {
     case "not_signed_in":
-      return "Sign in to post";
+      return "Pick what you're posting below";
     case "email_unverified":
       return "Verify your email first";
     case "account_too_new":
@@ -136,15 +144,16 @@ function PostCard({
   title,
   blurb,
   eyebrow,
-  disabled,
+  guard,
 }: {
   href: string;
   title: string;
   blurb: string;
   eyebrow: string;
-  disabled: boolean;
+  guard: Awaited<ReturnType<typeof checkPostingGuard>>;
 }) {
-  if (disabled) {
+  const isBlocked = !guard.ok && guard.reason !== "not_signed_in";
+  if (isBlocked) {
     return (
       <div
         aria-disabled="true"
@@ -158,9 +167,12 @@ function PostCard({
       </div>
     );
   }
+  const targetHref = guard.ok
+    ? href
+    : `/signin?next=${encodeURIComponent(href)}`;
   return (
     <Link
-      href={href}
+      href={targetHref}
       className="block rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm transition hover:border-green-700 hover:shadow-md"
     >
       <p className="text-xs font-semibold uppercase tracking-wide text-green-800">
@@ -168,7 +180,9 @@ function PostCard({
       </p>
       <h2 className="mt-1 text-lg font-semibold text-neutral-900">{title}</h2>
       <p className="mt-2 text-sm text-neutral-700">{blurb}</p>
-      <p className="mt-3 text-sm font-medium text-green-800">Start →</p>
+      <p className="mt-3 text-sm font-semibold text-green-800">
+        {guard.ok ? "Start →" : "Continue (free account) →"}
+      </p>
     </Link>
   );
 }

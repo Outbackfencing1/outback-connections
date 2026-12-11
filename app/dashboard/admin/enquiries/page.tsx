@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { listingHref, relativeTime } from "@/lib/format";
+import { contactFromRawPayload } from "@/lib/private-contact";
 import EnquiryRowActions from "./EnquiryRowActions";
 
 export const metadata = {
@@ -21,6 +22,7 @@ type ListingRef = {
   title: string;
   slug: string;
   kind: string;
+  business_id: string | null;
   business: { trading_name: string | null; claim_status: string } | { trading_name: string | null; claim_status: string }[] | null;
 };
 
@@ -39,6 +41,7 @@ type Row = {
   forwarded_via: string | null;
   notes: string | null;
   listing_id: string;
+  business_id: string | null;
   listing: ListingRef | ListingRef[] | null;
 };
 
@@ -77,8 +80,8 @@ export default async function EnquiriesPage({
     .from("listing_enquiries")
     .select(
       `id, anonymised_id, created_at, status, name, email, phone, postcode, region_state, message,
-       forwarded_at, forwarded_via, notes, listing_id,
-       listing:listings(id, title, slug, kind, business:businesses(trading_name, claim_status))`
+       forwarded_at, forwarded_via, notes, listing_id, business_id,
+       listing:listings(id, title, slug, kind, business_id, business:businesses(trading_name, claim_status))`
     )
     .order("created_at", { ascending: false })
     .limit(200);
@@ -87,20 +90,56 @@ export default async function EnquiriesPage({
   const { data } = await query;
   const rows = (data ?? []) as Row[];
 
-  // Contractor private contact (from the source record) so the team can
-  // forward without leaving this page. Service role; admin-only page.
+  // Contractor contact so the team can forward without leaving this page:
+  // private listing_sources.raw_payload for unclaimed rows (rule 2), and the
+  // listing/business columns for owner-claimed ones.
+  // Service role; admin/staff-only page.
   const admin = createAdminClient();
   const privateContact = new Map<string, { phone: string | null; email: string | null }>();
   if (admin && rows.length > 0) {
     const ids = Array.from(new Set(rows.map((r) => r.listing_id)));
+    const bizToListingIds = new Map<string, string[]>();
+    for (const r of rows) {
+      const l = Array.isArray(r.listing) ? r.listing[0] ?? null : r.listing;
+      const bizId = r.business_id ?? l?.business_id ?? null;
+      if (bizId) {
+        const list = bizToListingIds.get(bizId) ?? [];
+        list.push(r.listing_id);
+        bizToListingIds.set(bizId, list);
+      }
+    }
+    const bizIds = Array.from(bizToListingIds.keys());
+
     const { data: sources } = await admin
       .from("listing_sources")
       .select("listing_id, raw_payload")
       .in("listing_id", ids);
     for (const s of sources ?? []) {
-      const p = (s.raw_payload ?? {}) as { phone?: string | null; email?: string | null };
-      privateContact.set(s.listing_id as string, { phone: p.phone ?? null, email: p.email ?? null });
+      const { phone, email } = contactFromRawPayload(s.raw_payload);
+      const cur = privateContact.get(s.listing_id as string) ?? { phone: null, email: null };
+      privateContact.set(s.listing_id as string, {
+        phone: cur.phone ?? phone,
+        email: cur.email ?? email,
+      });
     }
+
+    if (bizIds.length > 0) {
+      const { data: bizRows } = await admin
+        .from("businesses")
+        .select("id, contact_phone, contact_email")
+        .in("id", bizIds);
+      for (const b of bizRows ?? []) {
+        const linkedIds = bizToListingIds.get(b.id as string) ?? [];
+        for (const lid of linkedIds) {
+          const cur = privateContact.get(lid) ?? { phone: null, email: null };
+          privateContact.set(lid, {
+            phone: (b.contact_phone as string | null) ?? cur.phone,
+            email: (b.contact_email as string | null) ?? cur.email,
+          });
+        }
+      }
+    }
+
     const { data: owned } = await admin
       .from("listings")
       .select("id, contact_phone, contact_email")

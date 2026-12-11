@@ -3,12 +3,17 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requestTimestamp } from "@/lib/request-time";
+import { isEligiblePublishedJobListing } from "@/lib/work-board";
+import { isRuralPostcode } from "@/lib/rural-postcodes";
 import {
   ALI_DAILY_SCHEDULE,
-  ALI_HYPERGROWTH_KPI_TARGETS,
   ALI_STARTER_QUEUE,
-  NATIONAL_CONQUEST_WAVES,
+  ALI_TRIAL_TARGETS,
+  classifyAndDeduplicateOutreachEvents,
+  classifyListingCreationAttribution,
+  computeSydneyTimeWindows,
   evaluateAliPerformanceAndFeedback,
+  type RawOutreachEventRow,
 } from "@/lib/hub-growth-queue";
 import { signOut } from "./actions";
 
@@ -27,6 +32,8 @@ export default async function DashboardPage() {
   const user = data.user;
   const createdAt = user.created_at ? new Date(user.created_at) : null;
   const now = await requestTimestamp();
+  const nowDate = new Date(now);
+  const timeWindows = computeSydneyTimeWindows(nowDate);
   const ageMs = createdAt ? now - createdAt.getTime() : 0;
   const ageHours = Math.floor(ageMs / (1000 * 60 * 60));
   const ageDays = Math.floor(ageMs / (1000 * 60 * 60 * 24));
@@ -46,75 +53,187 @@ export default async function DashboardPage() {
   const isStaff = isAdmin || !!profile?.is_staff;
   const canAddDirectory = isStaff || !!profile?.directory_contributor;
 
-  // Live telemetry for Ali & Josh right inside /dashboard
   let liveCoach: ReturnType<typeof evaluateAliPerformanceAndFeedback> | null = null;
-  let listingsAdded24h = 0;
-  let listingsAdded7d = 0;
-  let outreach24h = 0;
-  let outreach7d = 0;
+  let aliAdditionsToday = 0;
+  let aliAdditionsThisWeek = 0;
+  let siteAdditionsThisWeek = 0;
+  let aliOutreachToday = 0;
+  let aliOutreachThisWeek = 0;
+  let siteClaimsThisWeek = 0;
   let activeJobsCount = 0;
+  let overdueEnquiriesOver24h = 0;
+  const queryErrors: string[] = [];
 
   if (isStaff || canAddDirectory) {
     const svc = createAdminClient() ?? supabase;
-    const nowDate = new Date(now);
-    const nowIso = nowDate.toISOString();
-    const iso24hAgo = new Date(now - 24 * 60 * 60 * 1000).toISOString();
-    const iso7dAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    const [listingsRes, outreachRes, enquiriesRes] = await Promise.all([
+    const [listingsRes, outreachRes, enquiriesRes, staffProfilesRes] = await Promise.all([
       svc
         .from("listings")
-        .select("id, kind, created_at, category:categories(slug)")
+        .select(
+          "id, slug, title, summary, description, kind, status, postcode, data_source, source_url, user_id, created_at, metadata, category:categories(slug, pillar), business:businesses(claim_status, claimed_by, website_url)"
+        )
         .eq("status", "active")
-        .gt("expires_at", nowIso),
+        .is("canonical_listing_id", null)
+        .gt("expires_at", timeWindows.nowIso),
       svc
         .from("business_outreach_events")
-        .select("id, created_at")
-        .gte("created_at", iso7dAgo),
+        .select(
+          "id, business_id, action, contact_method, outreach_status, note, assigned_to, created_by, created_at"
+        )
+        .gte("created_at", timeWindows.rolling7dStartIso),
       svc
         .from("listing_enquiries")
         .select("id", { count: "exact", head: true })
         .eq("status", "new")
-        .lte("created_at", iso24hAgo),
+        .lte("created_at", timeWindows.rolling24hStartIso),
+      svc
+        .from("user_profiles")
+        .select("user_id, display_name, trading_name, is_admin, is_staff, directory_contributor")
+        .or("is_admin.eq.true,is_staff.eq.true,directory_contributor.eq.true"),
     ]);
 
-    const rows = (listingsRes.data ?? []) as unknown as {
+    if (listingsRes.error) queryErrors.push(`listings: ${listingsRes.error.message}`);
+    if (outreachRes.error) queryErrors.push(`outreach_events: ${outreachRes.error.message}`);
+    if (enquiriesRes.error) queryErrors.push(`listing_enquiries: ${enquiriesRes.error.message}`);
+
+    const aliUserIds = new Set<string>();
+    const staffUserIds = new Set<string>();
+    for (const sp of (staffProfilesRes.data ?? []) as {
+      user_id: string;
+      display_name: string | null;
+      trading_name: string | null;
+      is_admin: boolean | null;
+      is_staff: boolean | null;
+      directory_contributor: boolean | null;
+    }[]) {
+      staffUserIds.add(sp.user_id);
+      const combined = `${sp.display_name ?? ""} ${sp.trading_name ?? ""}`.toLowerCase();
+      if (combined.includes("ali") || (!sp.is_admin && (sp.is_staff || sp.directory_contributor))) {
+        aliUserIds.add(sp.user_id);
+      }
+    }
+    if (!isAdmin && (isStaff || canAddDirectory)) {
+      aliUserIds.add(user.id);
+    }
+
+    type RowShape = {
       id: string;
+      slug: string;
+      title: string;
+      summary: string | null;
+      description: string | null;
       kind: string;
+      status: string;
+      postcode: string | null;
+      data_source: string | null;
+      source_url: string | null;
+      user_id: string | null;
       created_at: string | null;
-      category: { slug: string } | { slug: string }[] | null;
-    }[];
-    const getCatSlug = (r: (typeof rows)[number]) => {
-      if (!r.category) return null;
-      return Array.isArray(r.category) ? r.category[0]?.slug ?? null : r.category.slug;
+      metadata: Record<string, unknown> | null;
+      category: { slug: string; pillar?: string } | { slug: string; pillar?: string }[] | null;
+      business:
+        | {
+            claim_status: string | null;
+            claimed_by: string | null;
+            website_url: string | null;
+          }
+        | {
+            claim_status: string | null;
+            claimed_by: string | null;
+            website_url: string | null;
+          }[]
+        | null;
     };
 
-    listingsAdded24h = rows.filter((r) => r.created_at && r.created_at >= iso24hAgo).length;
-    const rows7d = rows.filter((r) => r.created_at && r.created_at >= iso7dAgo);
-    listingsAdded7d = rows7d.length;
-    const nonFencing7d = rows7d.filter((r) => getCatSlug(r) !== "fencing-contractor").length;
-    const totalNonFencing = rows.filter(
-      (r) => r.kind === "service_offering" && getCatSlug(r) !== "fencing-contractor"
-    ).length;
-    const totalFreight = rows.filter((r) => r.kind === "freight_offering").length;
-    activeJobsCount = rows.filter((r) => r.kind === "job").length;
+    const rows = ((listingsRes.data ?? []) as unknown as RowShape[]).filter((r) =>
+      isRuralPostcode(r.postcode)
+    );
+    const getCat = (r: RowShape) =>
+      !r.category ? null : Array.isArray(r.category) ? r.category[0] ?? null : r.category;
+    const getBiz = (r: RowShape) =>
+      !r.business ? null : Array.isArray(r.business) ? r.business[0] ?? null : r.business;
 
-    const outreachRows = (outreachRes.data ?? []) as { id: string; created_at: string }[];
-    outreach7d = outreachRows.length;
-    outreach24h = outreachRows.filter((e) => e.created_at && e.created_at >= iso24hAgo).length;
+    const rowsToday = rows.filter((r) => r.created_at && r.created_at >= timeWindows.todayStartIso);
+    const rowsWeek = rows.filter((r) => r.created_at && r.created_at >= timeWindows.weekStartIso);
+    siteAdditionsThisWeek = rowsWeek.length;
+
+    for (const r of rowsToday) {
+      const attr = classifyListingCreationAttribution(
+        { ...r, created_at: r.created_at ?? timeWindows.nowIso, business: getBiz(r) },
+        aliUserIds,
+        staffUserIds
+      );
+      if (attr.actorBucket === "ali" && attr.isVerifiedAddition) aliAdditionsToday += 1;
+    }
+    for (const r of rowsWeek) {
+      const attr = classifyListingCreationAttribution(
+        { ...r, created_at: r.created_at ?? timeWindows.nowIso, business: getBiz(r) },
+        aliUserIds,
+        staffUserIds
+      );
+      if (attr.actorBucket === "ali") aliAdditionsThisWeek += 1;
+    }
+
+    activeJobsCount = rows.filter((r) => {
+      if (r.kind !== "job") return false;
+      return isEligiblePublishedJobListing({
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        description: r.description ?? r.summary,
+        kind: r.kind,
+        status: r.status,
+        data_source: r.data_source,
+        source_url: r.source_url,
+        user_id: r.user_id,
+        metadata: r.metadata,
+        category: r.category,
+        business: r.business,
+      });
+    }).length;
+
+    const outreachRows = (outreachRes.data ?? []) as unknown as RawOutreachEventRow[];
+    const outreachToday = classifyAndDeduplicateOutreachEvents(
+      outreachRows.filter((e) => e.created_at >= timeWindows.todayStartIso),
+      aliUserIds,
+      staffUserIds
+    );
+    const outreachWeek = classifyAndDeduplicateOutreachEvents(
+      outreachRows.filter((e) => e.created_at >= timeWindows.weekStartIso),
+      aliUserIds,
+      staffUserIds
+    );
+
+    aliOutreachToday = outreachToday.byAli.outboundTouchesTotal;
+    aliOutreachThisWeek = outreachWeek.byAli.outboundTouchesTotal;
+    siteClaimsThisWeek = outreachWeek.siteWide.profilesClaimed;
+    overdueEnquiriesOver24h = enquiriesRes.count ?? 0;
 
     liveCoach = evaluateAliPerformanceAndFeedback({
-      listingsAddedLast24h: listingsAdded24h,
-      listingsAddedLast7d: listingsAdded7d,
-      nonFencingAddedLast7d: nonFencing7d,
-      outreachEventsLast24h: outreach24h,
-      outreachEventsLast7d: outreach7d,
+      aliListingsAddedToday: aliAdditionsToday,
+      aliListingsAddedThisWeek: aliAdditionsThisWeek,
+      aliOutreachTouchesToday: aliOutreachToday,
+      aliOutreachTouchesThisWeek: aliOutreachThisWeek,
+      aliAttributedAccountFound: aliUserIds.size > 0,
+      listingsAddedLast24h: rowsToday.length,
+      listingsAddedLast7d: siteAdditionsThisWeek,
+      nonFencingAddedLast7d: rowsWeek.filter(
+        (r) => getCat(r)?.slug !== "fencing-contractor"
+      ).length,
+      outreachEventsLast24h: outreachToday.siteWide.outboundTouchesTotal,
+      outreachEventsLast7d: outreachWeek.siteWide.outboundTouchesTotal,
+      siteSelfServiceClaimsLast7d: siteClaimsThisWeek,
       activeJobsCount,
-      unansweredEnquiriesOver24h: enquiriesRes.count ?? 0,
+      unansweredEnquiriesOver24h: overdueEnquiriesOver24h,
       pendingClaimsCount: 0,
       centralWestFencingCount: 0,
-      totalNonFencingServiceCount: totalNonFencing,
-      totalFreightCount: totalFreight,
+      totalNonFencingServiceCount: rows.filter(
+        (r) => r.kind === "service_offering" && getCat(r)?.slug !== "fencing-contractor"
+      ).length,
+      totalFreightCount: rows.filter(
+        (r) => r.kind === "freight" || r.kind === "freight_offering"
+      ).length,
     });
   }
 
@@ -138,33 +257,41 @@ export default async function DashboardPage() {
         ) : null}
       </p>
 
-      {/* Ali's Embedded Live Velocity Score, Coaching Feedback & 5-Year Hyper-Growth Engine */}
+      {/* Ali's Everyday Operations Console */}
       {(isStaff || canAddDirectory) && (
         <section className="mt-8 rounded-2xl border-2 border-green-700 bg-green-50/70 p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-wide text-green-900">
-                Rural Hub Growth Coordinator (Ali) · 5-Year Hyper-Growth Operating Console
+                Rural Hub Growth Coordinator (Ali) · Daily Operations Workspace
               </p>
               <h2 className="mt-1 text-xl font-bold text-neutral-900">
-                Live velocity scoreboard, daily coach &amp; work queue
+                Today&apos;s shift checklist, attributed activity &amp; work queue
               </h2>
               <p className="mt-1 text-sm text-neutral-700">
-                Daily Hyper-Growth Targets:{" "}
+                Week 1 shift trial (<strong>16–25 well-handled items/shift</strong>):{" "}
                 <strong>
-                  {ALI_HYPERGROWTH_KPI_TARGETS.dailyNewVerifiedListingsTarget}+ verified rural
-                  listings added/day
+                  {ALI_TRIAL_TARGETS.dailyHygieneRecordsRange[0]}–
+                  {ALI_TRIAL_TARGETS.dailyHygieneRecordsRange[1]} hygiene checks
                 </strong>{" "}
                 ·{" "}
                 <strong>
-                  {ALI_HYPERGROWTH_KPI_TARGETS.dailyOutreachActionsTarget}+ 1-to-1 claim invites
-                  logged/day
+                  {ALI_TRIAL_TARGETS.dailyVerifiedAdditionsRange[0]}–
+                  {ALI_TRIAL_TARGETS.dailyVerifiedAdditionsRange[1]} verified additions
                 </strong>{" "}
                 ·{" "}
                 <strong>
-                  {ALI_HYPERGROWTH_KPI_TARGETS.weeklyNewJobsTarget}+ active rural jobs live
+                  {ALI_TRIAL_TARGETS.dailyQualityOutreachRange[0]}–
+                  {ALI_TRIAL_TARGETS.dailyQualityOutreachRange[1]} quality 1-to-1 outreach touches
                 </strong>
                 .
+              </p>
+              <p className="mt-1 text-xs text-neutral-600">
+                {timeWindows.freshnessLabel}: <strong>{timeWindows.sydneyFormattedNow}</strong>{" "}
+                (Australia/Sydney) ·{" "}
+                <Link href="/dashboard" className="font-semibold text-green-800 underline">
+                  ↻ Refresh
+                </Link>
               </p>
             </div>
             <div className="flex flex-wrap gap-2 text-xs font-semibold">
@@ -172,7 +299,7 @@ export default async function DashboardPage() {
                 href="/dashboard/admin/hub-queue"
                 className="rounded-lg bg-green-800 px-3.5 py-2 text-white hover:bg-green-900"
               >
-                Open Full 5-Year Hub Queue &amp; Matrix →
+                Open Full Hub Queue &amp; Readiness Matrix →
               </Link>
               <Link
                 href="/dashboard/admin/daily-report"
@@ -189,38 +316,50 @@ export default async function DashboardPage() {
             </div>
           </div>
 
-          {/* Live Automated Scoreboard & Coach */}
+          {queryErrors.length > 0 && (
+            <div
+              role="alert"
+              className="mt-4 rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-900"
+            >
+              <strong>Query warning:</strong> {queryErrors.join(" · ")}
+            </div>
+          )}
+
+          {/* Attributed Activity vs Whole-Site Activity */}
           {liveCoach && (
             <div className="mt-4 rounded-xl border border-green-300 bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="rounded bg-green-100 px-2 py-0.5 text-[11px] font-bold uppercase text-green-900">
-                    Live Velocity Score: {liveCoach.velocityScoreOutOf100}/100
+                    Shift Status: {liveCoach.overallPaceStatus.replace(/_/g, " ")}
                   </span>
                   <p className="mt-1 text-sm font-bold text-neutral-900">
                     {liveCoach.headlineVerdict}
                   </p>
+                  <p className="mt-0.5 text-xs text-neutral-600">{liveCoach.attributionNotice}</p>
                 </div>
-                <div className="flex flex-wrap gap-3 text-xs">
+                <div className="flex flex-wrap gap-2 text-xs">
                   <span className="rounded bg-neutral-100 px-2.5 py-1 font-semibold">
-                    Added (24h/7d): {listingsAdded24h} / {listingsAdded7d} (target{" "}
-                    {ALI_HYPERGROWTH_KPI_TARGETS.dailyNewVerifiedListingsTarget}/d ·{" "}
-                    {ALI_HYPERGROWTH_KPI_TARGETS.weeklyNewVerifiedListingsTarget}/wk)
+                    Ali Additions (Today / Week): {aliAdditionsToday} / {aliAdditionsThisWeek}{" "}
+                    <span className="font-normal text-neutral-500">
+                      (Whole-site week: {siteAdditionsThisWeek})
+                    </span>
                   </span>
                   <span className="rounded bg-neutral-100 px-2.5 py-1 font-semibold">
-                    Outreach (24h/7d): {outreach24h} / {outreach7d} (target{" "}
-                    {ALI_HYPERGROWTH_KPI_TARGETS.dailyOutreachActionsTarget}/d ·{" "}
-                    {ALI_HYPERGROWTH_KPI_TARGETS.weeklyOutreachActionsTarget}/wk)
+                    Ali Outbound Touches (Today / Week): {aliOutreachToday} / {aliOutreachThisWeek}
                   </span>
                   <span className="rounded bg-neutral-100 px-2.5 py-1 font-semibold">
-                    Live Jobs: {activeJobsCount} / {ALI_HYPERGROWTH_KPI_TARGETS.weeklyNewJobsTarget}+
+                    Owner Claims (`joined`): {siteClaimsThisWeek}
+                  </span>
+                  <span className="rounded bg-neutral-100 px-2.5 py-1 font-semibold">
+                    Confirmed Live Jobs: {activeJobsCount}
                   </span>
                 </div>
               </div>
 
               <div className="mt-3 border-t border-neutral-100 pt-3 text-xs">
                 <p className="font-bold text-green-900">
-                  Automated Daily Coaching Directives (What to execute right now):
+                  Today&apos;s Priority Focus (Start Here):
                 </p>
                 <ul className="mt-1.5 space-y-1 text-neutral-800">
                   {liveCoach.nextThreeDirectivesForAli.map((d) => (
@@ -234,7 +373,7 @@ export default async function DashboardPage() {
           {/* Daily 5-Block Checklist */}
           <div className="mt-5">
             <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-700">
-              Every Shift: 5-Step Daily Hyper-Growth Rhythm
+              Every Shift: 5-Block Daily Schedule (6 Hours Core Work · 16–25 Items)
             </h3>
             <div className="mt-2 grid gap-2.5 sm:grid-cols-5">
               {ALI_DAILY_SCHEDULE.map((block) => (
@@ -244,7 +383,7 @@ export default async function DashboardPage() {
                   className="rounded-xl border border-green-200 bg-white p-3 text-xs transition hover:border-green-700 hover:shadow-sm"
                 >
                   <p className="font-bold text-green-800">
-                    Step {block.blockNumber} · {block.timeAllocation.split(" ")[0]}m
+                    Block {block.blockNumber} · {block.timeAllocation.split(" ")[0]}m
                   </p>
                   <p className="mt-1 font-semibold text-neutral-900">{block.title}</p>
                   <p className="mt-1 text-[11px] text-neutral-600">{block.completionStandard}</p>
@@ -256,7 +395,7 @@ export default async function DashboardPage() {
           {/* 5-Day Starter Tasks A01 - A06 */}
           <div className="mt-5">
             <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-700">
-              Current Sprint Tasks (`A01`–`A06`) + Auto-Refilling Regional Waves (`Wave 1` → `Wave 6`)
+              Week 1 Capacity Trial Queue (`A01`–`A06`)
             </h3>
             <div className="mt-2 space-y-2.5">
               {ALI_STARTER_QUEUE.map((task) => (
@@ -293,13 +432,6 @@ export default async function DashboardPage() {
                 </div>
               ))}
             </div>
-
-            <div className="mt-3 rounded-xl border border-green-200 bg-white p-3 text-xs text-neutral-700">
-              <strong>Continuous 5-Year Pipeline:</strong> As soon as Wave 1 (Central West NSW) hits
-              target density, your queue automatically advances through{" "}
-              {NATIONAL_CONQUEST_WAVES.map((w) => w.waveId).join(" → ")} across NSW, VIC, QLD, SA, WA,
-              TAS &amp; NT toward our Year 5 target of <strong>10,000+ daily active users</strong>.
-            </div>
           </div>
         </section>
       )}
@@ -312,16 +444,10 @@ export default async function DashboardPage() {
           <p className="text-xs font-semibold uppercase tracking-wide text-green-800">
             Listings
           </p>
-          <h2 className="mt-1 text-lg font-bold text-neutral-900">
-            My listings
-          </h2>
+          <h2 className="mt-1 text-lg font-bold text-neutral-900">My listings</h2>
           <p className="mt-2 text-sm text-neutral-700">
             View, edit, renew, or mark sold/matched.{" "}
-            {count !== null && (
-              <span className="text-neutral-500">
-                ({count} total)
-              </span>
-            )}
+            {count !== null && <span className="text-neutral-500">({count} total)</span>}
           </p>
         </Link>
 
@@ -329,14 +455,13 @@ export default async function DashboardPage() {
           href="/dashboard/messages"
           className="rounded-2xl border border-green-300 bg-green-50/70 p-5 shadow-sm transition hover:border-green-700 hover:shadow-md"
         >
-          <p className="text-xs font-semibold uppercase tracking-wide text-green-800">
-            Inbox
-          </p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-green-800">Inbox</p>
           <h2 className="mt-1 text-lg font-bold text-neutral-900">
             Messages &amp; enquiries received
           </h2>
           <p className="mt-2 text-sm text-neutral-700">
-            Read quote requests, job enquiries, and buyer offers sent to your listings with 1-click call or email reply.
+            Read quote requests, job enquiries, and buyer offers sent to your listings with 1-click
+            call or email reply.
           </p>
         </Link>
 
@@ -351,7 +476,8 @@ export default async function DashboardPage() {
             List your skills &amp; tickets
           </h2>
           <p className="mt-2 text-sm text-neutral-700">
-            MC/HC truck licence, header/harvester, tractor + GPS, excavator, fencing, shearing or station work.
+            MC/HC truck licence, header/harvester, tractor + GPS, excavator, fencing, shearing or
+            station work.
           </p>
         </Link>
 
@@ -366,7 +492,8 @@ export default async function DashboardPage() {
             Sell or source stock, hay &amp; gear
           </h2>
           <p className="mt-2 text-sm text-neutral-700">
-            Cattle, sheep, lucerne &amp; cereal hay, grain, machinery or fencing steel. Zero commission.
+            Cattle, sheep, lucerne &amp; cereal hay, grain, machinery or fencing steel. Zero
+            commission.
           </p>
         </Link>
 
@@ -396,7 +523,8 @@ export default async function DashboardPage() {
             My trust profile &amp; reviews
           </h2>
           <p className="mt-2 text-sm text-neutral-700">
-            See how farmers, buyers, and contractors view your public profile, verification badges, and community vouches.
+            See how farmers, buyers, and contractors view your public profile, verification badges,
+            and community vouches.
           </p>
         </Link>
 
@@ -407,9 +535,7 @@ export default async function DashboardPage() {
           <p className="text-xs font-semibold uppercase tracking-wide text-green-800">
             Settings &amp; Verification
           </p>
-          <h2 className="mt-1 text-lg font-bold text-neutral-900">
-            Edit ABN, badges &amp; bio
-          </h2>
+          <h2 className="mt-1 text-lg font-bold text-neutral-900">Edit ABN, badges &amp; bio</h2>
           <p className="mt-2 text-sm text-neutral-700">
             Add your ABN, trading/property name, insurances, and bio. Account age:{" "}
             {ageDays > 0
@@ -429,9 +555,9 @@ export default async function DashboardPage() {
             </p>
             <h2 className="mt-1 text-lg font-bold text-neutral-900">Add a directory entry</h2>
             <p className="mt-2 text-sm text-neutral-700">
-              Found a business online that isn&apos;t yours? Add it here, not through
-              &quot;Post a listing&quot;. It goes in as unclaimed, says where you found it,
-              and the owner can claim it.
+              Found a business online that isn&apos;t yours? Add it here, not through &quot;Post a
+              listing&quot;. It goes in as unclaimed, says where you found it, and the owner can
+              claim it.
             </p>
           </Link>
         )}
@@ -462,9 +588,12 @@ export default async function DashboardPage() {
             <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
               Staff &amp; Outreach
             </p>
-            <h2 className="mt-1 text-lg font-bold text-neutral-900">Contractor outreach &amp; Daryl handoff</h2>
+            <h2 className="mt-1 text-lg font-bold text-neutral-900">
+              Contractor outreach &amp; Daryl handoff
+            </h2>
             <p className="mt-2 text-sm text-neutral-700">
-              Directory claim invitations across all rural categories, task state tracking, and 1-click product handoff to Daryl.
+              Directory claim invitations across all rural categories, task state tracking, and
+              1-click product handoff to Daryl.
             </p>
           </Link>
         )}
@@ -477,9 +606,12 @@ export default async function DashboardPage() {
             <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
               {isAdmin ? "Admin & Verification" : "Staff Verification Queue"}
             </p>
-            <h2 className="mt-1 text-lg font-bold text-neutral-900">Verification &amp; flag queue</h2>
+            <h2 className="mt-1 text-lg font-bold text-neutral-900">
+              Verification &amp; flag queue
+            </h2>
             <p className="mt-2 text-sm text-neutral-700">
-              Approve new user listings in the Pending Verification Queue, review flags, claims (Admin), and analytics.
+              Approve new user listings in the Pending Verification Queue, review flags, claims
+              (Admin), and analytics.
             </p>
           </Link>
         )}

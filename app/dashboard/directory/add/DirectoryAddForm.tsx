@@ -13,7 +13,14 @@ import {
 
 export type DirectoryCategory = { id: string; slug: string; label: string; pillar: string };
 
-type Props = { categories: DirectoryCategory[] };
+type Props = {
+  categories: DirectoryCategory[];
+  initialVertical?: "service" | "job" | "freight";
+  initialCategorySlug?: string;
+  initialPostcode?: string;
+  initialSuburb?: string;
+  initialState?: string;
+};
 
 const VERTICALS: { value: "service" | "job" | "freight"; label: string; pillar: string }[] = [
   { value: "service", label: "Services (contractors, suppliers)", pillar: "services" },
@@ -26,10 +33,17 @@ const STATES = ["NSW", "VIC", "QLD", "SA", "WA", "TAS", "NT", "ACT"];
 type PreviewOk = Extract<DirectoryPreview, { ok: true }>;
 type AddOk = Extract<DirectoryAddResult, { ok: true }>;
 
-export default function DirectoryAddForm({ categories }: Props) {
+export default function DirectoryAddForm({
+  categories,
+  initialVertical = "service",
+  initialCategorySlug = "",
+  initialPostcode = "",
+  initialSuburb = "",
+  initialState = "NSW",
+}: Props) {
   const formRef = useRef<HTMLFormElement>(null);
-  const [vertical, setVertical] = useState<"service" | "job" | "freight">("service");
-  const [platform, setPlatform] = useState<string>("facebook");
+  const [vertical, setVertical] = useState<"service" | "job" | "freight">(initialVertical);
+  const [platform, setPlatform] = useState<string>("official_website");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<PreviewOk | null>(null);
   const [added, setAdded] = useState<AddOk | null>(null);
@@ -48,6 +62,15 @@ export default function DirectoryAddForm({ categories }: Props) {
   function doPreview() {
     if (!formRef.current) return;
     const fd = new FormData(formRef.current);
+    const chosenCat = String(fd.get("category_slug") ?? "").trim();
+    if (!chosenCat) {
+      setPreview(null);
+      setErrors({
+        category_slug:
+          "Pick the exact category first so non-fencing businesses don't get filed into the wrong trade.",
+      });
+      return;
+    }
     setErrors({});
     setAdded(null);
     startPreview(async () => {
@@ -77,8 +100,8 @@ export default function DirectoryAddForm({ categories }: Props) {
 
   function addAnother() {
     formRef.current?.reset();
-    setVertical("service");
-    setPlatform("facebook");
+    setVertical(initialVertical);
+    setPlatform("official_website");
     setErrors({});
     setPreview(null);
     setAdded(null);
@@ -160,16 +183,18 @@ export default function DirectoryAddForm({ categories }: Props) {
           id="category_slug"
           label="Category"
           error={errors.category_slug}
-          hint="Unknown or blank falls back to the directory's 'other' bucket."
+          hint="Pick the exact rural trade or carrier category."
+          required
         >
           <select
             id="category_slug"
             name="category_slug"
-            defaultValue={pillar === "services" ? "fencing-contractor" : ""}
+            defaultValue={initialCategorySlug}
+            required
             onChange={invalidate}
             className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-2"
           >
-            <option value="">Pick a category</option>
+            <option value="">Pick a category…</option>
             {cats.map((c) => (
               <option key={c.id} value={c.slug}>
                 {c.label}
@@ -194,6 +219,7 @@ export default function DirectoryAddForm({ categories }: Props) {
             inputMode="numeric"
             required
             maxLength={4}
+            defaultValue={initialPostcode}
             onChange={invalidate}
             className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-2"
           />
@@ -204,6 +230,7 @@ export default function DirectoryAddForm({ categories }: Props) {
             name="suburb"
             type="text"
             maxLength={80}
+            defaultValue={initialSuburb}
             onChange={invalidate}
             className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-2"
           />
@@ -212,7 +239,7 @@ export default function DirectoryAddForm({ categories }: Props) {
           <select
             id="state"
             name="state"
-            defaultValue="NSW"
+            defaultValue={initialState}
             onChange={invalidate}
             className="mt-1 block w-full rounded-lg border border-neutral-300 bg-white px-3 py-2"
           >

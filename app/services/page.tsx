@@ -4,6 +4,7 @@ import { getCategoryCounts } from "@/lib/category-counts";
 import ListingCard from "@/components/browse/ListingCard";
 import { socialMeta } from "@/lib/seo";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
+import { deduplicateDirectoryListings } from "@/lib/directory-records";
 
 const SERVICES_TITLE = "Rural services — Outback Connections";
 const SERVICES_DESCRIPTION =
@@ -44,18 +45,21 @@ export default async function ServicesLandingPage() {
     .from("listings")
     .select(
       `
-      anonymised_id, slug, kind, title, description, postcode, state, created_at,
-      data_source, source_platform, contact_phone, contact_email,
+      id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
+      user_id, business_id, data_source, source_platform, source_url, contact_phone, contact_email,
       category:categories(slug, label),
-      business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified)
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, outback_verified)
     `
     )
     .in("kind", ["service_offering", "service_request"])
     .eq("status", "active")
+    .is("canonical_listing_id", null)
     .gt("expires_at", new Date().toISOString())
     .order("created_at", { ascending: false })
-    .limit(20);
-  const recent = filterRuralRecords(rawRecent ?? []).slice(0, 5);
+    .limit(30);
+  const recent = deduplicateDirectoryListings(
+    filterRuralRecords(rawRecent ?? [])
+  ).uniqueListings.slice(0, 5);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
@@ -144,6 +148,7 @@ export default async function ServicesLandingPage() {
                     postcode: l.postcode,
                     state: l.state,
                     created_at: l.created_at,
+                    user_id: l.user_id,
                     category: Array.isArray(l.category) ? l.category[0] ?? null : l.category,
                     data_source: l.data_source,
                     source_platform: l.source_platform,

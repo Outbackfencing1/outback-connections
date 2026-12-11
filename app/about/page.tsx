@@ -28,7 +28,7 @@ const ABOUT_FAQS = [
   {
     question: "Why is Outback Connections free?",
     answer:
-      "Outback Connections is funded by Outback Fencing & Steel Supplies so rural contractors, farmers, and workers can connect with zero lead fees, zero commission, and no paid placement.",
+      "Everyone can post, browse and ask for quotes for free. Outback Connections is supported by Outback Fencing & Steel Supplies, and selected practical guides may carry clearly labelled advertisements. Payment never changes directory order, reviews, verification, or enquiry routing — zero lead fees and zero commissions.",
   },
 ];
 
@@ -167,9 +167,12 @@ export default function AboutPage() {
             owner last updated it.
           </li>
           <li>
-            <strong>No paid tiers, no boosted listings:</strong> Funded by
-            Outback Fencing &amp; Steel Supplies. Free for contractors,
-            farmers, carriers, and rural workers.
+            <strong>No paid rankings or lead fees:</strong> Free for
+            contractors, farmers, carriers, and rural workers. Supported by
+            Outback Fencing &amp; Steel Supplies, and selected practical guides
+            may carry a clearly labelled advertisement. Payment never affects who
+            appears in directory results, reviews, verification, or enquiry
+            routing.
           </li>
         </ul>
       </section>

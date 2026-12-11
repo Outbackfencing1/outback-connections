@@ -161,6 +161,7 @@ describe("lib/trust business claim ownership auto-verification (Scamwatch aligne
   it("auto-approves when login email matches the registered business email or custom domain", () => {
     const exactMatch = evaluateClaimAutoVerification({
       claimantEmail: "admin@centralwestfencing.com.au",
+      claimantEmailVerified: true,
       businessName: "Central West Rural Fencing",
       businessEmail: "admin@centralwestfencing.com.au",
       businessWebsite: "https://centralwestfencing.com.au",
@@ -174,6 +175,7 @@ describe("lib/trust business claim ownership auto-verification (Scamwatch aligne
 
     const domainMatch = evaluateClaimAutoVerification({
       claimantEmail: "dave@langsfencing.com.au",
+      claimantEmailVerified: true,
       businessName: "Langs Rural Fencing Contractors",
       businessEmail: "office@langsfencing.com.au",
       businessWebsite: "https://www.langsfencing.com.au",
@@ -216,10 +218,58 @@ describe("lib/trust business claim ownership auto-verification (Scamwatch aligne
       abrIsActive: true,
       abrEntityName: null,
     });
-    expect(abnPlusPhoneMatch.autoApprove).toBe(true);
-    expect(abnPlusPhoneMatch.method).toBe("abn_match");
+    // An ABN and the business phone are both public, so typing them in is
+    // evidence for the reviewer and never an approval on its own.
+    expect(abnPlusPhoneMatch.autoApprove).toBe(false);
+    expect(abnPlusPhoneMatch.method).toBe("admin_approval");
     expect(abnPlusPhoneMatch.phoneMatchesFile).toBe(true);
     expect(abnPlusPhoneMatch.abnDetailsChecked).toBe(true);
+    expect(abnPlusPhoneMatch.reason).toContain("public details");
+  });
+
+  it("does NOT auto-approve an email or domain match until the sign-in email is confirmed", () => {
+    const base = {
+      businessName: "Central West Rural Fencing",
+      businessEmail: "admin@centralwestfencing.com.au",
+      businessWebsite: "https://centralwestfencing.com.au",
+      businessPhone: "0421 572 245",
+      businessAbn: null,
+      submittedPhone: "",
+    };
+    const unconfirmedExact = evaluateClaimAutoVerification({
+      ...base,
+      claimantEmail: "admin@centralwestfencing.com.au",
+      claimantEmailVerified: false,
+    });
+    expect(unconfirmedExact.autoApprove).toBe(false);
+    expect(unconfirmedExact.method).toBe("admin_approval");
+    expect(unconfirmedExact.emailMatchesFile).toBe(true);
+
+    // Not saying is the same as not confirmed.
+    const unstatedDomain = evaluateClaimAutoVerification({
+      ...base,
+      claimantEmail: "someone@centralwestfencing.com.au",
+    });
+    expect(unstatedDomain.autoApprove).toBe(false);
+    expect(unstatedDomain.domainMatchesFile).toBe(true);
+  });
+
+  it("never auto-approves on typed details, whatever combination is entered", () => {
+    const everythingTyped = evaluateClaimAutoVerification({
+      claimantEmail: "impostor@gmail.com",
+      claimantEmailVerified: true,
+      businessName: "Dubbo Rural Contracting",
+      businessEmail: "office@dubboruralcontracting.com.au",
+      businessWebsite: "https://dubboruralcontracting.com.au",
+      businessPhone: "0428 637 315",
+      businessAbn: "51 824 753 556",
+      submittedPhone: "0428 637 315",
+      submittedAbn: "51 824 753 556",
+      abrIsActive: true,
+      abrEntityName: "DUBBO RURAL CONTRACTING PTY LTD",
+    });
+    expect(everythingTyped.autoApprove).toBe(false);
+    expect(everythingTyped.method).toBe("admin_approval");
   });
 
   it("routes unverified free-webmail claims without ABN match to manual admin review", () => {

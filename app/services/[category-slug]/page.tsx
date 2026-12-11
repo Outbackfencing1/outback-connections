@@ -18,6 +18,7 @@ import { regionCounts, regionsForPostcodes, regionSlug } from "@/lib/regions";
 import { liveListingCount } from "@/lib/live-counts";
 import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
+import { deduplicateDirectoryListings } from "@/lib/directory-records";
 
 export const dynamic = "force-dynamic";
 
@@ -102,16 +103,17 @@ export default async function ServiceCategoryPage({
     .from("listings")
     .select(
       `
-      anonymised_id, slug, kind, title, description, postcode, state, created_at,
-      data_source, source_platform, contact_phone, contact_email,
+      id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
+      user_id, business_id, data_source, source_platform, source_url, contact_phone, contact_email,
       category:categories(slug, label),
-      business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, outback_verified),
       service_details!inner(direction, rate_type, rate_amount, travel_willingness)
     `
     )
     .in("kind", ["service_offering", "service_request"])
     .eq("category_id", cat.id)
     .eq("status", "active")
+    .is("canonical_listing_id", null)
     .gt("expires_at", new Date().toISOString())
     .order("created_at", { ascending: false })
     .limit(1000);
@@ -119,37 +121,90 @@ export default async function ServiceCategoryPage({
   if (postcode) query = query.like("postcode", `${postcode}%`);
   if (direction) query = query.eq("service_details.direction", direction);
 
-  const [{ data: rawListings }, { data: allPostcodes }] = await Promise.all([
+  const [{ data: rawListings }, { data: allCategoryRows }] = await Promise.all([
     query,
     supabase
       .from("listings")
-      .select("postcode, state")
+      .select(
+        `
+        id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
+        user_id, business_id, data_source, source_platform, source_url, contact_phone, contact_email,
+        category:categories(slug, label),
+        business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, outback_verified)
+      `
+      )
       .in("kind", ["service_offering", "service_request"])
       .eq("category_id", cat.id)
       .eq("status", "active")
+      .is("canonical_listing_id", null)
       .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false })
       .limit(2000),
   ]);
 
-  const ruralListings = filterRuralRecords(rawListings ?? []);
+  const uniqueAllCategory = deduplicateDirectoryListings(
+    filterRuralRecords(allCategoryRows ?? [])
+  ).uniqueListings;
+
+  // If the user typed a small rural village/suburb name not in the static town list
+  // (e.g. "Stuart Town"), match against listed suburb names before treating as invalid.
+  const suburbQueryLower =
+    postcodeInput.kind === "invalid" && /^[a-z][a-z\s'-]{2,}$/i.test(postcodeRaw)
+      ? postcodeRaw.toLowerCase()
+      : null;
+  const suburbMatchedRows = suburbQueryLower
+    ? uniqueAllCategory.filter((r) => {
+        const biz = Array.isArray(r.business) ? r.business[0] : r.business;
+        const sub = (biz?.suburb ?? "").toLowerCase();
+        return sub === suburbQueryLower || sub.includes(suburbQueryLower);
+      })
+    : [];
+  const matchedViaSuburb = suburbMatchedRows.length > 0;
+
+  const ruralListings = matchedViaSuburb
+    ? suburbMatchedRows
+    : deduplicateDirectoryListings(filterRuralRecords(rawListings ?? [])).uniqueListings;
   const total = ruralListings.length;
   const from = (page - 1) * PAGE_SIZE;
   const listings = ruralListings.slice(from, from + PAGE_SIZE);
-  const ruralPostcodes = filterRuralRecords(allPostcodes ?? []);
-  const regions = await regionCounts(ruralPostcodes.map((r) => r.postcode));
 
-  // A full postcode also gets "N around <region>", since exact-prefix search
-  // misses neighbouring postcodes in the same area.
-  let nearby: { slug: string; region_name: string; count: number } | null = null;
+  const postcodeRegionMap = await regionsForPostcodes([
+    ...uniqueAllCategory.map((r) => r.postcode),
+    ...(postcodeInput.kind === "postcode" || postcodeInput.kind === "town"
+      ? [postcodeInput.value]
+      : []),
+  ]);
+  const regions = await regionCounts(uniqueAllCategory.map((r) => r.postcode));
+
+  // A full postcode or resolved town also gets "N around <region>", since
+  // exact-prefix search misses neighbouring postcodes in the same area.
+  let nearby: { slug: string; region_name: string; state: string; count: number } | null = null;
   let unplacedPostcode = false;
-  if (postcodeInput.kind === "postcode") {
-    const reg = (await regionsForPostcodes([postcodeInput.value])).get(postcodeInput.value);
+  if (postcodeInput.kind === "postcode" || postcodeInput.kind === "town") {
+    const reg = postcodeRegionMap.get(postcodeInput.value);
     if (!reg) unplacedPostcode = true;
     else {
       const slug = regionSlug(reg.region_name, reg.state);
-      nearby = regions.find((r) => r.slug === slug) ?? { slug, region_name: reg.region_name, count: 0 };
+      const found = regions.find((r) => r.slug === slug);
+      nearby = found
+        ? { slug: found.slug, region_name: found.region_name, state: found.state, count: found.count }
+        : { slug, region_name: reg.region_name, state: reg.state, count: 0 };
     }
   }
+
+  // Automatically surface nearby contractors in the same region when an exact
+  // town/postcode (like Molong 2866) only has a handful of local results.
+  const exactIds = new Set(ruralListings.map((r) => r.id));
+  const nearbySupplementListings =
+    page === 1 && !direction && nearby && total < 6
+      ? uniqueAllCategory
+          .filter((r) => {
+            if (exactIds.has(r.id)) return false;
+            const reg = postcodeRegionMap.get(r.postcode);
+            return reg ? regionSlug(reg.region_name, reg.state) === nearby.slug : false;
+          })
+          .slice(0, 8)
+      : [];
 
   if (page === 1) {
     await logSearch({
@@ -238,15 +293,25 @@ export default async function ServiceCategoryPage({
             </select>
           </label>
         </FilterBar>
-        {postcodeInput.kind === "invalid" && (
+        {postcodeInput.kind === "invalid" && !matchedViaSuburb && (
           <p className="mt-3 text-sm text-amber-900">
-            Postcodes are numbers, like 2800. Showing everything in{" "}
+            Postcodes are numbers, like 2800 (or enter a rural town like Orange). Showing everything in{" "}
             {cat.label} instead.
           </p>
         )}
+        {postcodeInput.kind === "town" && (
+          <p className="mt-3 text-sm text-green-900">
+            Matched town: <strong>{postcodeInput.townLabel}, {postcodeInput.state} ({postcodeInput.value})</strong>
+          </p>
+        )}
+        {matchedViaSuburb && (
+          <p className="mt-3 text-sm text-green-900">
+            Showing {total} listing{total === 1 ? "" : "s"} matching locality <strong>{postcodeRaw}</strong>.
+          </p>
+        )}
         {nearby && (
-          <p className="mt-3 text-sm text-neutral-700">
-            {total} in {postcode}
+          <p className="mt-2 text-sm text-neutral-700">
+            {total} in {postcodeInput.kind === "town" ? `${postcodeInput.townLabel} (${postcode})` : postcode}
             {nearby.count > 0 && (
               <>
                 {" "}·{" "}
@@ -273,15 +338,17 @@ export default async function ServiceCategoryPage({
           <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-8 text-center">
             <p className="text-sm text-neutral-700">
               {postcode
-                ? `Nothing in ${cat.label} listed for postcode ${postcode} yet.`
+                ? `Nothing in ${cat.label} listed specifically under ${postcodeInput.kind === "town" ? `${postcodeInput.townLabel} (${postcode})` : `postcode ${postcode}`} yet.`
                 : `No active listings in ${cat.label} right now.`}
             </p>
             <p className="mt-2 text-xs text-neutral-500">
-              Check back soon — or{" "}
+              {nearbySupplementListings.length > 0
+                ? `See ${nearbySupplementListings.length} nearby ${nearby?.region_name} listings directly below, or `
+                : "Check back soon — or "}
               <Link href="/post" className="underline">
                 post yours
               </Link>{" "}
-              and be the first.
+              for free.
             </p>
           </div>
         ) : (
@@ -300,6 +367,7 @@ export default async function ServiceCategoryPage({
                       postcode: l.postcode,
                       state: l.state,
                       created_at: l.created_at,
+                      user_id: l.user_id,
                       category: Array.isArray(l.category) ? l.category[0] ?? null : l.category,
                       data_source: l.data_source,
                       source_platform: l.source_platform,
@@ -315,6 +383,56 @@ export default async function ServiceCategoryPage({
           </ul>
         )}
       </div>
+
+      {nearby && nearbySupplementListings.length > 0 && (
+        <section className="mt-10 border-t border-neutral-200 pt-8">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold text-neutral-900">
+                Nearby around {nearby.region_name}, {nearby.state}
+              </h2>
+              <p className="mt-0.5 text-xs text-neutral-600">
+                Listed in other towns in the same region. Ask each one whether they travel to you.
+              </p>
+            </div>
+            <Link
+              href={`/services/${cat.slug}/${nearby.slug}`}
+              className="text-xs font-semibold text-green-800 underline"
+            >
+              See all {nearby.count} around {nearby.region_name} →
+            </Link>
+          </div>
+          <ul className="mt-4 space-y-4">
+            {nearbySupplementListings.map((l) => {
+              const biz = Array.isArray(l.business) ? l.business[0] ?? null : l.business;
+              return (
+                <li key={l.anonymised_id}>
+                  <ListingCard
+                    listing={{
+                      anonymised_id: l.anonymised_id,
+                      slug: l.slug,
+                      kind: l.kind,
+                      title: l.title,
+                      description: l.description,
+                      postcode: l.postcode,
+                      state: l.state,
+                      created_at: l.created_at,
+                      user_id: l.user_id,
+                      category: Array.isArray(l.category) ? l.category[0] ?? null : l.category,
+                      data_source: l.data_source,
+                      source_platform: l.source_platform,
+                      contact_phone: l.contact_phone,
+                      contact_email: l.contact_email,
+                      business_claim_status: biz?.claim_status ?? null,
+                      business: biz,
+                    }}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <Pagination
         page={page}

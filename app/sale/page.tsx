@@ -8,6 +8,7 @@ import FilterBar from "@/components/browse/FilterBar";
 import SearchAlertBox from "@/components/browse/SearchAlertBox";
 import { logSearch } from "@/lib/analytics";
 import { relativeTime, teaser } from "@/lib/format";
+import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
 import {
   COMMODITY_GROUPS,
   DELIVERY,
@@ -103,7 +104,9 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const supabase = createClient();
 
-  const postcode = getStr(sp, "postcode").trim();
+  const postcodeRaw = getStr(sp, "postcode").trim();
+  const postcodeInput = checkPostcodeInput(postcodeRaw);
+  const postcode = postcodeFilterValue(postcodeInput);
   const rawCategory = getStr(sp, "category").trim();
   const category = /^[0-9a-f-]{36}$/i.test(rawCategory) ? rawCategory : "";
   const subCategory = getStr(sp, "sub_category").trim();
@@ -118,9 +121,27 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
     getCategoryCounts("sale"),
   ]);
 
+  const catBySlug = new Map((cats ?? []).map((c) => [c.slug, c]));
+  const subCatToParentSlug = new Map<string, string>();
+  for (const g of COMMODITY_GROUPS) {
+    for (const opt of g.options) {
+      subCatToParentSlug.set(opt.code, g.categorySlug);
+    }
+  }
+  const visibleQuickChips = QUICK_SALE_CHIPS.filter((chip) => {
+    if (subCategory === chip.code) return true;
+    const parentSlug = subCatToParentSlug.get(chip.code);
+    const parentCat = parentSlug ? catBySlug.get(parentSlug) : null;
+    return parentCat ? (counts.byCategory[parentCat.id] ?? 0) > 0 : false;
+  });
+
   const nowIso = new Date().toISOString();
   const from = (page - 1) * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
+
+  // Fencing & steel seed listings posted before sub_category existed have sub_category=null
+  // under category slug 'fencing-materials'. Match them when hinge_joint_mesh is selected.
+  const fencingCatId = catBySlug.get("fencing-materials")?.id ?? null;
 
   let query = supabase
     .from("listings")
@@ -140,7 +161,11 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
   if (postcode) query = query.like("postcode", `${postcode}%`);
   if (category) query = query.eq("category_id", category);
   if (side) query = query.eq("side", side);
-  if (subCategory) query = query.eq("sale_details.sub_category", subCategory);
+  if (subCategory === "hinge_joint_mesh" && fencingCatId && !category) {
+    query = query.eq("category_id", fencingCatId);
+  } else if (subCategory) {
+    query = query.eq("sale_details.sub_category", subCategory);
+  }
   if (delivery) query = query.eq("sale_details.delivery", delivery);
 
   let { data: rawListings, count, error: queryErr } = await query.range(from, to);
@@ -254,34 +279,36 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
         </Link>
       </nav>
 
-      {/* Quick commodity chips */}
-      <nav aria-label="Filter by stock, crop or gear" className="mt-3 flex flex-wrap gap-1.5">
-        {QUICK_SALE_CHIPS.map((chip) => {
-          const active = subCategory === chip.code;
-          return (
-            <Link
-              key={chip.code}
-              href={`/sale?${buildSaleQs({
-                postcode,
-                category,
-                side,
-                sub_category: active ? "" : chip.code,
-                delivery,
-              })}`}
-              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
-                active
-                  ? "border-green-700 bg-green-100 text-green-900"
-                  : "border-neutral-200 bg-white text-neutral-700 hover:border-green-700 hover:bg-green-50"
-              }`}
-            >
-              {chip.label}
-            </Link>
-          );
-        })}
-      </nav>
+      {/* Quick commodity chips — only show chips with active listings (or currently selected) */}
+      {visibleQuickChips.length > 0 && (
+        <nav aria-label="Filter by stock, crop or gear" className="mt-3 flex flex-wrap gap-1.5">
+          {visibleQuickChips.map((chip) => {
+            const active = subCategory === chip.code;
+            return (
+              <Link
+                key={chip.code}
+                href={`/sale?${buildSaleQs({
+                  postcode,
+                  category,
+                  side,
+                  sub_category: active ? "" : chip.code,
+                  delivery,
+                })}`}
+                className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+                  active
+                    ? "border-green-700 bg-green-100 text-green-900"
+                    : "border-neutral-200 bg-white text-neutral-700 hover:border-green-700 hover:bg-green-50"
+                }`}
+              >
+                {chip.label}
+              </Link>
+            );
+          })}
+        </nav>
+      )}
 
       <div className="mt-4">
-        <FilterBar action="/sale" postcode={postcode} resetHref="/sale">
+        <FilterBar action="/sale" postcode={postcodeRaw} resetHref="/sale">
           <label className="block">
             <span className="block text-xs font-medium text-neutral-700">Looking for</span>
             <select

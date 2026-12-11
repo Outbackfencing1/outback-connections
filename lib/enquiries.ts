@@ -28,6 +28,43 @@ export type EnquiryValidation =
 
 const t = (v: string | undefined | null): string => (v ?? "").trim();
 
+/**
+ * Who a quote request may be emailed to without a person in the loop.
+ *
+ * A farmer's details go straight to a business only when its owner controls
+ * the record: they posted the listing themselves (`manual`) or an approved
+ * claim linked it to their account (`claimed`, or `claimed_by` set on the
+ * business). `abn_verified` and `trusted` are things staff can set on a row
+ * nobody has claimed, so on their own they are NOT ownership, and any email
+ * on such a business is one we found online. Those enquiries wait for a
+ * person to forward (AGENTS.md rule 3).
+ *
+ * The business-profile email is used as a fallback only when the business
+ * itself is owner-claimed.
+ */
+export function resolveEnquiryDelivery(params: {
+  listingDataSource?: string | null;
+  listingContactEmail?: string | null;
+  business?: {
+    claim_status?: string | null;
+    claimed_by?: string | null;
+    contact_email?: string | null;
+  } | null;
+}): { claimed: boolean; recipientEmail: string | null } {
+  const biz = params.business ?? null;
+  const businessOwnerClaimed =
+    !!biz && (Boolean(biz.claimed_by) || biz.claim_status === "claimed");
+  const ownerPosted =
+    params.listingDataSource === "manual" || params.listingDataSource === "claimed";
+  const claimed = ownerPosted || businessOwnerClaimed;
+  if (!claimed) return { claimed: false, recipientEmail: null };
+  const recipientEmail =
+    t(params.listingContactEmail) ||
+    (businessOwnerClaimed ? t(biz?.contact_email) : "") ||
+    null;
+  return { claimed: true, recipientEmail };
+}
+
 export function validateEnquiry(input: EnquiryInput): EnquiryValidation {
   const errors: Record<string, string> = {};
   const name = t(input.name);

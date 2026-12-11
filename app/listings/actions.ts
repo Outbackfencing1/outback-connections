@@ -9,6 +9,7 @@ import { setFlash } from "@/lib/posting";
 import { legalIntakeGuard } from "@/lib/legal-intake-guard";
 import { NOTIFICATION_TO, sendEmail } from "@/lib/email";
 import { listingHref } from "@/lib/format";
+import { contactFromRawPayloads } from "@/lib/private-contact";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
@@ -381,9 +382,10 @@ export async function closeListing(formData: FormData): Promise<CloseResult> {
 // ============================================================
 // Claim-this-business (Gate 1B + Smart Auto-Verification).
 // A signed-in user requests ownership of an unclaimed business.
-// If their email/domain, ABN, or phone+ABN match the business on file,
-// the claim is auto-approved immediately; otherwise it queues for admin
-// review and sends an email alert.
+// If their confirmed sign-in email is the business email, or is on the
+// business's own domain, the claim is auto-approved immediately; anything
+// else (ABN and phone matches included) queues for admin review and sends
+// an email alert.
 // ============================================================
 
 export type ClaimDetailsInput = {
@@ -461,8 +463,12 @@ export async function submitClaim(
     }
   }
 
-  // Fetch business record for verification comparison
-  const { data: biz } = await supabase
+  // Fetch the business record for server-side claim comparison only. For an
+  // unclaimed business the contact is not in the public columns; it is read
+  // from private listing_sources.raw_payload (rule 2) and never returned.
+  const admin = createAdminClient();
+  const reader = admin ?? supabase;
+  const { data: biz } = await reader
     .from("businesses")
     .select(
       "id, trading_name, legal_name, contact_email, contact_phone, website_url, abn, postcode, state_code, claim_status"
@@ -470,12 +476,33 @@ export async function submitClaim(
     .eq("id", businessId)
     .maybeSingle();
 
+  let bizContactEmail = biz?.contact_email ?? null;
+  let bizContactPhone = biz?.contact_phone ?? null;
+  if (admin && (!bizContactEmail || !bizContactPhone)) {
+    const { data: bizListings } = await admin
+      .from("listings")
+      .select("id")
+      .eq("business_id", businessId);
+    const listingIds = (bizListings ?? []).map((l) => l.id as string);
+    if (listingIds.length > 0) {
+      const { data: sources } = await admin
+        .from("listing_sources")
+        .select("raw_payload")
+        .in("listing_id", listingIds)
+        .order("first_seen_at", { ascending: true });
+      const onFile = contactFromRawPayloads((sources ?? []).map((s) => s.raw_payload));
+      bizContactEmail = bizContactEmail ?? onFile.email;
+      bizContactPhone = bizContactPhone ?? onFile.phone;
+    }
+  }
+
   const bizName = biz?.trading_name || biz?.legal_name || "Business";
   const decision = evaluateClaimAutoVerification({
     claimantEmail: user.email,
-    businessEmail: biz?.contact_email,
+    claimantEmailVerified: Boolean(user.email_confirmed_at),
+    businessEmail: bizContactEmail,
     businessWebsite: biz?.website_url,
-    businessPhone: biz?.contact_phone,
+    businessPhone: bizContactPhone,
     businessAbn: biz?.abn,
     businessName: bizName,
     submittedPhone: details?.phone ?? null,
@@ -516,19 +543,16 @@ export async function submitClaim(
 
   // If objective verification passed, auto-approve immediately via service role RPC
   let autoApproved = false;
-  if (decision.autoApprove) {
-    const admin = createAdminClient();
-    if (admin) {
-      const { error: rpcErr } = await admin.rpc("auto_approve_verified_claim", {
-        p_claim_id: insertedClaim.id,
-        p_abn: cleanAbn,
-        p_abn_entity_name: abrEntityName,
-      });
-      if (!rpcErr) {
-        autoApproved = true;
-      } else {
-        console.error("[claim] auto_approve_verified_claim failed:", rpcErr.message);
-      }
+  if (decision.autoApprove && admin) {
+    const { error: rpcErr } = await admin.rpc("auto_approve_verified_claim", {
+      p_claim_id: insertedClaim.id,
+      p_abn: cleanAbn,
+      p_abn_entity_name: abrEntityName,
+    });
+    if (!rpcErr) {
+      autoApproved = true;
+    } else {
+      console.error("[claim] auto_approve_verified_claim failed:", rpcErr.message);
     }
   }
 
@@ -548,7 +572,7 @@ export async function submitClaim(
       `Profile URL: ${profileUrl}`,
       `Claimant Email: ${user.email ?? "(unknown)"}`,
       `Role at Business: ${evidencePayload.role}`,
-      `Submitted Phone: ${evidencePayload.phone ?? "—"} (On file: ${biz?.contact_phone ?? "—"} · Match: ${decision.phoneMatchesFile ? "YES" : "No"})`,
+      `Submitted Phone: ${evidencePayload.phone ?? "—"} (On file: ${bizContactPhone ?? "—"} · Match: ${decision.phoneMatchesFile ? "YES" : "No"})`,
       `Submitted ABN: ${cleanAbn ?? "—"}${abrEntityName ? ` (${abrEntityName})` : ""}`,
       `Verification Method: ${decision.method} — ${decision.reason}`,
       `Note: ${evidencePayload.note ?? "(none)"}`,
@@ -581,7 +605,7 @@ export async function submitClaim(
     autoApproved,
     message: autoApproved
       ? "Verified! Your business profile is now claimed and linked to your account. You can now edit your details and upload work photos."
-      : "Claim submitted — we'll verify your details and link your profile shortly.",
+      : "Claim submitted. We'll check your details with the business before linking the profile to your account.",
   };
 }
 

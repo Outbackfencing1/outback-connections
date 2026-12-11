@@ -25,7 +25,7 @@ export default async function ClaimBusinessPage({
     supabase
       .from("businesses")
       .select(
-        "id, trading_name, legal_name, suburb, postcode, state_code, contact_phone, contact_email, website_url, abn, claim_status, claimed_by, source_platform, source_url, status"
+        "id, trading_name, legal_name, suburb, postcode, state_code, website_url, claim_status, claimed_by, source_platform, source_url, status"
       )
       .eq("id", businessId)
       .eq("status", "active")
@@ -57,7 +57,7 @@ export default async function ClaimBusinessPage({
     Boolean(userData.user?.id && business.claimed_by === userData.user.id);
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-12">
+    <div className="mx-auto max-w-2xl px-4 py-12">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <Link href={`/profile/${business.id}`} className="text-neutral-600 underline hover:text-green-800">
           ← Back to {name} profile
@@ -105,8 +105,6 @@ export default async function ClaimBusinessPage({
                 signedIn={!!userData.user}
                 signInRedirect={returnPath}
                 variant="full"
-                defaultPhone={business.contact_phone}
-                defaultAbn={business.abn}
               />
             </div>
 
@@ -116,10 +114,10 @@ export default async function ClaimBusinessPage({
               </p>
               <ol className="mt-1.5 list-inside list-decimal space-y-1">
                 <li>
-                  <strong>Instant Auto-Verification:</strong> If your account email matches the business email/website domain on file, OR you enter your active <strong>11-digit ABN</strong> matching the Australian Business Register (ABR) / registered phone number, your profile unlocks immediately.
+                  <strong>Straight away:</strong> If you&apos;re signed in with the business&apos;s own email address, or one on its website domain, and you&apos;ve confirmed that email, your profile unlocks immediately.
                 </li>
                 <li>
-                  <strong>Admin Phone Check:</strong> If you sign up with a personal email and don&apos;t have your ABN handy, our team cross-checks your phone number against the business phone on file before transferring control.
+                  <strong>Checked by a person:</strong> Otherwise our team checks with the business before transferring control. Your phone number and <strong>11-digit ABN</strong> help us do that faster, but they are public details, so they don&apos;t unlock a profile on their own.
                 </li>
               </ol>
             </div>
@@ -175,7 +173,7 @@ export default async function ClaimBusinessPage({
           </p>
         )}
       </div>
-    </main>
+    </div>
   );
 }
 

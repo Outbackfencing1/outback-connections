@@ -1,28 +1,38 @@
 // app/dashboard/admin/hub-queue/page.tsx
-// Ali's primary starting screen & Josh's Live Monitoring / Coaching Console:
-// - Real-time 24h & 7d velocity telemetry (listings added, outreach logged, jobs live, SLA)
-// - Automated Daily Coach & Copy-Paste Feedback Generator for Josh
-// - 5-Day Starter Backlog (A01–A06) + Auto-Refilling National Conquest Waves (Waves 1–6)
-// - 5-Year Hyper-Growth Master Plan (Years 1–5)
-// - Central West Coverage Matrix, Approved Source Register, Promotion Pack & Daryl Handoff Reference
+// Ali's Everyday Rural Hub Operations Workspace & Josh's Evidence-Based Review Console:
+// - Leads with the 6 Everyday Questions (Section 1 of Review Brief)
+// - Separates Ali's server-attributed actions from whole-site activity, bulk imports & customer self-service claims (Section 2)
+// - Uses Australia/Sydney calendar boundaries ("Today" & "This week") + "Updated when this page loads" timestamp (Section 3)
+// - Evaluates Per-Town × Per-Category Readiness Gates with passed / failed / not_checked evidence (Section 4)
+// - Previews Dry-Run Duplicate Groups & Quarantined Job-Board Employer Records before any DB mutation (Sections 5 & 7)
+// - Reconciles Week 1 Trial Targets to 16–25 well-handled items/shift (Section 8)
+// - Places 5-Year Vision & National Conquest Waves in a Secondary Strategy Drawer (Sections 1 & 10)
 
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { deduplicateDirectoryListings } from "@/lib/directory-records";
+import { evaluateJobListingEligibility } from "@/lib/work-board";
+import { isRuralPostcode } from "@/lib/rural-postcodes";
 import {
   ALI_DAILY_SCHEDULE,
   ALI_FALLBACK_LADDER,
-  ALI_HYPERGROWTH_KPI_TARGETS,
   ALI_STARTER_QUEUE,
+  ALI_TRIAL_TARGETS,
   CENTRAL_WEST_PROMOTION_PACK,
   CENTRAL_WEST_TOWNS,
   FIVE_YEAR_HYPERGROWTH_ROADMAP,
   HUB_SOURCE_REGISTER,
   NATIONAL_CONQUEST_WAVES,
   PRIORITY_HUB_CATEGORIES,
+  classifyAndDeduplicateOutreachEvents,
+  classifyListingCreationAttribution,
+  computeSydneyTimeWindows,
   evaluateAliPerformanceAndFeedback,
-  evaluateCategoryTownReadiness,
+  evaluateTownCategoryReadiness,
+  type RawOutreachEventRow,
+  type TownCategoryListingEvidence,
 } from "@/lib/hub-growth-queue";
 import {
   DARYL_SALES_EMAIL,
@@ -33,7 +43,7 @@ import {
 } from "@/lib/outback-products";
 
 export const metadata = {
-  title: "Hub growth queue & 5-year hyper-growth engine (Ali) — Admin — Outback Connections",
+  title: "Hub operations queue, readiness matrix & hygiene review — Admin — Outback Connections",
   robots: { index: false, follow: false },
 };
 
@@ -51,131 +61,382 @@ export default async function HubGrowthQueuePage() {
     .maybeSingle();
 
   if (!profile?.is_admin && !profile?.is_staff) redirect("/dashboard");
-  const isAdmin = !!profile?.is_admin;
 
-  // Fetch live hub snapshot + 24h/7d velocity telemetry with explicit error capture
   const svc = createAdminClient() ?? supabase;
   const now = new Date();
-  const nowIso = now.toISOString();
-  const iso24hAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  const iso7dAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const timeWindows = computeSydneyTimeWindows(now);
   const queryErrors: string[] = [];
 
-  const [listingsRes, outreach7dRes, enquiriesRes, claimsRes] = await Promise.all([
+  const [
+    listingsRes,
+    outreachWeekRes,
+    enquiriesAllRes,
+    claimsRes,
+    flagsRes,
+    staffProfilesRes,
+  ] = await Promise.all([
     svc
       .from("listings")
-      .select("id, kind, postcode, state, source_url, created_at, category:categories(slug, label)")
+      .select(
+        "id, slug, title, summary, description, kind, status, postcode, suburb, state, source_url, data_source, source_platform, user_id, business_id, canonical_listing_id, contact_phone, contact_email, created_at, metadata, category:categories(slug, label, pillar), business:businesses(id, name, slug, claim_status, claimed_by, claimed_at, contact_phone, contact_email, website_url)"
+      )
       .eq("status", "active")
-      .gt("expires_at", nowIso),
+      .is("canonical_listing_id", null)
+      .gt("expires_at", timeWindows.nowIso),
     svc
       .from("business_outreach_events")
-      .select("id, action, created_at")
-      .gte("created_at", iso7dAgo),
+      .select(
+        "id, business_id, action, contact_method, outreach_status, note, assigned_to, created_by, created_at"
+      )
+      .gte("created_at", timeWindows.rolling7dStartIso),
     svc
       .from("listing_enquiries")
-      .select("id, status, created_at")
-      .eq("status", "new")
-      .lte("created_at", iso24hAgo),
+      .select("id, status, created_at, replied_at")
+      .gte("created_at", timeWindows.rolling7dStartIso),
     svc
       .from("business_claims")
       .select("id", { count: "exact", head: true })
       .eq("status", "pending"),
+    svc
+      .from("listing_flags")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "open"),
+    svc
+      .from("user_profiles")
+      .select("user_id, display_name, trading_name, is_admin, is_staff, directory_contributor")
+      .or("is_admin.eq.true,is_staff.eq.true,directory_contributor.eq.true"),
   ]);
 
-  if (listingsRes.error) queryErrors.push(`active_listings: ${listingsRes.error.message}`);
-  if (outreach7dRes.error) queryErrors.push(`outreach_events: ${outreach7dRes.error.message}`);
-  if (enquiriesRes.error) queryErrors.push(`listing_enquiries: ${enquiriesRes.error.message}`);
+  if (listingsRes.error) queryErrors.push(`listings: ${listingsRes.error.message}`);
+  if (outreachWeekRes.error)
+    queryErrors.push(`business_outreach_events: ${outreachWeekRes.error.message}`);
+  if (enquiriesAllRes.error)
+    queryErrors.push(`listing_enquiries: ${enquiriesAllRes.error.message}`);
+  if (claimsRes.error) queryErrors.push(`business_claims: ${claimsRes.error.message}`);
+  if (flagsRes.error) queryErrors.push(`listing_flags: ${flagsRes.error.message}`);
 
-  const rows = (listingsRes.data ?? []) as unknown as {
+  // Identify Ali's user_id(s) vs other staff user_ids from user_profiles (plus current non-admin staff user if applicable)
+  const aliUserIds = new Set<string>();
+  const staffUserIds = new Set<string>();
+  for (const sp of (staffProfilesRes.data ?? []) as {
+    user_id: string;
+    display_name: string | null;
+    trading_name: string | null;
+    is_admin: boolean | null;
+    is_staff: boolean | null;
+    directory_contributor: boolean | null;
+  }[]) {
+    staffUserIds.add(sp.user_id);
+    const combinedName = `${sp.display_name ?? ""} ${sp.trading_name ?? ""}`.toLowerCase();
+    if (combinedName.includes("ali") || (!sp.is_admin && (sp.is_staff || sp.directory_contributor))) {
+      aliUserIds.add(sp.user_id);
+    }
+  }
+  if (!profile?.is_admin && profile?.is_staff) {
+    aliUserIds.add(userData.user.id);
+  }
+
+  type RawListingRow = {
     id: string;
+    slug: string;
+    title: string;
+    summary: string | null;
+    description: string | null;
     kind: string;
+    status: string;
     postcode: string | null;
+    suburb: string | null;
     state: string | null;
     source_url: string | null;
+    data_source: string | null;
+    source_platform: string | null;
+    user_id: string | null;
+    business_id: string | null;
+    canonical_listing_id: string | null;
+    contact_phone: string | null;
+    contact_email: string | null;
     created_at: string | null;
-    category: { slug: string; label: string } | { slug: string; label: string }[] | null;
-  }[];
-
-  const getCatSlug = (r: (typeof rows)[number]) => {
-    if (!r.category) return null;
-    return Array.isArray(r.category) ? r.category[0]?.slug ?? null : r.category.slug;
+    metadata: Record<string, unknown> | null;
+    category:
+      | { slug: string; label: string; pillar?: string }
+      | { slug: string; label: string; pillar?: string }[]
+      | null;
+    business:
+      | {
+          id: string;
+          name: string;
+          slug: string;
+          claim_status: string | null;
+          claimed_by: string | null;
+          claimed_at: string | null;
+          contact_phone: string | null;
+          contact_email: string | null;
+          website_url: string | null;
+        }
+      | {
+          id: string;
+          name: string;
+          slug: string;
+          claim_status: string | null;
+          claimed_by: string | null;
+          claimed_at: string | null;
+          contact_phone: string | null;
+          contact_email: string | null;
+          website_url: string | null;
+        }[]
+      | null;
   };
 
-  const fencingCount = rows.filter((r) => getCatSlug(r) === "fencing-contractor").length;
-  const nonFencingServiceCount = rows.filter(
-    (r) => r.kind === "service_offering" && getCatSlug(r) !== "fencing-contractor"
-  ).length;
-  const freightCount = rows.filter((r) => r.kind === "freight_offering").length;
-  const jobCount = rows.filter((r) => r.kind === "job").length;
-
-  const listingsAddedLast24h = rows.filter(
-    (r) => r.created_at && r.created_at >= iso24hAgo
-  ).length;
-  const listingsAdded7dRows = rows.filter((r) => r.created_at && r.created_at >= iso7dAgo);
-  const listingsAddedLast7d = listingsAdded7dRows.length;
-  const nonFencingAddedLast7d = listingsAdded7dRows.filter(
-    (r) => getCatSlug(r) !== "fencing-contractor"
-  ).length;
-
-  const outreachEvents7d = (outreach7dRes.data ?? []) as { id: string; created_at: string }[];
-  const outreachEventsLast7d = outreachEvents7d.length;
-  const outreachEventsLast24h = outreachEvents7d.filter(
-    (e) => e.created_at && e.created_at >= iso24hAgo
-  ).length;
-
-  const unansweredEnquiriesOver24h = (enquiriesRes.data ?? []).length;
-  const pendingClaimsCount = claimsRes.count ?? 0;
-
-  const centralWestPostcodes = new Set(CENTRAL_WEST_TOWNS.map((t) => t.postcode));
-  const centralWestFencingRows = rows.filter(
-    (r) =>
-      getCatSlug(r) === "fencing-contractor" &&
-      r.postcode &&
-      centralWestPostcodes.has(r.postcode.trim())
+  const allActiveRows = ((listingsRes.data ?? []) as unknown as RawListingRow[]).filter((r) =>
+    isRuralPostcode(r.postcode)
   );
 
-  const coachingReport = evaluateAliPerformanceAndFeedback({
-    listingsAddedLast24h,
-    listingsAddedLast7d,
-    nonFencingAddedLast7d,
-    outreachEventsLast24h,
-    outreachEventsLast7d,
-    activeJobsCount: jobCount,
-    unansweredEnquiriesOver24h,
-    pendingClaimsCount,
-    centralWestFencingCount: centralWestFencingRows.length,
-    totalNonFencingServiceCount: nonFencingServiceCount,
-    totalFreightCount: freightCount,
+  const getCat = (r: RawListingRow) => {
+    if (!r.category) return null;
+    return Array.isArray(r.category) ? r.category[0] ?? null : r.category;
+  };
+  const getCatSlug = (r: RawListingRow) => getCat(r)?.slug ?? null;
+  const getBiz = (r: RawListingRow) => {
+    if (!r.business) return null;
+    return Array.isArray(r.business) ? r.business[0] ?? null : r.business;
+  };
+
+  // Deduplicate service & freight listings for canonical public counts & dry-run duplicate preview
+  const rawServiceRows = allActiveRows.filter((r) => r.kind === "service_offering");
+  const rawFreightRows = allActiveRows.filter(
+    (r) => r.kind === "freight" || r.kind === "freight_offering"
+  );
+  const rawJobRows = allActiveRows.filter((r) => r.kind === "job");
+
+  const serviceDedup = deduplicateDirectoryListings(rawServiceRows);
+  const freightDedup = deduplicateDirectoryListings(rawFreightRows);
+
+  const uniqueServiceRows = serviceDedup.uniqueListings;
+  const uniqueFreightRows = freightDedup.uniqueListings;
+
+  const fencingUniqueCount = uniqueServiceRows.filter(
+    (r) => getCatSlug(r) === "fencing-contractor"
+  ).length;
+  const nonFencingUniqueCount = uniqueServiceRows.filter(
+    (r) => getCatSlug(r) !== "fencing-contractor"
+  ).length;
+  const freightUniqueCount = uniqueFreightRows.length;
+
+  // Separate eligible published job listings from quarantined scraped employer profiles
+  const jobEvaluations = rawJobRows.map((r) => {
+    const evalResult = evaluateJobListingEligibility({
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      description: r.description ?? r.summary,
+      kind: r.kind,
+      status: r.status,
+      data_source: r.data_source,
+      source_platform: r.source_platform,
+      source_url: r.source_url,
+      user_id: r.user_id,
+      metadata: r.metadata,
+      category: r.category,
+      business: r.business,
+    });
+    return { row: r, evalResult };
   });
 
-  const centralWestReadiness = evaluateCategoryTownReadiness({
-    categorySlug: "fencing-contractor",
-    regionLabel: "Central West NSW Spotlight Towns",
-    activeVerifiedListingsCount: centralWestFencingRows.length,
-    allHaveVerifiedSourceOrClaim: centralWestFencingRows.every(
-      (r) => !r.source_url || !r.source_url.includes("google.com/search")
-    ),
-    allRefreshedWithin60Days: true,
-    mobileAndEnquiryFlowChecked: true,
+  const eligibleJobs = jobEvaluations.filter(
+    (j) => j.evalResult.eligibleAsVacancyOrWorkerPost
+  );
+  const quarantinedJobRecords = jobEvaluations.filter(
+    (j) => !j.evalResult.eligibleAsVacancyOrWorkerPost
+  );
+
+  // Classify listing additions by actor for Today (Sydney) and This Week (Sydney)
+  const rowsCreatedThisWeek = allActiveRows.filter(
+    (r) => r.created_at && r.created_at >= timeWindows.weekStartIso
+  );
+  const rowsCreatedToday = allActiveRows.filter(
+    (r) => r.created_at && r.created_at >= timeWindows.todayStartIso
+  );
+
+  let aliAdditionsToday = 0;
+  let aliAdditionsThisWeek = 0;
+  let otherStaffAdditionsThisWeek = 0;
+  let bulkSeedAdditionsThisWeek = 0;
+  let customerSelfServiceAdditionsThisWeek = 0;
+  let unattributedAdditionsThisWeek = 0;
+
+  for (const r of rowsCreatedToday) {
+    const attr = classifyListingCreationAttribution(
+      { ...r, created_at: r.created_at ?? timeWindows.nowIso, business: getBiz(r) },
+      aliUserIds,
+      staffUserIds
+    );
+    if (attr.actorBucket === "ali" && attr.isVerifiedAddition) {
+      aliAdditionsToday += 1;
+    }
+  }
+
+  for (const r of rowsCreatedThisWeek) {
+    const attr = classifyListingCreationAttribution(
+      { ...r, created_at: r.created_at ?? timeWindows.nowIso, business: getBiz(r) },
+      aliUserIds,
+      staffUserIds
+    );
+    if (attr.actorBucket === "ali") aliAdditionsThisWeek += 1;
+    else if (attr.actorBucket === "other_staff") otherStaffAdditionsThisWeek += 1;
+    else if (attr.actorBucket === "bulk_import_or_seed") bulkSeedAdditionsThisWeek += 1;
+    else if (attr.actorBucket === "customer_self_service") customerSelfServiceAdditionsThisWeek += 1;
+    else unattributedAdditionsThisWeek += 1;
+  }
+
+  // Classify & deduplicate outreach events for Today (Sydney) and This Week (Sydney)
+  const allOutreach7d = (outreachWeekRes.data ?? []) as unknown as RawOutreachEventRow[];
+  const outreachThisWeekRows = allOutreach7d.filter(
+    (e) => e.created_at >= timeWindows.weekStartIso
+  );
+  const outreachTodayRows = allOutreach7d.filter(
+    (e) => e.created_at >= timeWindows.todayStartIso
+  );
+
+  const outreachTodayClassified = classifyAndDeduplicateOutreachEvents(
+    outreachTodayRows,
+    aliUserIds,
+    staffUserIds
+  );
+  const outreachWeekClassified = classifyAndDeduplicateOutreachEvents(
+    outreachThisWeekRows,
+    aliUserIds,
+    staffUserIds
+  );
+
+  // Enquiries & SLA metrics
+  const recentEnquiries = (enquiriesAllRes.data ?? []) as {
+    id: string;
+    status: string;
+    created_at: string;
+    replied_at: string | null;
+  }[];
+  const openNewEnquiriesCount = recentEnquiries.filter((e) => e.status === "new").length;
+  const overdueEnquiriesOver24h = recentEnquiries.filter(
+    (e) => e.status === "new" && e.created_at <= timeWindows.rolling24hStartIso
+  ).length;
+  const respondedEnquiries7d = recentEnquiries.filter(
+    (e) => e.status === "replied" || Boolean(e.replied_at)
+  ).length;
+  const pendingClaimsCount = claimsRes.count ?? 0;
+  const openFlagsCount = flagsRes.count ?? 0;
+
+  // Per-Town × Per-Category Readiness Matrix for Central West NSW
+  const readinessCategories = [
+    { slug: "fencing-contractor", label: "Fencing Contractors", minKey: "minimumFencingOptions" as const },
+    { slug: "non-fencing-services", label: "Other Rural Services", minKey: "minimumNonFencingServices" as const },
+    { slug: "freight-all", label: "Rural Freight Carriers", minKey: "minimumFreightOptions" as const },
+  ];
+
+  const townCategoryEvaluations = CENTRAL_WEST_TOWNS.map((townTarget) => {
+    const cells = readinessCategories.map((cat) => {
+      const matchingRows = allActiveRows.filter((r) => {
+        if ((r.postcode ?? "").trim() !== townTarget.postcode) return false;
+        if (cat.slug === "fencing-contractor") {
+          return r.kind === "service_offering" && getCatSlug(r) === "fencing-contractor";
+        }
+        if (cat.slug === "non-fencing-services") {
+          return r.kind === "service_offering" && getCatSlug(r) !== "fencing-contractor";
+        }
+        return r.kind === "freight" || r.kind === "freight_offering";
+      });
+
+      const evidenceRows: TownCategoryListingEvidence[] = matchingRows.map((r) => {
+        const biz = getBiz(r);
+        return {
+          id: r.id,
+          slug: r.slug,
+          title: r.title,
+          postcode: r.postcode ?? "",
+          state: r.state,
+          created_at: r.created_at,
+          data_source: r.data_source,
+          source_url: r.source_url,
+          user_id: r.user_id,
+          business_id: r.business_id,
+          contact_phone: r.contact_phone,
+          contact_email: r.contact_email,
+          metadata: r.metadata,
+          business: biz,
+        };
+      });
+
+      return evaluateTownCategoryReadiness({
+        town: townTarget.town,
+        postcode: townTarget.postcode,
+        categorySlug: cat.slug,
+        categoryLabel: cat.label,
+        minimumRequired: townTarget[cat.minKey],
+        listings: evidenceRows,
+        qaRecord: null,
+        now,
+      });
+    });
+
+    return {
+      townTarget,
+      cells,
+      allCellsPassed: cells.every((c) => c.readyToPromote),
+    };
+  });
+
+  const anyTownCellReady = townCategoryEvaluations.some((t) => t.allCellsPassed);
+
+  const coachingReport = evaluateAliPerformanceAndFeedback({
+    aliListingsAddedToday: aliAdditionsToday,
+    aliListingsAddedThisWeek: aliAdditionsThisWeek,
+    aliOutreachTouchesToday: outreachTodayClassified.byAli.outboundTouchesTotal,
+    aliOutreachTouchesThisWeek: outreachWeekClassified.byAli.outboundTouchesTotal,
+    aliAttributedAccountFound: aliUserIds.size > 0,
+    listingsAddedLast24h: rowsCreatedToday.length,
+    listingsAddedLast7d: rowsCreatedThisWeek.length,
+    nonFencingAddedLast7d: rowsCreatedThisWeek.filter(
+      (r) => getCatSlug(r) !== "fencing-contractor"
+    ).length,
+    outreachEventsLast24h: outreachTodayClassified.siteWide.outboundTouchesTotal,
+    outreachEventsLast7d: outreachWeekClassified.siteWide.outboundTouchesTotal,
+    siteSelfServiceClaimsLast7d: outreachWeekClassified.siteWide.profilesClaimed,
+    activeJobsCount: eligibleJobs.length,
+    quarantinedScrapedJobRecordsCount: quarantinedJobRecords.length,
+    unansweredEnquiriesOver24h: overdueEnquiriesOver24h,
+    pendingClaimsCount,
+    centralWestFencingCount: fencingUniqueCount,
+    totalNonFencingServiceCount: nonFencingUniqueCount,
+    totalFreightCount: freightUniqueCount,
   });
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
+      {/* Header + Snapshot Freshness Bar */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-green-800">
-            Rural Hub Growth Coordinator · 5-Year Hyper-Growth Operating Engine
+            Rural Hub Growth Coordinator (Ali) · Everyday Operating Queue &amp; Quality Console
           </p>
           <h1 className="mt-1 text-3xl font-bold tracking-tight text-neutral-900">
-            Hub growth queue, live velocity monitor &amp; 5-year roadmap
+            Daily hub operations, hygiene review &amp; town readiness
           </h1>
           <p className="mt-2 max-w-3xl text-sm text-neutral-700">
-            Outback Connections is being built like a high-velocity rural marketplace utility: conquer
-            Australia corridor by corridor across all <strong>24 service categories</strong>,{" "}
-            <strong>8 freight categories</strong>, and the <strong>Work &amp; Skills Board</strong>,
-            convert unclaimed listings into owner-confirmed profiles with live availability, and route
-            warm fencing material enquiries straight to Daryl.
+            Quality, genuine local demand, and responsive businesses come first. Work through the{" "}
+            <strong>six everyday questions</strong> below, keep directory help separate from product
+            sales, and hand warm Outback Fencing material enquiries to Daryl.
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-neutral-600">
+            <span className="rounded bg-neutral-100 px-2.5 py-1 font-medium text-neutral-800">
+              {timeWindows.freshnessLabel}: <strong>{timeWindows.sydneyFormattedNow}</strong>{" "}
+              (Australia/Sydney)
+            </span>
+            <Link
+              href="/dashboard/admin/hub-queue"
+              className="font-semibold text-green-800 underline hover:text-green-950"
+            >
+              ↻ Refresh snapshot
+            </Link>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2 text-xs font-semibold">
@@ -200,12 +461,15 @@ export default async function HubGrowthQueuePage() {
         </div>
       </div>
 
+      {/* Explicit Query Error Banner (Never Silently Turn Errors into 0) */}
       {queryErrors.length > 0 && (
         <div
           role="alert"
-          className="mt-6 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"
+          className="mt-6 rounded-xl border-2 border-red-400 bg-red-50 p-4 text-sm text-red-950"
         >
-          <p className="font-bold">Database snapshot query warning</p>
+          <p className="font-bold">
+            Query error — affected metrics below cannot be trusted as zero until resolved:
+          </p>
           <ul className="mt-1 list-disc pl-5 text-xs">
             {queryErrors.map((err) => (
               <li key={err}>{err}</li>
@@ -214,108 +478,317 @@ export default async function HubGrowthQueuePage() {
         </div>
       )}
 
-      {/* LIVE AUTOMATED VELOCITY MONITOR & DAILY COACH FOR ALI + JOSH */}
-      <section className="mt-8 rounded-2xl border-2 border-green-800 bg-gradient-to-br from-green-50 via-white to-amber-50/40 p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* THE SIX EVERYDAY QUESTIONS (Section 1 of Review Brief) */}
+      <section className="mt-8">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-xl font-bold text-neutral-900">
+            Today&apos;s 6 operating questions (start here every shift)
+          </h2>
+          <span className="text-xs text-neutral-600">
+            Week 1 capacity trial: <strong>16–25 well-handled items/shift</strong>
+          </span>
+        </div>
+
+        <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {/* Q1 */}
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-green-800">
+              Question 1 · Immediate SLA
+            </p>
+            <h3 className="mt-1 text-base font-bold text-neutral-900">
+              1. What needs a response now?
+            </h3>
+            <ul className="mt-2 space-y-1 text-xs text-neutral-700">
+              <li>
+                Overdue enquiries (&gt;24h):{" "}
+                <strong
+                  className={overdueEnquiriesOver24h > 0 ? "text-red-700" : "text-green-800"}
+                >
+                  {overdueEnquiriesOver24h}
+                </strong>{" "}
+                ({openNewEnquiriesCount} open new total)
+              </li>
+              <li>
+                Pending business claims: <strong>{pendingClaimsCount}</strong>
+              </li>
+              <li>
+                Open public flags / corrections: <strong>{openFlagsCount}</strong>
+              </li>
+            </ul>
+            <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
+              <Link href="/dashboard/admin/enquiries" className="text-green-800 underline">
+                Open enquiries →
+              </Link>
+              <Link href="/dashboard/admin/claims" className="text-green-800 underline">
+                Claims →
+              </Link>
+              <Link href="/dashboard/admin/flags" className="text-green-800 underline">
+                Flags →
+              </Link>
+            </div>
+          </div>
+
+          {/* Q2 */}
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
+              Question 2 · Directory &amp; Job Hygiene (5–8/shift)
+            </p>
+            <h3 className="mt-1 text-base font-bold text-neutral-900">
+              2. Which public records need checking or correcting?
+            </h3>
+            <ul className="mt-2 space-y-1 text-xs text-neutral-700">
+              <li>
+                Duplicate business groups detected:{" "}
+                <strong className="text-amber-900">
+                  {serviceDedup.duplicateGroups.length + freightDedup.duplicateGroups.length}
+                </strong>{" "}
+                ({rawServiceRows.length - uniqueServiceRows.length} extra rows suppressed on public
+                browse)
+              </li>
+              <li>
+                Scraped employer records excluded from <code>/jobs</code>:{" "}
+                <strong className="text-amber-900">{quarantinedJobRecords.length}</strong>
+              </li>
+            </ul>
+            <p className="mt-2 text-[11px] text-neutral-500">
+              See the Dry-Run Duplicate &amp; Job Hygiene tables below before any live merge.
+            </p>
+          </div>
+
+          {/* Q3 */}
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-green-800">
+              Question 3 · Supply Additions (5–8/shift)
+            </p>
+            <h3 className="mt-1 text-base font-bold text-neutral-900">
+              3. Which useful businesses should we add next?
+            </h3>
+            <ul className="mt-2 space-y-1 text-xs text-neutral-700">
+              <li>
+                Distinct active services: <strong>{fencingUniqueCount}</strong> fencing ·{" "}
+                <strong>{nonFencingUniqueCount}</strong> non-fencing
+              </li>
+              <li>
+                Distinct freight carriers: <strong>{freightUniqueCount}</strong>
+              </li>
+              <li>
+                Confirmed live jobs: <strong>{eligibleJobs.length}</strong> (trial: add 1–2/shift)
+              </li>
+            </ul>
+            <div className="mt-3 text-xs font-semibold">
+              <Link href="/dashboard/directory/add" className="text-green-800 underline">
+                + Add verified Central West business →
+              </Link>
+            </div>
+          </div>
+
+          {/* Q4 */}
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-green-800">
+              Question 4 · Claim &amp; Availability Outreach (6–10/shift)
+            </p>
+            <h3 className="mt-1 text-base font-bold text-neutral-900">
+              4. Who is ready to claim or update their profile?
+            </h3>
+            <ul className="mt-2 space-y-1 text-xs text-neutral-700">
+              <li>
+                Ali outbound touches today (Sydney):{" "}
+                <strong>{outreachTodayClassified.byAli.outboundTouchesTotal}</strong> (trial:{" "}
+                {ALI_TRIAL_TARGETS.dailyQualityOutreachRange[0]}–
+                {ALI_TRIAL_TARGETS.dailyQualityOutreachRange[1]}/shift)
+              </li>
+              <li>
+                Ali outbound touches this week:{" "}
+                <strong>{outreachWeekClassified.byAli.outboundTouchesTotal}</strong>
+              </li>
+              <li>
+                Self-service profile claims this week:{" "}
+                <strong>{outreachWeekClassified.siteWide.profilesClaimed}</strong> (counted as
+                outcome, not outbound invite)
+              </li>
+            </ul>
+            <div className="mt-3 text-xs font-semibold">
+              <Link
+                href="/dashboard/admin/contractor-outreach"
+                className="text-green-800 underline"
+              >
+                Open outreach queue →
+              </Link>
+            </div>
+          </div>
+
+          {/* Q5 */}
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-green-800">
+              Question 5 · Enquiry Outcomes
+            </p>
+            <h3 className="mt-1 text-base font-bold text-neutral-900">
+              5. Are enquiries reaching responsive businesses?
+            </h3>
+            <ul className="mt-2 space-y-1 text-xs text-neutral-700">
+              <li>
+                Enquiries received (last 7d): <strong>{recentEnquiries.length}</strong>
+              </li>
+              <li>
+                Replied / forwarded (last 7d): <strong>{respondedEnquiries7d}</strong>
+              </li>
+              <li>
+                Waiting &gt;24h:{" "}
+                <strong
+                  className={overdueEnquiriesOver24h > 0 ? "text-red-700" : "text-green-800"}
+                >
+                  {overdueEnquiriesOver24h}
+                </strong>
+              </li>
+            </ul>
+            <div className="mt-3 text-xs font-semibold">
+              <Link href="/dashboard/admin/daily-report" className="text-green-800 underline">
+                Inspect enquiry delivery &amp; SLA →
+              </Link>
+            </div>
+          </div>
+
+          {/* Q6 */}
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-green-800">
+              Question 6 · Evidence-Based Promotion Readiness
+            </p>
+            <h3 className="mt-1 text-base font-bold text-neutral-900">
+              6. Which local markets are genuinely ready to promote?
+            </h3>
+            <p className="mt-2 text-xs text-neutral-700">
+              Evaluated per-town × per-category below (Orange, Bathurst, Dubbo, Parkes, Forbes,
+              Cowra, Mudgee). Never pools towns together and never assumes freshness or QA checks.
+            </p>
+            <p className="mt-2 text-xs font-semibold text-amber-900">
+              {anyTownCellReady
+                ? "Select cells ready for Josh sign-off"
+                : "In progress — complete source URL, 60-day freshness & mobile QA checks below"}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 2: ATTRIBUTED ACTIVITY VS WHOLE-SITE ACTIVITY (No Gamified /100 Score) */}
+      <section className="mt-8 rounded-2xl border border-green-300 bg-green-50/50 p-6 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <span
               className={`inline-block rounded-full px-3 py-1 text-xs font-bold uppercase ${
-                coachingReport.overallPaceStatus === "HYPERGROWTH_ON_TRACK"
+                coachingReport.overallPaceStatus === "ON_TRACK"
                   ? "bg-green-800 text-white"
                   : coachingReport.overallPaceStatus === "SLA_URGENT_FIRST"
                     ? "bg-red-700 text-white"
-                    : "bg-amber-500 text-neutral-950"
+                    : "bg-amber-200 text-amber-950"
               }`}
             >
-              Live Automated Monitor · {coachingReport.overallPaceStatus.replace(/_/g, " ")}
+              Shift Trial Status · {coachingReport.overallPaceStatus.replace(/_/g, " ")}
             </span>
-            <h2 className="mt-2 text-xl font-bold text-neutral-900">
+            <h2 className="mt-2 text-lg font-bold text-neutral-900">
               {coachingReport.headlineVerdict}
             </h2>
+            <p className="mt-1 text-xs text-neutral-700">{coachingReport.attributionNotice}</p>
           </div>
-          <div className="rounded-xl border border-green-300 bg-white px-4 py-3 text-center">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-neutral-500">
-              Weekly Velocity Score
-            </p>
-            <p className="text-3xl font-extrabold text-green-800">
-              {coachingReport.velocityScoreOutOf100}
-              <span className="text-base font-normal text-neutral-500"> / 100</span>
-            </p>
-          </div>
-        </div>
-
-        {/* Live 24h & 7d KPI Counters */}
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-neutral-200 bg-white p-3.5">
-            <p className="text-xs font-semibold text-neutral-500">New Listings Added (24h / 7d)</p>
-            <p className="mt-1 text-xl font-bold text-neutral-900">
-              {listingsAddedLast24h} today{" "}
-              <span className="text-xs font-normal text-neutral-500">
-                (target {ALI_HYPERGROWTH_KPI_TARGETS.dailyNewVerifiedListingsTarget}/day)
-              </span>
-            </p>
-            <p className="mt-0.5 text-xs text-neutral-600">
-              7-day total: <strong>{listingsAddedLast7d}</strong> /{" "}
-              {ALI_HYPERGROWTH_KPI_TARGETS.weeklyNewVerifiedListingsTarget} target
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-neutral-200 bg-white p-3.5">
-            <p className="text-xs font-semibold text-neutral-500">
-              1-to-1 Outreach Logged (24h / 7d)
-            </p>
-            <p className="mt-1 text-xl font-bold text-neutral-900">
-              {outreachEventsLast24h} today{" "}
-              <span className="text-xs font-normal text-neutral-500">
-                (target {ALI_HYPERGROWTH_KPI_TARGETS.dailyOutreachActionsTarget}/day)
-              </span>
-            </p>
-            <p className="mt-0.5 text-xs text-neutral-600">
-              7-day total: <strong>{outreachEventsLast7d}</strong> /{" "}
-              {ALI_HYPERGROWTH_KPI_TARGETS.weeklyOutreachActionsTarget} target
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-neutral-200 bg-white p-3.5">
-            <p className="text-xs font-semibold text-neutral-500">
-              Non-Fencing Services &amp; Freight
-            </p>
-            <p className="mt-1 text-xl font-bold text-green-800">
-              {nonFencingServiceCount} services · {freightCount} freight
-            </p>
-            <p className="mt-0.5 text-xs text-neutral-600">
-              New non-fencing (7d): <strong>{nonFencingAddedLast7d}</strong> (target &ge;70% share)
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-neutral-200 bg-white p-3.5">
-            <p className="text-xs font-semibold text-neutral-500">
-              Active Jobs &amp; Inbox SLA (&gt;24h)
-            </p>
-            <p className="mt-1 text-xl font-bold text-neutral-900">
-              {jobCount} live jobs{" "}
-              <span className="text-xs font-normal text-neutral-500">
-                (target {ALI_HYPERGROWTH_KPI_TARGETS.weeklyNewJobsTarget}+)
-              </span>
-            </p>
-            <p className="mt-0.5 text-xs text-neutral-600">
-              Overdue enquiries (&gt;24h):{" "}
-              <strong
-                className={
-                  unansweredEnquiriesOver24h > 0 ? "text-red-700" : "text-green-800"
-                }
-              >
-                {unansweredEnquiriesOver24h}
-              </strong>
-            </p>
+          <div className="rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-xs text-neutral-700">
+            <div>
+              <strong>Today window:</strong> since 00:00 ({timeWindows.sydneyDateString} Sydney)
+            </div>
+            <div>
+              <strong>This week window:</strong> since Monday 00:00 (Australia/Sydney)
+            </div>
           </div>
         </div>
 
-        {/* Automated Coaching Directives + Copy-Paste Feedback for Josh */}
-        <div className="mt-5 grid gap-4 lg:grid-cols-2">
+        {/* Attributed vs Site-Wide Breakdown Table */}
+        <div className="mt-4 overflow-x-auto rounded-xl border border-neutral-200 bg-white">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-neutral-200 bg-neutral-50 text-neutral-600">
+              <tr>
+                <th className="px-3 py-2.5">Activity Metric</th>
+                <th className="px-3 py-2.5">Attributed to Ali (Today / This Week)</th>
+                <th className="px-3 py-2.5">Other Staff (This Week)</th>
+                <th className="px-3 py-2.5">Customer Self-Service / Claims</th>
+                <th className="px-3 py-2.5">Bulk Import / Unattributed</th>
+                <th className="px-3 py-2.5">Week 1 Shift Trial Target</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-200">
+              <tr>
+                <td className="px-3 py-2.5 font-semibold text-neutral-900">
+                  Verified Directory / Job Additions
+                </td>
+                <td className="px-3 py-2.5 font-bold text-green-900">
+                  {aliAdditionsToday} today · {aliAdditionsThisWeek} this week
+                </td>
+                <td className="px-3 py-2.5">{otherStaffAdditionsThisWeek}</td>
+                <td className="px-3 py-2.5">{customerSelfServiceAdditionsThisWeek}</td>
+                <td className="px-3 py-2.5 text-neutral-500">
+                  {bulkSeedAdditionsThisWeek} seed · {unattributedAdditionsThisWeek} unattributed
+                </td>
+                <td className="px-3 py-2.5">
+                  {ALI_TRIAL_TARGETS.dailyVerifiedAdditionsRange[0]}–
+                  {ALI_TRIAL_TARGETS.dailyVerifiedAdditionsRange[1]} businesses/shift (+{" "}
+                  {ALI_TRIAL_TARGETS.dailyGenuineJobsRange[0]}–
+                  {ALI_TRIAL_TARGETS.dailyGenuineJobsRange[1]} jobs)
+                </td>
+              </tr>
+              <tr>
+                <td className="px-3 py-2.5 font-semibold text-neutral-900">
+                  Outbound Outreach Touches (Invites + Calls)
+                </td>
+                <td className="px-3 py-2.5 font-bold text-green-900">
+                  {outreachTodayClassified.byAli.outboundTouchesTotal} today ·{" "}
+                  {outreachWeekClassified.byAli.outboundTouchesTotal} this week
+                  <div className="font-normal text-neutral-500">
+                    ({outreachWeekClassified.byAli.invitationsSent} invites,{" "}
+                    {outreachWeekClassified.byAli.callsAttempted} call attempts,{" "}
+                    {outreachWeekClassified.byAli.conversationsCompleted} conversations)
+                  </div>
+                </td>
+                <td className="px-3 py-2.5">
+                  {outreachWeekClassified.byOtherStaff.outboundTouchesTotal}
+                </td>
+                <td className="px-3 py-2.5 text-neutral-500">
+                  — (Claims counted below as outcomes)
+                </td>
+                <td className="px-3 py-2.5 text-neutral-500">
+                  {outreachWeekClassified.unattributedHistorical.outboundTouchesTotal} unattributed
+                  {outreachWeekClassified.duplicatesSuppressedCount > 0 &&
+                    ` (${outreachWeekClassified.duplicatesSuppressedCount} retry duplicates suppressed)`}
+                </td>
+                <td className="px-3 py-2.5">
+                  {ALI_TRIAL_TARGETS.dailyQualityOutreachRange[0]}–
+                  {ALI_TRIAL_TARGETS.dailyQualityOutreachRange[1]} quality touches/shift
+                </td>
+              </tr>
+              <tr>
+                <td className="px-3 py-2.5 font-semibold text-neutral-900">
+                  Outcomes: Profiles Claimed (`joined`) &amp; Replies
+                </td>
+                <td className="px-3 py-2.5">
+                  {outreachWeekClassified.byAli.repliesReceived} replies ·{" "}
+                  {outreachWeekClassified.byAli.availabilityConfirmed} availability confirmed
+                </td>
+                <td className="px-3 py-2.5">
+                  {outreachWeekClassified.byOtherStaff.repliesReceived} replies
+                </td>
+                <td className="px-3 py-2.5 font-semibold text-green-800">
+                  {outreachWeekClassified.siteWide.profilesClaimed} profile claim(s) (`joined`)
+                </td>
+                <td className="px-3 py-2.5 text-neutral-500">
+                  {outreachWeekClassified.unattributedHistorical.profilesClaimed} historical
+                </td>
+                <td className="px-3 py-2.5">Tracked as outcome (never as an outbound invite)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {/* Directives + Josh's Draft Note to Ali */}
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <div className="rounded-xl border border-green-200 bg-white p-4 text-xs">
             <p className="font-bold uppercase tracking-wide text-green-900">
-              Automated Coach: Today&apos;s Top 3 Directives for Ali
+              Today&apos;s Priority Focus for Ali
             </p>
             <ul className="mt-2 space-y-2 text-neutral-800">
               {coachingReport.nextThreeDirectivesForAli.map((d) => (
@@ -324,21 +797,11 @@ export default async function HubGrowthQueuePage() {
                 </li>
               ))}
             </ul>
-            {coachingReport.gapsToFixToday.length > 0 && (
-              <div className="mt-3 border-t border-neutral-200 pt-2 text-amber-950">
-                <strong>Gaps detected by live DB check:</strong>
-                <ul className="mt-1 list-disc pl-5">
-                  {coachingReport.gapsToFixToday.map((g) => (
-                    <li key={g}>{g}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
 
           <div className="rounded-xl border border-neutral-200 bg-white p-4 text-xs">
             <p className="font-bold uppercase tracking-wide text-neutral-700">
-              Josh&apos;s 5-Second Copy-Paste Feedback Message to Ali (Auto-Generated from Live DB)
+              Draft Shift Note for Josh to Review Before Sending to Ali (Requires Josh Sign-Off)
             </p>
             <pre className="mt-2 whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-sans text-xs text-neutral-800">
               {coachingReport.copyPasteFeedbackForJoshToSendAli}
@@ -347,19 +810,233 @@ export default async function HubGrowthQueuePage() {
         </div>
       </section>
 
-      {/* Section 1: 5-Day Starter Queue (A01 - A06) */}
+      {/* SECTION 4: PER-TOWN × PER-CATEGORY READINESS MATRIX (Evidence-Based, Never Pooled) */}
       <section className="mt-10">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-xl font-bold text-neutral-900">
-            1. Immediate five-day sprint queue (`A01`–`A06`)
+            Per-Town × Per-Category Promotion Readiness Matrix (Central West NSW)
+          </h2>
+          <span className="text-xs text-neutral-500">
+            Statuses: <strong className="text-green-800">passed</strong> ·{" "}
+            <strong className="text-red-700">failed</strong> ·{" "}
+            <strong className="text-amber-800">not_checked</strong> (never hardcoded)
+          </span>
+        </div>
+        <p className="mt-1 text-sm text-neutral-600">
+          Each town × category cell is evaluated independently. Plentiful Orange listings never hide
+          a gap in Bathurst, duplicate listings for the same business are excluded from coverage
+          counts, null or search <code>source_url</code> rows fail unless owner-claimed, and 60-day
+          freshness &amp; mobile QA checks require real timestamps.
+        </p>
+
+        <div className="mt-4 overflow-x-auto rounded-xl border border-neutral-200 bg-white">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-neutral-200 bg-neutral-50 text-neutral-600">
+              <tr>
+                <th className="px-3 py-2.5">Town (Postcode)</th>
+                <th className="px-3 py-2.5">Category Pillar</th>
+                <th className="px-3 py-2.5">Distinct Verified / Target</th>
+                <th className="px-3 py-2.5">1. Supply Minimum</th>
+                <th className="px-3 py-2.5">2. Source URL / Claim</th>
+                <th className="px-3 py-2.5">3. 60-Day Freshness</th>
+                <th className="px-3 py-2.5">4. Mobile &amp; Enquiry QA</th>
+                <th className="px-3 py-2.5">Cell Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-200">
+              {townCategoryEvaluations.flatMap(({ townTarget, cells }) =>
+                cells.map((cell, idx) => {
+                  const badgeClass = (st: "passed" | "failed" | "not_checked" | "manual_override") =>
+                    st === "passed" || st === "manual_override"
+                      ? "bg-green-100 text-green-900"
+                      : st === "failed"
+                        ? "bg-red-100 text-red-900"
+                        : "bg-amber-100 text-amber-900";
+                  return (
+                    <tr key={`${townTarget.postcode}-${cell.categorySlug}`}>
+                      <td className="px-3 py-2 font-semibold text-neutral-900">
+                        {idx === 0 ? (
+                          <>
+                            {townTarget.town}{" "}
+                            <span className="font-mono text-neutral-500">
+                              ({townTarget.postcode})
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-neutral-400">↳ {townTarget.town}</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 font-medium text-neutral-800">
+                        {cell.categoryLabel}
+                      </td>
+                      <td className="px-3 py-2 font-mono">
+                        <strong>{cell.distinctVerifiedBusinessCount}</strong> /{" "}
+                        {cell.minimumRequired}
+                        {cell.duplicateListingsExcluded > 0 && (
+                          <span className="ml-1 text-[11px] text-amber-800">
+                            (-{cell.duplicateListingsExcluded} dup)
+                          </span>
+                        )}
+                      </td>
+                      {cell.checks.map((chk) => (
+                        <td key={chk.key} className="px-3 py-2">
+                          <span
+                            className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${badgeClass(
+                              chk.status
+                            )}`}
+                          >
+                            {chk.status.replace("_", " ")}
+                          </span>
+                          <div className="mt-0.5 text-[11px] text-neutral-600">{chk.evidence}</div>
+                        </td>
+                      ))}
+                      <td className="px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold uppercase ${badgeClass(
+                              cell.overallStatus
+                            )}`}
+                          >
+                            {cell.readyToPromote ? "Ready" : cell.overallStatus.replace("_", " ")}
+                          </span>
+                          {!cell.readyToPromote && (
+                            <Link
+                              href={`/dashboard/directory/add?vertical=${
+                                cell.categorySlug === "freight-all" ? "freight" : "service"
+                              }${
+                                cell.categorySlug === "fencing-contractor"
+                                  ? "&category=fencing-contractor"
+                                  : ""
+                              }&postcode=${townTarget.postcode}&suburb=${encodeURIComponent(
+                                townTarget.town
+                              )}&state=${townTarget.state}`}
+                              className="rounded border border-green-700 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-green-800 hover:bg-green-50"
+                            >
+                              + Add
+                            </Link>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* SECTIONS 5 & 7: DRY-RUN HYGIENE PREVIEW (Duplicates & Quarantined Job Records) */}
+      <section className="mt-10 grid gap-6 lg:grid-cols-2">
+        {/* Duplicate Business Groups Dry-Run Preview */}
+        <div className="rounded-xl border border-amber-300 bg-amber-50/40 p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-neutral-900">
+              Dry-Run Duplicate Business Groups ({serviceDedup.duplicateGroups.length})
+            </h2>
+            <span className="rounded bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+              Non-destructive preview · Requires Josh sign-off to merge
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-neutral-700">
+            Public browse pages and coverage counts automatically show only the single best canonical
+            record per business. Review these pairs before running any permanent database merge:
+          </p>
+          <div className="mt-3 space-y-2.5 text-xs">
+            {serviceDedup.duplicateGroups.length === 0 ? (
+              <p className="text-neutral-600">No duplicate business groups detected.</p>
+            ) : (
+              serviceDedup.duplicateGroups.map((group) => (
+                <div
+                  key={group.groupKey}
+                  className="rounded-lg border border-amber-200 bg-white p-3"
+                >
+                  <p className="font-bold text-neutral-900">
+                    Keep canonical:{" "}
+                    <Link
+                      href={`/services/listing/${group.canonical.slug}`}
+                      className="text-green-800 underline"
+                    >
+                      {group.canonical.title}
+                    </Link>{" "}
+                    <span className="font-mono text-[11px] font-normal text-neutral-500">
+                      (slug: {group.canonical.slug} · {group.canonical.postcode})
+                    </span>
+                  </p>
+                  <p className="mt-1 text-neutral-600">
+                    Suppressed duplicate row(s):{" "}
+                    {group.duplicates.map((d) => `${d.slug} (${d.id.slice(0, 8)})`).join(", ")}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-amber-900">
+                    Match basis: {group.matchBasis} · {group.proposedAction}
+                  </p>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Quarantined Job-Board Employer Records Dry-Run Preview */}
+        <div className="rounded-xl border border-amber-300 bg-amber-50/40 p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-neutral-900">
+              Quarantined Job-Board Employer Records ({quarantinedJobRecords.length})
+            </h2>
+            <span className="rounded bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+              Excluded from /jobs &amp; active vacancy counts
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-neutral-700">
+            These scraped directory profiles have <code>kind = &apos;job&apos;</code> without a
+            confirmed open role or employer permission. They are hidden from <code>/jobs</code> until
+            Ali confirms a genuine vacancy or reclassifies them:
+          </p>
+          <div className="mt-3 space-y-2.5 text-xs">
+            {quarantinedJobRecords.length === 0 ? (
+              <p className="text-neutral-600">
+                All active job rows have confirmed role details.
+              </p>
+            ) : (
+              quarantinedJobRecords.map(({ row, evalResult }) => (
+                <div key={row.id} className="rounded-lg border border-amber-200 bg-white p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link
+                      href={`/jobs/${row.slug}`}
+                      className="font-bold text-neutral-900 underline hover:text-green-800"
+                    >
+                      {row.title}
+                    </Link>
+                    <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-[10px] text-neutral-700">
+                      {row.suburb} {row.postcode} · cat: {getCatSlug(row)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-amber-900">
+                    Why excluded: {evalResult.reason}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-neutral-600">
+                    Recommended action: <strong>{evalResult.recommendedReviewAction}</strong>{" "}
+                    (Source: {row.source_url ?? "none"})
+                  </p>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 8: RECONCILED 5-DAY STARTER QUEUE (A01 - A06) & DAILY SCHEDULE */}
+      <section className="mt-10">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-xl font-bold text-neutral-900">
+            Week 1 capacity trial queue (`A01`–`A06` · 16–25 well-handled items/shift)
           </h2>
           <span className="text-xs text-neutral-500">
             Task states: Ready · In progress · Needs review · Blocked · Completed
           </span>
         </div>
         <p className="mt-1 text-sm text-neutral-600">
-          Work these six structured tasks in order across Days 1–5. As soon as Wave 1 (Central West)
-          reaches 3+ verified options per cell, immediately roll into Wave 2 (Riverina) below.
+          Work these six structured tasks in order across Days 1–5. Measure time required and
+          quality of results before increasing daily volume.
         </p>
 
         <div className="mt-4 space-y-4">
@@ -416,90 +1093,15 @@ export default async function HubGrowthQueuePage() {
         </div>
       </section>
 
-      {/* Section 2: Auto-Refilling National Conquest Waves (Waves 1-6) & 5-Year Hyper-Growth Plan */}
-      <section className="mt-10">
-        <h2 className="text-xl font-bold text-neutral-900">
-          2. Auto-refilling national regional conquest waves (`Wave 1` → `Wave 6`)
-        </h2>
-        <p className="mt-1 text-sm text-neutral-600">
-          You never run out of work. The moment a spotlight town hits &ge;3 verified options across core
-          categories, advance immediately to the next town and the next Regional Conquest Wave.
-        </p>
-
-        <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {NATIONAL_CONQUEST_WAVES.map((w, idx) => (
-            <div
-              key={w.waveId}
-              className={`rounded-xl border p-4 text-xs ${
-                idx === 0
-                  ? "border-2 border-green-700 bg-green-50/50"
-                  : "border-neutral-200 bg-white"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="rounded bg-green-800 px-2 py-0.5 font-bold text-white">
-                  {w.waveId} · {w.stateScope}
-                </span>
-                <span className="font-semibold text-neutral-600">{w.timeframe}</span>
-              </div>
-              <h3 className="mt-2 text-sm font-bold text-neutral-900">{w.waveTitle}</h3>
-              <p className="mt-1 text-neutral-700">
-                <strong>Towns:</strong> {w.targetTowns.join(", ")}
-              </p>
-              <p className="mt-2 font-semibold text-green-900">
-                Targets: +{w.targetNewVerifiedListings} verified listings · {w.targetClaimedProfiles}+
-                claimed · {w.targetActiveJobs}+ jobs
-              </p>
-              <p className="mt-1 text-[11px] text-neutral-500">{w.unlockCriteria}</p>
-            </div>
-          ))}
-        </div>
-
-        <h3 className="mt-8 text-lg font-bold text-neutral-900">
-          5-Year Hyper-Growth Master Plan (`Year 1` → `Year 5`: 10,000+ Daily Users)
-        </h3>
-        <div className="mt-3 overflow-x-auto rounded-xl border border-neutral-200 bg-white">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-neutral-200 bg-neutral-50 text-neutral-600">
-              <tr>
-                <th className="px-3 py-2.5">Horizon</th>
-                <th className="px-3 py-2.5">North Star Target</th>
-                <th className="px-3 py-2.5">Verified Listings</th>
-                <th className="px-3 py-2.5">Claimed Profiles</th>
-                <th className="px-3 py-2.5">Jobs &amp; Workers</th>
-                <th className="px-3 py-2.5">Ali&apos;s Core Mission</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-200">
-              {FIVE_YEAR_HYPERGROWTH_ROADMAP.map((stage) => (
-                <tr key={stage.year}>
-                  <td className="px-3 py-2.5 font-bold text-green-900">
-                    {stage.year}
-                    <div className="font-normal text-neutral-600">{stage.headline}</div>
-                  </td>
-                  <td className="px-3 py-2.5 font-semibold text-neutral-900">
-                    {stage.northStarMetric}
-                  </td>
-                  <td className="px-3 py-2.5">{stage.verifiedActiveListingsTarget}</td>
-                  <td className="px-3 py-2.5">{stage.claimedProfilesTarget}</td>
-                  <td className="px-3 py-2.5">{stage.activeJobsAndWorkersTarget}</td>
-                  <td className="px-3 py-2.5 text-neutral-700">{stage.aliOperatingFocus}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Section 3: 6-Hour Productive Day Rhythm & Fallback Ladder */}
+      {/* Reconciled Daily Time Budget & Fallback Ladder */}
       <section className="mt-10 grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <h2 className="text-xl font-bold text-neutral-900">
-            3. Daily 6-hour hyper-growth rhythm
+            Daily shift schedule (6 hours core blocks · 16–25 items/shift)
           </h2>
           <p className="mt-1 text-sm text-neutral-600">
-            Follow these 5 time-boxed blocks every shift to hit 15–25 verified additions and 20–30
-            outreach actions per day.
+            Reconciled time budget so per-record verification, official website checks, and personalised
+            1-to-1 outreach fit comfortably inside a real shift:
           </p>
           <div className="mt-4 space-y-3">
             {ALI_DAILY_SCHEDULE.map((b) => (
@@ -529,9 +1131,7 @@ export default async function HubGrowthQueuePage() {
         </div>
 
         <div>
-          <h2 className="text-xl font-bold text-neutral-900">
-            Fallback ladder (never stall)
-          </h2>
+          <h2 className="text-xl font-bold text-neutral-900">Fallback ladder (never stall)</h2>
           <p className="mt-1 text-sm text-neutral-600">
             What to switch to immediately when waiting on someone else:
           </p>
@@ -551,89 +1151,10 @@ export default async function HubGrowthQueuePage() {
         </div>
       </section>
 
-      {/* Section 4: Central West Town Coverage & Priority Categories */}
+      {/* Approved Source Register */}
       <section className="mt-10">
         <h2 className="text-xl font-bold text-neutral-900">
-          4. Wave 1 Central West NSW town targets &amp; category growth matrix
-        </h2>
-        <div className="mt-4 overflow-x-auto rounded-xl border border-neutral-200 bg-white">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-neutral-200 bg-neutral-50 text-neutral-600">
-              <tr>
-                <th className="px-3 py-2.5">Spotlight Town</th>
-                <th className="px-3 py-2.5">Postcode</th>
-                <th className="px-3 py-2.5">Subregion</th>
-                <th className="px-3 py-2.5">Target Fencing</th>
-                <th className="px-3 py-2.5">Target Non-Fencing Services</th>
-                <th className="px-3 py-2.5">Target Freight Carriers</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-200">
-              {CENTRAL_WEST_TOWNS.map((t) => {
-                const liveTownCount = rows.filter(
-                  (r) => (r.postcode ?? "").trim() === t.postcode
-                ).length;
-                return (
-                  <tr key={t.postcode}>
-                    <td className="px-3 py-2 font-semibold text-neutral-900">
-                      {t.town}{" "}
-                      <span className="font-normal text-neutral-500">
-                        ({liveTownCount} live total)
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 font-mono">{t.postcode}</td>
-                    <td className="px-3 py-2 text-neutral-600">{t.subregion}</td>
-                    <td className="px-3 py-2">{t.minimumFencingOptions}+ verified</td>
-                    <td className="px-3 py-2">{t.minimumNonFencingServices}+ verified</td>
-                    <td className="px-3 py-2">{t.minimumFreightOptions}+ verified</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="mt-4 overflow-x-auto rounded-xl border border-neutral-200 bg-white">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-neutral-200 bg-neutral-50 text-neutral-600">
-              <tr>
-                <th className="px-3 py-2.5">Category / Pillar</th>
-                <th className="px-3 py-2.5">20 Oct Baseline</th>
-                <th className="px-3 py-2.5">30-Day Target</th>
-                <th className="px-3 py-2.5">Year 1 Target</th>
-                <th className="px-3 py-2.5">Rural Utility</th>
-                <th className="px-3 py-2.5">Outback Product Relationship</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-200">
-              {PRIORITY_HUB_CATEGORIES.map((c) => (
-                <tr key={c.slug}>
-                  <td className="px-3 py-2 font-semibold text-neutral-900">
-                    {c.label}{" "}
-                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] uppercase text-neutral-600">
-                      {c.pillar}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 font-mono">{c.auditBaselineCount}</td>
-                  <td className="px-3 py-2 font-mono font-bold text-green-800">
-                    {c.thirtyDayTargetCount}
-                  </td>
-                  <td className="px-3 py-2 font-mono font-bold text-green-950">
-                    {c.yearOneTargetCount}
-                  </td>
-                  <td className="px-3 py-2 text-neutral-700">{c.whyFarmersAndWorkersNeedIt}</td>
-                  <td className="px-3 py-2 text-neutral-600">{c.productRelationshipNote}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Section 5: Approved Source Register */}
-      <section className="mt-10">
-        <h2 className="text-xl font-bold text-neutral-900">
-          5. Approved source register &amp; scraping guardrails
+          Approved source register &amp; privacy guardrails
         </h2>
         <div className="mt-4 overflow-x-auto rounded-xl border border-neutral-200 bg-white">
           <table className="w-full text-left text-xs">
@@ -678,26 +1199,27 @@ export default async function HubGrowthQueuePage() {
         </div>
       </section>
 
-      {/* Section 6: Central West Promotion Pack */}
+      {/* Organic Regional Promotion Pack */}
       <section className="mt-10 rounded-xl border border-neutral-200 bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-bold text-neutral-900">
-            6. Regional promotion pack: {CENTRAL_WEST_PROMOTION_PACK.title}
+            Organic regional promotion pack: {CENTRAL_WEST_PROMOTION_PACK.title}
           </h2>
           <span
             className={`rounded-full px-3 py-1 text-xs font-bold ${
-              centralWestReadiness.readyToPromote
+              anyTownCellReady
                 ? "bg-green-100 text-green-900"
                 : "bg-amber-100 text-amber-900"
             }`}
           >
-            {centralWestReadiness.readyToPromote
-              ? "Readiness Gate: PASSED (Ready for Josh/Jess sign-off)"
-              : "Readiness Gate: Complete source URL cleanup first"}
+            {anyTownCellReady
+              ? "Readiness Gate: Select cells ready for Josh sign-off"
+              : "Readiness Gate: Complete town × category checks above before promoting"}
           </span>
         </div>
         <p className="mt-1 text-xs text-neutral-600">
-          Target towns: {CENTRAL_WEST_PROMOTION_PACK.targetRegion}
+          Organic community distribution only (no paid ad spend authorized). Target towns:{" "}
+          {CENTRAL_WEST_PROMOTION_PACK.targetRegion}
         </p>
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -720,11 +1242,11 @@ export default async function HubGrowthQueuePage() {
         </div>
       </section>
 
-      {/* Section 7: Centralised Outback Fencing Product Reference & Daryl Handoff */}
+      {/* Centralised Outback Fencing Product Reference & Daryl Handoff */}
       <section className="mt-10 rounded-xl border border-green-200 bg-green-50/40 p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-xl font-bold text-neutral-900">
-            7. Outback Fencing &amp; Steel Supplies reference &amp; Daryl handoff rules
+            Outback Fencing &amp; Steel Supplies reference &amp; Daryl handoff rules
           </h2>
           <span className="text-xs text-neutral-500">
             Centralised in <code>lib/outback-products.ts</code> · Last checked:{" "}
@@ -735,7 +1257,7 @@ export default async function HubGrowthQueuePage() {
           When a fencing contractor or landholder asks about Clip Guns, C24 clips, mesh, pickets, or
           gates: share the verified product link or click{" "}
           <strong>Hand Product Enquiry to Daryl</strong> in{" "}
-          <Link href="/dashboard/admin/contractor-outreach" className="underline font-semibold">
+          <Link href="/dashboard/admin/contractor-outreach" className="font-semibold underline">
             Contractor Outreach
           </Link>{" "}
           (Daryl Kennewell: <strong>{DARYL_SALES_PHONE}</strong> · {DARYL_SALES_EMAIL}). Never invent
@@ -812,17 +1334,119 @@ export default async function HubGrowthQueuePage() {
                       {p.name}
                     </a>
                   </td>
-                  <td className="px-3 py-2 font-medium text-green-900">
+                  <td className="px-3 py-2 font-bold text-green-800">
                     {p.priceAudIncGstDisplay}
                   </td>
                   <td className="px-3 py-2 text-neutral-700">{p.inclusionsSummary}</td>
-                  <td className="px-3 py-2 text-amber-950">{p.staffCaveat ?? "—"}</td>
+                  <td className="px-3 py-2 text-amber-900">{p.staffCaveat ?? "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
+
+      {/* SECONDARY STRATEGY DRAWER (Sections 1 & 10: Long-Term 5-Year Vision & Regional Waves) */}
+      <section className="mt-10">
+        <details className="rounded-xl border border-neutral-300 bg-neutral-50 p-5">
+          <summary className="cursor-pointer text-base font-bold text-neutral-800">
+            Secondary strategy drawer: Long-term 5-year ambition &amp; future regional expansion waves
+            (optional strategy view — not daily targets or financial forecasts)
+          </summary>
+          <div className="mt-4 space-y-6 border-t border-neutral-200 pt-4 text-xs text-neutral-700">
+            <p>
+              This section preserves our long-term national ambition across regional corridors while
+              keeping daily operations grounded in verified Central West quality, responsive
+              businesses, and genuine local enquiries.
+            </p>
+
+            <div>
+              <h3 className="text-sm font-bold text-neutral-900">
+                Priority Category Growth Horizon (Baseline → 30-Day → Year 1 Ambition)
+              </h3>
+              <div className="mt-2 overflow-x-auto rounded-lg border border-neutral-200 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-neutral-200 bg-neutral-50 text-neutral-600">
+                    <tr>
+                      <th className="px-3 py-2">Category / Pillar</th>
+                      <th className="px-3 py-2">20 Oct Baseline</th>
+                      <th className="px-3 py-2">30-Day Target</th>
+                      <th className="px-3 py-2">Year 1 Ambition</th>
+                      <th className="px-3 py-2">Rural Utility</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200">
+                    {PRIORITY_HUB_CATEGORIES.map((c) => (
+                      <tr key={c.slug}>
+                        <td className="px-3 py-2 font-semibold text-neutral-900">{c.label}</td>
+                        <td className="px-3 py-2 font-mono">{c.auditBaselineCount}</td>
+                        <td className="px-3 py-2 font-mono">{c.thirtyDayTargetCount}</td>
+                        <td className="px-3 py-2 font-mono">{c.yearOneTargetCount}</td>
+                        <td className="px-3 py-2">{c.whyFarmersAndWorkersNeedIt}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-bold text-neutral-900">
+                Sequential Regional Expansion Waves (`Wave 1` → `Wave 6`)
+              </h3>
+              <div className="mt-2 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {NATIONAL_CONQUEST_WAVES.map((w) => (
+                  <div
+                    key={w.waveId}
+                    className="rounded-lg border border-neutral-200 bg-white p-3"
+                  >
+                    <p className="font-bold text-green-900">
+                      {w.waveId} · {w.stateScope} ({w.timeframe})
+                    </p>
+                    <p className="mt-1 font-semibold text-neutral-900">{w.waveTitle}</p>
+                    <p className="mt-1 text-neutral-600">Towns: {w.targetTowns.join(", ")}</p>
+                    <p className="mt-1 text-[11px] text-neutral-500">{w.unlockCriteria}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-bold text-neutral-900">
+                5-Year Strategic Roadmap (Long-Term Ambition)
+              </h3>
+              <div className="mt-2 overflow-x-auto rounded-lg border border-neutral-200 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-neutral-200 bg-neutral-50 text-neutral-600">
+                    <tr>
+                      <th className="px-3 py-2">Horizon</th>
+                      <th className="px-3 py-2">Quality Focus</th>
+                      <th className="px-3 py-2">Ali&apos;s Operating Focus</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200">
+                    {FIVE_YEAR_HYPERGROWTH_ROADMAP.map((stage) => (
+                      <tr key={stage.year}>
+                        <td className="px-3 py-2 font-bold text-green-900">
+                          {stage.year}: {stage.headline}
+                        </td>
+                        <td className="px-3 py-2">{stage.northStarMetric}</td>
+                        <td className="px-3 py-2">{stage.aliOperatingFocus}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <p className="mt-8 text-xs text-neutral-500">
+        <Link href="/dashboard" className="underline">
+          ← Back to dashboard
+        </Link>
+      </p>
     </div>
   );
 }

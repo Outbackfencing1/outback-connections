@@ -1,8 +1,9 @@
 // components/detail/VendorTrustSection.tsx — Server component that renders the
 // Professional Vendor / Contractor / Customer Trust Profile, 1-click direct
-// contact bar, 4-tier specific verification checks (Scamwatch aligned),
-// believable availability with freshness dates, practical contractor gear/travel
-// details, and separated Completed-Work Reviews vs Neighbour Vouches.
+// contact bar (only for owner-confirmed profiles), 4-tier specific verification
+// checks (Scamwatch aligned), believable availability with freshness dates,
+// practical contractor gear/travel details, and separated Completed-Work Reviews
+// vs Neighbour Vouches.
 
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -14,14 +15,15 @@ import {
   buildSpecificTrustChecks,
   contractorEquipmentLabel,
   dealTypeLabel,
+  filterValidInsuranceBadges,
   formatAbn,
   formatBelievableAvailability,
-  formatPhoneHref,
+  formatExperienceYearsLabel,
   insuranceBadgeLabel,
-  isAustralianMobile,
   isCustomerTrustTag,
   partitionReviewsAndVouches,
   preferredJobSizeLabel,
+  resolvePublicContactVisibility,
   roleTagLabel,
   trustTagLabel,
   type VendorTrustSummary,
@@ -123,9 +125,7 @@ export default async function VendorTrustSection({
     responded: summary.enquiry_responded,
   });
 
-  const insurances = Array.isArray(summary.insurances_held)
-    ? summary.insurances_held
-    : [];
+  const insurances = filterValidInsuranceBadges(summary.insurances_held);
   const roles = Array.isArray(summary.role_tags) ? summary.role_tags : [];
   const services = Array.isArray(summary.services_offered)
     ? summary.services_offered
@@ -150,13 +150,16 @@ export default async function VendorTrustSection({
   const trueAvgRating = partitioned.avgRating;
   const trueRecommendPct = partitioned.recommendPct;
 
-  const isOwnerConfirmed = resolvedBusinessId
-    ? summary.claim_status === "claimed"
-    : Boolean(
-        summary.claim_status === "claimed" ||
-          summary.email_verified ||
-          summary.phone_verified
-      );
+  const contactVis = resolvePublicContactVisibility({
+    claimStatus: summary.claim_status,
+    userId: resolvedUserId,
+    abnVerified: summary.abn_verified,
+    contactPhone: summary.contact_phone,
+    contactEmail: summary.contact_email,
+    websiteUrl: summary.website_url,
+  });
+
+  const isOwnerConfirmed = contactVis.isOwnerConfirmed;
 
   const believableAvail = formatBelievableAvailability({
     availabilityStatus: summary.availability_status,
@@ -168,7 +171,7 @@ export default async function VendorTrustSection({
 
   const trustChecks = buildSpecificTrustChecks({
     hasBusinessRecord: Boolean(resolvedBusinessId),
-    claimStatus: summary.claim_status,
+    claimStatus: isOwnerConfirmed ? "claimed" : summary.claim_status,
     claimedAt: summary.claimed_at,
     emailVerified: summary.email_verified,
     phoneVerified: summary.phone_verified,
@@ -181,12 +184,18 @@ export default async function VendorTrustSection({
     insuranceExpiryDate: summary.insurance_expiry_date,
   });
 
-  const phone = summary.contact_phone || null;
-  const phoneHref = formatPhoneHref(phone);
-  const canSms = isAustralianMobile(phone);
-  const email = summary.contact_email || null;
-  const website = summary.website_url || null;
+  const phone = contactVis.publicPhone;
+  const phoneHref = contactVis.publicPhoneHref;
+  const canSms = contactVis.canSms;
+  const email = contactVis.publicEmail;
+  const website = contactVis.publicWebsite;
   const facebook = summary.facebook_url || null;
+
+  const experienceLabel = formatExperienceYearsLabel({
+    yearsInDistrict: summary.years_in_district,
+    abn: summary.abn,
+    name: vendorName,
+  });
 
   const vendorVouchTags = topTags.filter((t) => !isCustomerTrustTag(t.tag));
   const customerVouchTags = topTags.filter((t) => isCustomerTrustTag(t.tag));
@@ -213,7 +222,9 @@ export default async function VendorTrustSection({
       <div className="bg-gradient-to-r from-green-900 via-green-800 to-emerald-800 px-5 py-3 text-white sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-bold uppercase tracking-wider text-emerald-100">
-            Rural Contractor &amp; Operator Profile · Direct Contact &amp; Specific Checks
+            {isOwnerConfirmed
+              ? "Rural Contractor & Operator Profile · Direct Contact & Specific Checks"
+              : "Rural Contractor & Operator Profile · Directory Record & Specific Checks"}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {summary.outback_verified && (
@@ -255,16 +266,16 @@ export default async function VendorTrustSection({
                 </h2>
                 {isOwnerConfirmed ? (
                   <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-950">
-                    ✓ Owner Confirmed
+                    ✓ Claimed by the business
                   </span>
                 ) : (
                   <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-                    Unclaimed Directory Listing
+                    {contactVis.ownershipBadgeLabel}
                   </span>
                 )}
                 {summary.abn_verified && formattedAbn && (
                   <span className="rounded-full border border-neutral-300 bg-neutral-50 px-2.5 py-0.5 text-xs font-semibold text-neutral-800">
-                    ABN Checked
+                    ABN record matched
                   </span>
                 )}
               </div>
@@ -275,9 +286,7 @@ export default async function VendorTrustSection({
                 {summary.postcode
                   ? `${summary.postcode}${summary.state ? ` ${summary.state}` : ""}`
                   : "Regional NSW"}
-                {summary.years_in_district
-                  ? ` · ${summary.years_in_district}+ yrs in district`
-                  : ""}
+                {experienceLabel ? ` · ${experienceLabel}` : ""}
                 {formattedAbn ? ` · ABN ${formattedAbn}` : ""}
                 {memberSinceText ? ` · Listed ${memberSinceText}` : ""}
               </p>
@@ -378,16 +387,20 @@ export default async function VendorTrustSection({
           </div>
         </div>
 
-        {/* 1-Click Direct Contact Bar (Zero-Click Phone / SMS / Email / Website) */}
+        {/* Contact Bar — only displays direct phone/email when owner-confirmed */}
         {(phoneHref || email || website || facebook) && (
           <div className="mt-4 rounded-2xl border border-green-300 bg-green-50/70 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wide text-green-900">
-                  1-Click Direct Contact
+                  {isOwnerConfirmed
+                    ? "Contact details confirmed by the owner"
+                    : "Public Web Links · Enquiries Routed via Outback Connections"}
                 </p>
                 <p className="text-xs text-neutral-700">
-                  Call, text or email {vendorName} directly — no account or login required.
+                  {isOwnerConfirmed
+                    ? `Call, text or email ${vendorName} directly — no account or login required.`
+                    : `Direct phone/email are hidden until ${vendorName} claims this profile. Use the enquiry form on their listing and our team will pass it on.`}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -504,12 +517,12 @@ export default async function VendorTrustSection({
         </div>
 
         {/* Owner Claim Callout for Unclaimed Profiles */}
-        {summary.claim_status === "unclaimed" && resolvedBusinessId && (
+        {!isOwnerConfirmed && resolvedBusinessId && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
             <div>
               <p className="font-bold">Is {vendorName} your business?</p>
               <p className="mt-0.5 text-amber-900">
-                Claim your free profile to confirm ownership, set your live booking availability, list your fencing gear &amp; travel radius, upload work photos, or remove your listing.
+                Claim your free profile to confirm ownership, publish owner-confirmed contact details, set live booking availability, list your fencing gear &amp; travel radius, upload work photos, or remove your listing.
               </p>
             </div>
             <Link
@@ -706,7 +719,7 @@ export default async function VendorTrustSection({
                 ? `✓ Direct phone (${phone})`
                 : quoteResponse
                   ? `${summary.enquiry_responded}/${summary.enquiry_answered} replied`
-                  : "Direct enquiry enabled"}
+                  : "Enquiry via Outback Connections"}
             </p>
           </div>
         </div>
@@ -1014,5 +1027,3 @@ export default async function VendorTrustSection({
     </section>
   );
 }
-
-

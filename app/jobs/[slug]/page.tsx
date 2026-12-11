@@ -25,7 +25,14 @@ import {
 } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
-import { jobDirectionBadge, ticketLabel, travelRadiusLabel } from "@/lib/work-board";
+import { resolvePublicContactVisibility } from "@/lib/trust";
+import {
+  canEmitJobPostingJsonLd,
+  evaluateJobListingEligibility,
+  jobDirectionBadge,
+  ticketLabel,
+  travelRadiusLabel,
+} from "@/lib/work-board";
 
 export const dynamic = "force-dynamic";
 
@@ -114,8 +121,8 @@ export default async function JobDetailPage({
       created_at, expires_at, user_id, status, category_id,
       data_source, source_platform, source_url, business_id, metadata,
       contact_email, contact_phone, contact_best_time,
-      category:categories(slug, label),
-      business:businesses(claim_status, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+      category:categories(slug, label, pillar),
+      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
       job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
     `;
 
@@ -135,8 +142,8 @@ export default async function JobDetailPage({
         created_at, expires_at, user_id, status, category_id,
         data_source, source_platform, source_url, business_id, metadata,
         contact_email, contact_phone, contact_best_time,
-        category:categories(slug, label),
-        business:businesses(claim_status, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+        category:categories(slug, label, pillar),
+        business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
         job_details(work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided)
       `
       )
@@ -180,23 +187,50 @@ export default async function JobDetailPage({
     : listing.job_details) as JobDetail | null;
   const cat = Array.isArray(listing.category) ? listing.category[0] : listing.category;
   const biz = Array.isArray(listing.business) ? listing.business[0] : listing.business;
-  const publicBusinessPhone = biz?.contact_phone ?? null;
-  const publicBusinessEmail = biz?.contact_email ?? null;
-  const resolvedPhone = viewer
-    ? listing.contact_phone || publicBusinessPhone
-    : publicBusinessPhone;
-  const resolvedEmail = viewer
-    ? listing.contact_email || publicBusinessEmail
-    : publicBusinessEmail;
-  const resolvedWebsite = biz?.website_url || null;
-  const resolvedSuburb = biz?.suburb || null;
-  const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
 
   const isScraped = listing.data_source === "scraped";
   const isSyndicated = isScraped && listing.source_platform === "adzuna";
   const isWorkerProfile = detail?.direction === "available_for_work";
-  const isUnclaimedScraped =
-    isScraped && !isSyndicated && (!biz || biz.claim_status === "unclaimed");
+
+  const contactVis = resolvePublicContactVisibility({
+    dataSource: listing.data_source,
+    sourcePlatform: listing.source_platform,
+    claimStatus: biz?.claim_status,
+    userId: listing.user_id,
+    claimedBy: (biz as { claimed_by?: string | null } | null)?.claimed_by,
+    contactPhone: listing.contact_phone || biz?.contact_phone,
+    contactEmail: listing.contact_email || biz?.contact_email,
+    websiteUrl: biz?.website_url,
+  });
+
+  const isUnclaimedScraped = contactVis.isUnclaimedDirectoryListing;
+  const publicBusinessPhone = contactVis.publicPhone;
+  const resolvedPhone = isUnclaimedScraped
+    ? null
+    : viewer
+      ? listing.contact_phone || contactVis.publicPhone
+      : contactVis.publicPhone;
+  const resolvedEmail = isUnclaimedScraped
+    ? null
+    : viewer
+      ? listing.contact_email || contactVis.publicEmail
+      : contactVis.publicEmail;
+  const resolvedWebsite = contactVis.publicWebsite;
+  const resolvedSuburb = biz?.suburb || null;
+  const phoneDigits = contactVis.publicPhoneHref;
+
+  const jobEligibility = evaluateJobListingEligibility({
+    title: listing.title,
+    description: listing.description,
+    data_source: listing.data_source,
+    source_platform: listing.source_platform,
+    source_url: listing.source_url,
+    user_id: listing.user_id,
+    metadata: listing.metadata as Record<string, unknown> | null,
+    category: cat,
+    business: biz,
+    job_details: detail,
+  });
 
   const displayDescription = formatListingDescription({
     description: listing.description,
@@ -221,7 +255,7 @@ export default async function JobDetailPage({
       expired: isExpiredOrFilled,
     },
   });
-  if (viewer && listing.data_source !== "scraped" && !isExpiredOrFilled && (resolvedEmail || resolvedPhone)) {
+  if (viewer && !isUnclaimedScraped && !isExpiredOrFilled && (resolvedEmail || resolvedPhone)) {
     await logEvent({
       eventType: "contact_reveal",
       entityType: "listing",
@@ -231,43 +265,50 @@ export default async function JobDetailPage({
     });
   }
 
-  // Real active job ads (direction !== 'available_for_work') -> JobPosting (Google-for-Jobs eligible).
-  // Worker/operator skill profiles are supply listings, NOT job vacancies, so they never emit JobPosting.
-  // Scraped directory rows also never emit JobPosting — they get LocalBusiness instead.
+  // JobPosting is first-party only (AGENTS.md rule 4): a real active job ad that is not
+  // scraped or syndicated, not a worker/operator profile, and eligible as a confirmed vacancy.
+  // Scraped rows never emit JobPosting, even when vacancy details make them eligible to list;
+  // eligibility is not provenance, so the scraped check stays independent of it.
   const pageUrl = `${BASE_URL}/jobs/${listing.slug}`;
   const companyName = (listing.metadata as { company?: string } | null)?.company ?? null;
-  const primaryLd = isSyndicated || isWorkerProfile
-    ? null
-    : isScraped
-    ? localBusinessJsonLd({
-        name: listing.title,
-        postcode: listing.postcode,
-        suburb: resolvedSuburb,
-        state: listing.state,
-        telephone: !isExpiredOrFilled ? publicBusinessPhone : null,
-        geoLat: biz?.geo_lat ?? null,
-        geoLng: biz?.geo_lng ?? null,
-        category: cat?.label ?? null,
-        categorySlug: cat?.slug ?? null,
-        url: pageUrl,
-      })
-    : isExpiredOrFilled
-    ? null
-    : jobPostingJsonLd({
-        title: listing.title,
-        description: displayDescription,
-        postcode: listing.postcode,
-        suburb: resolvedSuburb,
-        state: listing.state,
-        createdAt: listing.created_at,
-        expiresAt: listing.expires_at,
-        workType: detail?.work_type ?? null,
-        payType: detail?.pay_type ?? null,
-        payAmount: detail?.pay_amount ?? null,
-        hiringOrganizationName: companyName,
-        baseUrl: BASE_URL,
-        slug: listing.slug,
-      });
+  const emitJobPosting = canEmitJobPostingJsonLd({
+    dataSource: listing.data_source,
+    isWorkerProfile,
+    eligibleAsVacancy: jobEligibility.eligibleAsVacancyOrWorkerPost,
+  });
+  const primaryLd =
+    !emitJobPosting
+      ? isScraped
+        ? localBusinessJsonLd({
+            name: listing.title,
+            postcode: listing.postcode,
+            suburb: resolvedSuburb,
+            state: listing.state,
+            telephone: !isExpiredOrFilled && !isUnclaimedScraped ? publicBusinessPhone : null,
+            geoLat: biz?.geo_lat ?? null,
+            geoLng: biz?.geo_lng ?? null,
+            category: cat?.label ?? null,
+            categorySlug: cat?.slug ?? null,
+            url: pageUrl,
+          })
+        : null
+      : isExpiredOrFilled
+        ? null
+        : jobPostingJsonLd({
+            title: listing.title,
+            description: displayDescription,
+            postcode: listing.postcode,
+            suburb: resolvedSuburb,
+            state: listing.state,
+            createdAt: listing.created_at,
+            expiresAt: listing.expires_at,
+            workType: detail?.work_type ?? null,
+            payType: detail?.pay_type ?? null,
+            payAmount: detail?.pay_amount ?? null,
+            hiringOrganizationName: companyName,
+            baseUrl: BASE_URL,
+            slug: listing.slug,
+          });
 
   const jsonLdBlocks = [
     ...(primaryLd ? [primaryLd] : []),
@@ -289,6 +330,34 @@ export default async function JobDetailPage({
         </Link>
       </p>
 
+      {!jobEligibility.eligibleAsVacancyOrWorkerPost && (
+        <div
+          role="note"
+          className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        >
+          <p className="font-bold">
+            Employer Directory Record — No Confirmed Current Vacancy
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-amber-900">
+            This record is an unconfirmed public directory profile for{" "}
+            <strong>{listing.title}</strong>, not an active employer-confirmed job
+            vacancy. It is excluded from active vacancy counts on the Work &amp;
+            Skills Board until the employer or our team confirms a specific role,
+            pay structure, and application contact.
+          </p>
+          {listing.business_id && (
+            <p className="mt-2 text-xs">
+              <Link
+                href={`/claim/${listing.business_id}`}
+                className="font-bold text-amber-950 underline"
+              >
+                Are you the owner or manager of {listing.title}? Claim this profile free to post a genuine vacancy →
+              </Link>
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
           {listing.title}
@@ -304,7 +373,22 @@ export default async function JobDetailPage({
               ★ Outback Verified
             </span>
           )}
-          {badge ? (
+          {!isSyndicated && (
+            <span
+              className={`rounded px-2.5 py-0.5 text-xs font-medium ${
+                contactVis.isOwnerConfirmed
+                  ? "bg-green-100 text-green-800"
+                  : "border border-amber-200 bg-amber-50 text-amber-900"
+              }`}
+            >
+              {contactVis.ownershipBadgeLabel}
+            </span>
+          )}
+          {!jobEligibility.eligibleAsVacancyOrWorkerPost ? (
+            <span className="rounded bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-700">
+              Directory Profile (No Confirmed Vacancy)
+            </span>
+          ) : badge ? (
             <span
               className={`rounded px-2.5 py-1 text-xs font-semibold uppercase tracking-wide ${
                 badge.isWorker
@@ -345,6 +429,7 @@ export default async function JobDetailPage({
         />
       ) : (
         !isSyndicated &&
+        !isUnclaimedScraped &&
         (phoneDigits || resolvedEmail || resolvedWebsite) && (
           <div className="mt-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-green-300 bg-green-50/70 p-3.5 shadow-sm">
             {phoneDigits && (
@@ -355,7 +440,7 @@ export default async function JobDetailPage({
                 📞 Call {resolvedPhone}
               </a>
             )}
-            {phoneDigits && /^(\+?614|04)\d{8}$/.test(phoneDigits) && (
+            {phoneDigits && contactVis.canSms && (
               <a
                 href={`sms:${phoneDigits}?body=${encodeURIComponent(
                   `Hi ${listing.title}, saw your listing on Outback Connections (${listing.postcode}) — are you available?`
@@ -395,7 +480,13 @@ export default async function JobDetailPage({
           url={pageUrl}
           postcode={listing.postcode}
           state={listing.state}
-          badgeText={isWorkerProfile ? "AVAILABLE FOR WORK" : "HIRING"}
+          badgeText={
+            !jobEligibility.eligibleAsVacancyOrWorkerPost
+              ? "EMPLOYER DIRECTORY"
+              : isWorkerProfile
+                ? "AVAILABLE FOR WORK"
+                : "HIRING"
+          }
           summaryLine={cat?.label ?? null}
         />
       )}
@@ -436,8 +527,8 @@ export default async function JobDetailPage({
                 signedIn={!!viewer}
                 signInRedirect={`/jobs/${listing.slug}`}
                 listingId={listing.id}
-                contactPhone={resolvedPhone}
-                contactEmail={resolvedEmail}
+                contactPhone={null}
+                contactEmail={null}
                 websiteUrl={resolvedWebsite}
               />
             ) : (
@@ -460,6 +551,7 @@ export default async function JobDetailPage({
                 claimed={!isUnclaimedScraped}
                 returnTo={`/jobs/${listing.slug}`}
                 notice={enquiryNotice}
+                formContext={isWorkerProfile ? "worker_enquiry" : "job_application"}
                 heading={
                   isWorkerProfile
                     ? `Message ${listing.title} about work`

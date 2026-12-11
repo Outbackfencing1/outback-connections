@@ -4,7 +4,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { relativeTime } from "@/lib/format";
+import { contactFromRawPayload } from "@/lib/private-contact";
 import ClaimRowActions from "./ClaimRowActions";
 
 export const metadata = {
@@ -88,6 +90,42 @@ export default async function ClaimsPage() {
 
   const rows: Row[] = (data ?? []) as Row[];
 
+  // The number to ring before approving. For an unclaimed business it is not
+  // in the public columns; it lives in private listing_sources.raw_payload
+  // (rule 2). Service role, admin-only page.
+  const onFilePhone = new Map<string, string>();
+  const admin = createAdminClient();
+  const bizIdsWithoutPhone = Array.from(
+    new Set(
+      rows
+        .map((r) => (Array.isArray(r.business) ? r.business[0] ?? null : r.business))
+        .filter((b): b is Biz => !!b && !b.contact_phone)
+        .map((b) => b.id)
+    )
+  );
+  if (admin && bizIdsWithoutPhone.length > 0) {
+    const { data: bizListings } = await admin
+      .from("listings")
+      .select("id, business_id")
+      .in("business_id", bizIdsWithoutPhone);
+    const listingToBiz = new Map<string, string>();
+    for (const l of bizListings ?? []) {
+      if (l.business_id) listingToBiz.set(l.id as string, l.business_id as string);
+    }
+    if (listingToBiz.size > 0) {
+      const { data: sources } = await admin
+        .from("listing_sources")
+        .select("listing_id, raw_payload")
+        .in("listing_id", Array.from(listingToBiz.keys()))
+        .order("first_seen_at", { ascending: true });
+      for (const s of sources ?? []) {
+        const bizId = listingToBiz.get(s.listing_id as string);
+        const phone = contactFromRawPayload(s.raw_payload).phone;
+        if (bizId && phone && !onFilePhone.has(bizId)) onFilePhone.set(bizId, phone);
+      }
+    }
+  }
+
   return (
     <div className="mx-auto max-w-4xl px-4 py-10">
       <div className="flex items-baseline justify-between gap-4">
@@ -95,7 +133,7 @@ export default async function ClaimsPage() {
         <Link href="/dashboard/admin/flags" className="text-sm underline">← Admin</Link>
       </div>
       <p className="mt-2 text-sm text-neutral-700">
-        Pending claim-this-business requests. Claims with a matching business email, website domain, or verified ABN + phone are auto-approved; manual requests appear below with their verification details.
+        Pending claim-this-business requests. Only a claimant whose confirmed sign-in email is the business email, or is on the business&apos;s website domain, is auto-approved. Everything else lands here, including ABN and phone matches: both are public details, so ring the listed number before approving.
       </p>
 
       {rows.length === 0 ? (
@@ -136,7 +174,7 @@ export default async function ClaimsPage() {
                   <p>
                     <strong>Submitted Phone:</strong> {ev.phone || "—"}{" "}
                     <span className="text-neutral-500">
-                      (On file: {b?.contact_phone || "—"})
+                      (On file: {b?.contact_phone || (b ? onFilePhone.get(b.id) : null) || "—"})
                     </span>{" "}
                     {ev.phone_matches_file && (
                       <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-900">

@@ -57,8 +57,8 @@ export default function TradeOfferCard({
         </a>
       </div>
       <p className="mt-3 text-xs text-neutral-500">
-        This is our own offer, shown because this listing is in a fencing category. Nothing
-        else on this page is paid or sponsored.{" "}
+        This is our own offer, shown because this listing is in a fencing category. Directory
+        listings, rankings, and quotes on this page are never paid or boosted.{" "}
         <Link href="/about" className="underline">
           Who we are
         </Link>

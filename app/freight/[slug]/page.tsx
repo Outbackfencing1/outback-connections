@@ -22,6 +22,7 @@ import {
 } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
+import { resolvePublicContactVisibility } from "@/lib/trust";
 
 export const dynamic = "force-dynamic";
 
@@ -90,13 +91,11 @@ export default async function FreightDetailPage({
   const selectCols = `
       id, anonymised_id, slug, kind, title, description, postcode, state,
       created_at, expires_at, user_id, status, category_id,
-      data_source, source_platform, source_url, business_id,
+      data_source, source_platform, source_url, business_id, metadata,
       contact_email, contact_phone, contact_best_time,
       category:categories(slug, label),
-      business:businesses(claim_status, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
-      freight_details(direction, origin_postcode, destination_postcode,
-        vehicle_type, cargo_type, weight_kg,
-        pickup_from_date, pickup_by_date, budget_bracket)
+      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+      freight_details(direction, origin_postcode, destination_postcode, load_type, weight_tonnes, pallets, available_from, available_to)
     `;
 
   let { data: listing } = await supabase
@@ -142,19 +141,33 @@ export default async function FreightDetailPage({
 
   const isScraped = listing.data_source === "scraped";
   const biz = Array.isArray(listing.business) ? listing.business[0] : listing.business;
-  const isUnclaimedScraped =
-    isScraped && (!biz || biz.claim_status === "unclaimed");
-  const publicBusinessPhone = biz?.contact_phone ?? null;
-  const publicBusinessEmail = biz?.contact_email ?? null;
-  const resolvedPhone = viewer
-    ? listing.contact_phone || publicBusinessPhone
-    : publicBusinessPhone;
-  const resolvedEmail = viewer
-    ? listing.contact_email || publicBusinessEmail
-    : publicBusinessEmail;
-  const resolvedWebsite = biz?.website_url || null;
+
+  const contactVis = resolvePublicContactVisibility({
+    dataSource: listing.data_source,
+    sourcePlatform: listing.source_platform,
+    claimStatus: biz?.claim_status,
+    userId: listing.user_id,
+    claimedBy: (biz as { claimed_by?: string | null } | null)?.claimed_by,
+    contactPhone: listing.contact_phone || biz?.contact_phone,
+    contactEmail: listing.contact_email || biz?.contact_email,
+    websiteUrl: biz?.website_url,
+  });
+
+  const isUnclaimedScraped = contactVis.isUnclaimedDirectoryListing;
+  const publicBusinessPhone = contactVis.publicPhone;
+  const resolvedPhone = isUnclaimedScraped
+    ? null
+    : viewer
+      ? listing.contact_phone || contactVis.publicPhone
+      : contactVis.publicPhone;
+  const resolvedEmail = isUnclaimedScraped
+    ? null
+    : viewer
+      ? listing.contact_email || contactVis.publicEmail
+      : contactVis.publicEmail;
+  const resolvedWebsite = contactVis.publicWebsite;
   const resolvedSuburb = biz?.suburb || null;
-  const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
+  const phoneDigits = contactVis.publicPhoneHref;
 
   const displayDescription = formatListingDescription({
     description: listing.description,
@@ -175,7 +188,7 @@ export default async function FreightDetailPage({
         postcode: listing.postcode,
         suburb: resolvedSuburb,
         state: listing.state,
-        telephone: !isExpiredOrFilled ? publicBusinessPhone : null,
+        telephone: !isExpiredOrFilled && !isUnclaimedScraped ? publicBusinessPhone : null,
         geoLat: biz?.geo_lat ?? null,
         geoLng: biz?.geo_lng ?? null,
         category: cat?.label ?? null,
@@ -200,7 +213,7 @@ export default async function FreightDetailPage({
     userId: viewer?.id ?? null,
     properties: { slug: listing.slug, data_source: listing.data_source, expired: isExpiredOrFilled },
   });
-  if (viewer && listing.data_source !== "scraped" && !isExpiredOrFilled && (resolvedEmail || resolvedPhone)) {
+  if (viewer && !isUnclaimedScraped && !isExpiredOrFilled && (resolvedEmail || resolvedPhone)) {
     await logEvent({
       eventType: "contact_reveal",
       entityType: "listing",
@@ -232,6 +245,15 @@ export default async function FreightDetailPage({
               ★ Outback Verified
             </span>
           )}
+          <span
+            className={`rounded px-2.5 py-0.5 text-xs font-medium ${
+              contactVis.isOwnerConfirmed
+                ? "bg-green-100 text-green-800"
+                : "border border-amber-200 bg-amber-50 text-amber-900"
+            }`}
+          >
+            {contactVis.ownershipBadgeLabel}
+          </span>
           <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-neutral-700">
             {kindLabel(listing.kind)}
           </span>
@@ -260,6 +282,7 @@ export default async function FreightDetailPage({
           browseHref="/freight"
         />
       ) : (
+        !isUnclaimedScraped &&
         (phoneDigits || resolvedEmail || resolvedWebsite) && (
           <div className="mt-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-green-300 bg-green-50/70 p-3.5 shadow-sm">
             {phoneDigits && (
@@ -270,7 +293,7 @@ export default async function FreightDetailPage({
                 📞 Call {resolvedPhone}
               </a>
             )}
-            {phoneDigits && /^(\+?614|04)\d{8}$/.test(phoneDigits) && (
+            {phoneDigits && contactVis.canSms && (
               <a
                 href={`sms:${phoneDigits}?body=${encodeURIComponent(
                   `Hi ${listing.title}, saw your freight listing on Outback Connections (${listing.postcode}) — do you have deck space / availability?`
@@ -343,8 +366,8 @@ export default async function FreightDetailPage({
                 signedIn={!!viewer}
                 signInRedirect={`/freight/${listing.slug}`}
                 listingId={listing.id}
-                contactPhone={resolvedPhone}
-                contactEmail={resolvedEmail}
+                contactPhone={null}
+                contactEmail={null}
                 websiteUrl={resolvedWebsite}
               />
             ) : (
@@ -367,6 +390,7 @@ export default async function FreightDetailPage({
                 claimed={!isUnclaimedScraped}
                 returnTo={`/freight/${listing.slug}`}
                 notice={enquiryNotice}
+                formContext="general"
                 heading={`Message ${listing.title} about this freight run`}
                 ctaLabel="Message carrier / shipper"
                 promptLabel="Route, dates, deck space or load details"
@@ -417,31 +441,43 @@ function FreightDetails({
 }: {
   detail: {
     direction: string;
-    origin_postcode: string | null;
+    origin_postcode: string;
     destination_postcode: string | null;
-    vehicle_type: string | null;
-    cargo_type: string | null;
-    weight_kg: number | null;
-    pickup_from_date: string | null;
-    pickup_by_date: string | null;
-    budget_bracket: string | null;
+    load_type: string;
+    weight_tonnes: number | null;
+    pallets: number | null;
+    available_from: string | null;
+    available_to: string | null;
   };
 }) {
-  const directionLabel =
-    detail.direction === "need_freight" ? "Needs freight moved" : "Truck with space";
-
   const rows: Array<{ label: string; value: string }> = [
-    { label: "Type", value: directionLabel },
+    {
+      label: "Type",
+      value:
+        detail.direction === "have_space"
+          ? "Truck / trailer space available"
+          : "Load needing transport",
+    },
+    { label: "Origin postcode", value: detail.origin_postcode },
   ];
-  if (detail.origin_postcode) rows.push({ label: "From postcode", value: detail.origin_postcode });
-  if (detail.destination_postcode) rows.push({ label: "To postcode", value: detail.destination_postcode });
-  if (detail.vehicle_type) rows.push({ label: "Vehicle", value: humanise(detail.vehicle_type) });
-  if (detail.cargo_type) rows.push({ label: "Cargo", value: humanise(detail.cargo_type) });
-  if (detail.weight_kg !== null)
-    rows.push({ label: "Weight", value: `${detail.weight_kg.toLocaleString("en-AU")} kg` });
-  if (detail.pickup_from_date) rows.push({ label: "Pickup from", value: detail.pickup_from_date });
-  if (detail.pickup_by_date) rows.push({ label: "Pickup by", value: detail.pickup_by_date });
-  if (detail.budget_bracket) rows.push({ label: "Budget", value: humaniseBudget(detail.budget_bracket) });
+  if (detail.destination_postcode) {
+    rows.push({ label: "Destination postcode", value: detail.destination_postcode });
+  }
+  if (detail.load_type) {
+    rows.push({ label: "Load type", value: humanise(detail.load_type) });
+  }
+  if (detail.weight_tonnes !== null) {
+    rows.push({ label: "Weight", value: `${detail.weight_tonnes} t` });
+  }
+  if (detail.pallets !== null) {
+    rows.push({ label: "Pallets", value: String(detail.pallets) });
+  }
+  if (detail.available_from || detail.available_to) {
+    rows.push({
+      label: "Dates",
+      value: [detail.available_from, detail.available_to].filter(Boolean).join(" → "),
+    });
+  }
 
   return (
     <section className="mt-6">
@@ -462,23 +498,4 @@ function FreightDetails({
 
 function humanise(s: string): string {
   return s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function humaniseBudget(s: string): string {
-  switch (s) {
-    case "under_1k":
-      return "Under $1,000";
-    case "1k_5k":
-      return "$1,000 – $5,000";
-    case "5k_20k":
-      return "$5,000 – $20,000";
-    case "20k_50k":
-      return "$20,000 – $50,000";
-    case "over_50k":
-      return "$50,000+";
-    case "unknown":
-      return "Not sure";
-    default:
-      return s;
-  }
 }
