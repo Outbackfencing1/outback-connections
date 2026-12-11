@@ -16,7 +16,7 @@ import { NOTIFICATION_TO, buildHtmlFooter, buildTextFooter, escapeHtml, sendEmai
 import { listingHref } from "@/lib/format";
 import { logEvent } from "@/lib/analytics";
 import { regionsForPostcodes } from "@/lib/regions";
-import { validateEnquiry } from "@/lib/enquiries";
+import { resolveEnquiryDelivery, validateEnquiry } from "@/lib/enquiries";
 import { formatFencingJobSpecSummary } from "@/lib/fencing-job";
 import type { EnquiryFailureCode } from "@/lib/enquiry-fallback";
 
@@ -24,6 +24,9 @@ const BASE_URL =
   process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 const RATE_MAX = 5;
+const DEDUPE_WINDOW_MS = 15 * 60 * 1000;
+
+const IN_FLIGHT_ENQUIRIES = new Map<string, Promise<EnquiryResult>>();
 
 export type EnquiryResult =
   | { ok: true; reference: string; direct: boolean }
@@ -78,6 +81,66 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
   const admin = createAdminClient();
   if (!admin) return { ok: false, errors: { _: "Enquiries aren't configured on this environment." }, code: "config" };
 
+  const inFlightKey = [
+    listingId,
+    v.value.phone ?? "",
+    (v.value.email ?? "").toLowerCase(),
+    v.value.message,
+  ].join("::");
+
+  const pendingRun = IN_FLIGHT_ENQUIRIES.get(inFlightKey);
+  if (pendingRun) return pendingRun;
+
+  const run = processVerifiedEnquiry({
+    admin,
+    listingId,
+    validated: v.value,
+  }).finally(() => {
+    IN_FLIGHT_ENQUIRIES.delete(inFlightKey);
+  });
+
+  IN_FLIGHT_ENQUIRIES.set(inFlightKey, run);
+  return run;
+}
+
+async function processVerifiedEnquiry({
+  admin,
+  listingId,
+  validated,
+}: {
+  admin: NonNullable<ReturnType<typeof createAdminClient>>;
+  listingId: string;
+  validated: {
+    name: string;
+    email: string | null;
+    phone: string | null;
+    postcode: string | null;
+    message: string;
+  };
+}): Promise<EnquiryResult> {
+  // Check for an identical non-spam submission within the last 15 minutes
+  // BEFORE counting against rate limits or inserting a second row.
+  const dedupeSince = new Date(Date.now() - DEDUPE_WINDOW_MS).toISOString();
+  let dupQuery = admin
+    .from("listing_enquiries")
+    .select("anonymised_id, status, forwarded_via")
+    .eq("listing_id", listingId)
+    .eq("message", validated.message)
+    .neq("status", "spam")
+    .gte("created_at", dedupeSince)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (validated.phone) dupQuery = dupQuery.eq("phone", validated.phone);
+  else if (validated.email) dupQuery = dupQuery.eq("email", validated.email);
+  const { data: existingDup } = await dupQuery.maybeSingle();
+  if (existingDup?.anonymised_id) {
+    return {
+      ok: true,
+      reference: existingDup.anonymised_id as string,
+      direct: existingDup.status === "forwarded" && existingDup.forwarded_via === "email_direct",
+    };
+  }
+
   const { ip, ua } = await requestMeta();
 
   // Rate limit per IP. Fails open on a counting error (a rural user must not be
@@ -99,7 +162,7 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
     .select(
       `id, title, slug, kind, vertical, status, expires_at, business_id, user_id, data_source, contact_email,
        category:categories(slug, label),
-       business:businesses(claim_status, trading_name)`
+       business:businesses(claim_status, claimed_by, trading_name, contact_email)`
     )
     .eq("id", listingId)
     .maybeSingle();
@@ -108,15 +171,17 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
   }
   const cat = Array.isArray(listing.category) ? listing.category[0] : listing.category;
   const biz = Array.isArray(listing.business) ? listing.business[0] : listing.business;
-  const claimed =
-    listing.data_source === "manual" ||
-    listing.data_source === "claimed" ||
-    (!!biz && biz.claim_status !== "unclaimed");
+  // Owner-controlled records only; see resolveEnquiryDelivery for the rule.
+  const { claimed, recipientEmail } = resolveEnquiryDelivery({
+    listingDataSource: listing.data_source,
+    listingContactEmail: listing.contact_email,
+    business: biz ?? null,
+  });
 
   let regionState: string | null = null;
-  if (v.value.postcode) {
-    const map = await regionsForPostcodes([v.value.postcode]);
-    regionState = map.get(v.value.postcode)?.state ?? null;
+  if (validated.postcode) {
+    const map = await regionsForPostcodes([validated.postcode]);
+    regionState = map.get(validated.postcode)?.state ?? null;
   }
 
   const { data: inserted, error } = await admin
@@ -126,12 +191,12 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
       business_id: listing.business_id ?? null,
       vertical: listing.vertical ?? null,
       category_slug: cat?.slug ?? null,
-      name: v.value.name,
-      email: v.value.email,
-      phone: v.value.phone,
-      postcode: v.value.postcode,
+      name: validated.name,
+      email: validated.email,
+      phone: validated.phone,
+      postcode: validated.postcode,
       region_state: regionState,
-      message: v.value.message,
+      message: validated.message,
       consent_ip: ip,
       user_agent: ua,
     })
@@ -148,73 +213,84 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
     entityType: "listing",
     entityId: listing.id,
     vertical: listing.vertical ?? null,
-    properties: { category: cat?.slug ?? null, claimed, postcode: v.value.postcode, region_state: regionState },
+    properties: { category: cat?.slug ?? null, claimed, postcode: validated.postcode, region_state: regionState },
   });
 
   const listingPath = listingHref(listing.kind, listing.slug);
   const contactLines = [
-    v.value.phone ? `Phone: ${v.value.phone}` : null,
-    v.value.email ? `Email: ${v.value.email}` : null,
-    v.value.postcode ? `Postcode: ${v.value.postcode}${regionState ? ` (${regionState})` : ""}` : null,
+    validated.phone ? `Phone: ${validated.phone}` : null,
+    validated.email ? `Email: ${validated.email}` : null,
+    validated.postcode ? `Postcode: ${validated.postcode}${regionState ? ` (${regionState})` : ""}` : null,
   ].filter(Boolean) as string[];
+
+  const failureNotes: string[] = [];
 
   // Team copy: always. This is the queue's inbox mirror.
   const teamText = [
     `New enquiry ${reference} for ${listing.title} (${claimed ? "claimed" : "UNCLAIMED, forward it"}).`,
     ``,
-    `From: ${v.value.name}`,
+    `From: ${validated.name}`,
     ...contactLines,
     ``,
     `Message:`,
-    v.value.message,
+    validated.message,
     ``,
     `Listing: ${BASE_URL}${listingPath}`,
     `Queue: ${BASE_URL}/dashboard/admin/enquiries`,
   ].join("\n");
   try {
-    await sendEmail({
+    const teamSent = await sendEmail({
       to: NOTIFICATION_TO,
       subject: `Enquiry ${reference}: ${listing.title}${claimed ? "" : " (forward)"}`,
       text: teamText,
       html: `<pre style="font-family:-apple-system,system-ui,sans-serif;white-space:pre-wrap;">${escapeHtml(teamText)}</pre>`,
-      replyTo: v.value.email ?? undefined,
+      replyTo: validated.email ?? undefined,
     });
+    if (!teamSent.ok) {
+      failureNotes.push(
+        teamSent.reason === "no_api_key"
+          ? "[auto] Team email not sent (mail key unset) — check queue."
+          : "[auto] Team notification email failed — check queue."
+      );
+    }
   } catch (e) {
     console.error("[enquiry] team email failed:", e);
+    failureNotes.push("[auto] Team notification email failed — check queue.");
   }
 
-  // Direct to the business only when they've claimed the listing and given a
-  // confirmed contact email. Unclaimed rows are forwarded by a person.
+  // Direct to the business only when the owner controls the record and has a
+  // contact email (on the listing or on their claimed business profile).
+  // Everything else is forwarded by a person.
   let direct = false;
-  if (claimed && listing.contact_email) {
+  if (claimed && recipientEmail) {
     const why = `Someone used the "Get a quote" form on your Outback Connections listing "${listing.title}".`;
     const footer = { reference, whyAreYouGettingThis: why };
     const bodyText = [
       `G'day,`,
       ``,
-      `${v.value.name} has asked for a quote through your listing on Outback Connections.`,
+      `${validated.name} has asked for a quote through your listing on Outback Connections.`,
       ``,
       ...contactLines,
       ``,
       `Message:`,
-      v.value.message,
+      validated.message,
       ``,
       `They've agreed to us passing their details to you. Please reply to them directly.`,
       `Your listing: ${BASE_URL}${listingPath}`,
     ].join("\n");
     const bodyHtml = `<p>G'day,</p>
-<p><strong>${escapeHtml(v.value.name)}</strong> has asked for a quote through your listing on Outback Connections.</p>
+<p><strong>${escapeHtml(validated.name)}</strong> has asked for a quote through your listing on Outback Connections.</p>
 <p>${contactLines.map(escapeHtml).join("<br>")}</p>
-<p><strong>Message:</strong><br>${escapeHtml(v.value.message).replace(/\n/g, "<br>")}</p>
+<p><strong>Message:</strong><br>${escapeHtml(validated.message).replace(/\n/g, "<br>")}</p>
 <p>They've agreed to us passing their details to you. Please reply to them directly.<br>
 Your listing: <a href="${BASE_URL}${listingPath}">${BASE_URL}${listingPath}</a></p>`;
     try {
       const sent = await sendEmail({
-        to: listing.contact_email,
-        subject: `Quote request from ${v.value.name} via Outback Connections`,
+        to: recipientEmail,
+        subject: `Quote request from ${validated.name} via Outback Connections`,
         text: bodyText + buildTextFooter(footer),
         html: `<div style="font-family:-apple-system,system-ui,sans-serif;max-width:600px;margin:0 auto;padding:16px;color:#111;line-height:1.5;">${bodyHtml}${buildHtmlFooter(footer)}</div>`,
-        replyTo: v.value.email ?? undefined,
+        replyTo: validated.email ?? undefined,
       });
       direct = sent.ok;
       if (sent.ok) {
@@ -222,9 +298,23 @@ Your listing: <a href="${BASE_URL}${listingPath}">${BASE_URL}${listingPath}</a><
           .from("listing_enquiries")
           .update({ status: "forwarded", forwarded_at: new Date().toISOString(), forwarded_via: "email_direct" })
           .eq("anonymised_id", reference);
+      } else {
+        failureNotes.push("[auto] Direct email to contractor failed — forward manually.");
       }
     } catch (e) {
       console.error("[enquiry] business email failed:", e);
+      failureNotes.push("[auto] Direct email to contractor failed — forward manually.");
+    }
+  }
+
+  if (failureNotes.length > 0) {
+    try {
+      await admin
+        .from("listing_enquiries")
+        .update({ notes: failureNotes.join(" ") })
+        .eq("anonymised_id", reference);
+    } catch (e) {
+      console.error("[enquiry] failure notes update failed:", e);
     }
   }
 
