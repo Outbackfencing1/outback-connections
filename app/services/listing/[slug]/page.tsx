@@ -28,7 +28,8 @@ import {
 } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
 import { responseLine } from "@/lib/enquiry-outcome";
-import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
+import { ENQUIRY_ANCHOR, enquiryNoticeFrom } from "@/lib/enquiry-fallback";
+import { resolvePublicContactVisibility } from "@/lib/trust";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +46,7 @@ export async function generateMetadata({
   let { data } = await supabase
     .from("listings")
     .select(
-      `title, description, postcode, state, kind, status, data_source, category:categories(label), business:businesses(suburb, claim_status)`
+      `title, description, postcode, state, kind, status, user_id, data_source, category:categories(label), business:businesses(suburb, claim_status, claimed_by)`
     )
     .eq("slug", slug)
     .in("kind", ["service_offering", "service_request"])
@@ -57,7 +58,7 @@ export async function generateMetadata({
       const fb = await admin
         .from("listings")
         .select(
-          `title, description, postcode, state, kind, status, data_source, category:categories(label), business:businesses(suburb, claim_status)`
+          `title, description, postcode, state, kind, status, user_id, data_source, category:categories(label), business:businesses(suburb, claim_status, claimed_by)`
         )
         .eq("slug", slug)
         .in("kind", ["service_offering", "service_request"])
@@ -75,6 +76,12 @@ export async function generateMetadata({
   }
   const cat = Array.isArray(data.category) ? data.category[0] : data.category;
   const biz = Array.isArray(data.business) ? data.business[0] : data.business;
+  const contactVis = resolvePublicContactVisibility({
+    dataSource: data.data_source,
+    claimStatus: biz?.claim_status,
+    userId: (data as { user_id?: string | null }).user_id,
+    claimedBy: (biz as { claimed_by?: string | null } | null)?.claimed_by,
+  });
   const title = buildTitle({
     listingTitle: data.title,
     categoryLabel: cat?.label ?? "Services",
@@ -91,7 +98,7 @@ export async function generateMetadata({
       suburb: biz?.suburb ?? null,
       state: data.state,
       postcode: data.postcode,
-      unclaimed: data.data_source === "scraped" && (!biz || biz.claim_status === "unclaimed"),
+      unclaimed: contactVis.isUnclaimedDirectoryListing,
     });
   } else {
     description = buildDescription(data.description);
@@ -112,7 +119,9 @@ export default async function ServiceDetailPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  const enquiryNotice = enquiryNoticeFrom(await searchParams);
+  const resolvedSearchParams = await searchParams;
+  const enquiryNotice = enquiryNoticeFrom(resolvedSearchParams);
+  const openQuoteByDefault = resolvedSearchParams.quote === "1";
   const supabase = createClient();
   const { data: userData } = await supabase.auth.getUser();
   const viewer = userData.user;
@@ -123,7 +132,7 @@ export default async function ServiceDetailPage({
       data_source, source_platform, source_url, business_id, metadata,
       contact_email, contact_phone, contact_best_time,
       category:categories(slug, label),
-      business:businesses(claim_status, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
       service_details(direction, rate_type, rate_amount, travel_willingness)
     `;
 
@@ -191,35 +200,37 @@ export default async function ServiceDetailPage({
   const business = Array.isArray(listing.business)
     ? listing.business[0]
     : listing.business;
-  const isUnclaimedScraped =
-    listing.data_source === "scraped" &&
-    (!business || business.claim_status === "unclaimed");
-  const trustBadge =
-    business?.claim_status === "abn_verified" || business?.claim_status === "trusted"
-      ? "ABN verified"
-      : business?.claim_status === "claimed"
-        ? "Claimed by the owner"
-        : null;
+
+  const contactVis = resolvePublicContactVisibility({
+    dataSource: listing.data_source,
+    sourcePlatform: listing.source_platform,
+    claimStatus: business?.claim_status,
+    userId: listing.user_id,
+    claimedBy: (business as { claimed_by?: string | null } | null)?.claimed_by,
+    contactPhone: listing.contact_phone || business?.contact_phone,
+    contactEmail: listing.contact_email || business?.contact_email,
+    websiteUrl: business?.website_url,
+  });
+
+  const isUnclaimedScraped = contactVis.isUnclaimedDirectoryListing;
   const responded = responseLine(responseStats as { answered?: number; responded?: number } | null);
 
-  // AGENTS.md rule #2 & #3: Unclaimed scraped rows never expose phone/email in
-  // public HTML or JSON-LD; only owner-claimed businesses or signed-in viewers
-  // on member-posted listings see direct phone/email.
-  const publicBusinessPhone = !isUnclaimedScraped ? (business?.contact_phone ?? null) : null;
-  const publicBusinessEmail = !isUnclaimedScraped ? (business?.contact_email ?? null) : null;
+  // Unclaimed directory rows never expose phone/email in public HTML or JSON-LD;
+  // only owner-claimed businesses or signed-in viewers on member-posted listings see direct phone/email.
+  const publicBusinessPhone = contactVis.publicPhone;
   const resolvedPhone = isUnclaimedScraped
     ? null
     : viewer
-      ? listing.contact_phone || publicBusinessPhone
-      : publicBusinessPhone;
+      ? listing.contact_phone || contactVis.publicPhone
+      : contactVis.publicPhone;
   const resolvedEmail = isUnclaimedScraped
     ? null
     : viewer
-      ? listing.contact_email || publicBusinessEmail
-      : publicBusinessEmail;
-  const resolvedWebsite = business?.website_url || null;
+      ? listing.contact_email || contactVis.publicEmail
+      : contactVis.publicEmail;
+  const resolvedWebsite = contactVis.publicWebsite;
   const resolvedSuburb = business?.suburb || null;
-  const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
+  const phoneDigits = contactVis.publicPhoneHref;
 
   const displayDescription = formatListingDescription({
     description: listing.description,
@@ -289,6 +300,9 @@ export default async function ServiceDetailPage({
     ])
   );
 
+  const isFencingCategory =
+    cat?.slug === "fencing-contractor" || cat?.slug === "fencing-labour";
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
       <JsonLd data={jsonLdBlocks} />
@@ -314,14 +328,13 @@ export default async function ServiceDetailPage({
               ★ Outback Verified
             </span>
           )}
-          {isUnclaimedScraped && (
-            <span className="rounded border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-              Unclaimed Profile — Is this your business? Claim for free
+          {contactVis.isOwnerConfirmed ? (
+            <span className="rounded bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800">
+              ✓ Claimed by the business
             </span>
-          )}
-          {trustBadge && (
-            <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-green-800">
-              {trustBadge}
+          ) : (
+            <span className="rounded border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+              {contactVis.ownershipBadgeLabel}
             </span>
           )}
           <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-neutral-700">
@@ -352,49 +365,69 @@ export default async function ServiceDetailPage({
           browseHref={cat ? `/services/${cat.slug}` : "/services"}
         />
       ) : (
-        /* Top 1-Click Direct Contact Bar — only for claimed/member-confirmed contacts */
-        (phoneDigits || resolvedEmail || resolvedWebsite) && (
-          <div className="mt-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-green-300 bg-green-50/70 p-3.5 shadow-sm">
-            {phoneDigits && (
-              <a
-                href={`tel:${phoneDigits}`}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-green-800"
+        /* Top 1-Click Action Bar — immediate quote jump for all active service offerings,
+           plus owner-confirmed direct phone/SMS/email when claimed */
+        (!isOwner && listing.kind === "service_offering") ||
+        (!isUnclaimedScraped && (phoneDigits || resolvedEmail || resolvedWebsite)) ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-green-300 bg-green-50/70 p-3.5 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {!isOwner && listing.kind === "service_offering" && (
+                <a
+                  href={`#${ENQUIRY_ANCHOR}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-green-800"
+                >
+                  Get a quote ↓
+                </a>
+              )}
+              {!isUnclaimedScraped && phoneDigits && (
+                <a
+                  href={`tel:${phoneDigits}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-green-700 bg-white px-4 py-2 text-sm font-bold text-green-900 shadow-sm hover:bg-green-100"
+                >
+                  📞 Call {resolvedPhone}
+                </a>
+              )}
+              {!isUnclaimedScraped && phoneDigits && contactVis.canSms && (
+                <a
+                  href={`sms:${phoneDigits}?body=${encodeURIComponent(
+                    `Hi ${listing.title}, saw your listing on Outback Connections (${listing.postcode}) — are you available for a quote?`
+                  )}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-green-700 bg-white px-3.5 py-2 text-sm font-bold text-green-900 shadow-sm hover:bg-green-100"
+                >
+                  💬 SMS
+                </a>
+              )}
+              {!isUnclaimedScraped && resolvedEmail && (
+                <a
+                  href={`mailto:${resolvedEmail}?subject=${encodeURIComponent(
+                    `Enquiry via Outback Connections: ${listing.title}`
+                  )}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700"
+                >
+                  ✉️ Email
+                </a>
+              )}
+              {resolvedWebsite && (
+                <a
+                  href={resolvedWebsite}
+                  target="_blank"
+                  rel="nofollow noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700"
+                >
+                  🌐 Website →
+                </a>
+              )}
+            </div>
+            {isUnclaimedScraped && listing.business_id && (
+              <Link
+                href={`/claim/${listing.business_id}`}
+                className="text-xs font-semibold text-amber-900 underline hover:text-amber-950"
               >
-                📞 Call {resolvedPhone}
-              </a>
-            )}
-            {phoneDigits && /^(\+?614|04)\d{8}$/.test(phoneDigits) && (
-              <a
-                href={`sms:${phoneDigits}?body=${encodeURIComponent(
-                  `Hi ${listing.title}, saw your listing on Outback Connections (${listing.postcode}) — are you available for a quote?`
-                )}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-green-700 bg-white px-3.5 py-2 text-sm font-bold text-green-900 shadow-sm hover:bg-green-100"
-              >
-                💬 SMS
-              </a>
-            )}
-            {resolvedEmail && (
-              <a
-                href={`mailto:${resolvedEmail}?subject=${encodeURIComponent(
-                  `Enquiry via Outback Connections: ${listing.title}`
-                )}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700"
-              >
-                ✉️ Email
-              </a>
-            )}
-            {resolvedWebsite && (
-              <a
-                href={resolvedWebsite}
-                target="_blank"
-                rel="nofollow noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700"
-              >
-                🌐 Website →
-              </a>
+                Is this your business? Claim free →
+              </Link>
             )}
           </div>
-        )
+        ) : null
       )}
 
       {responded && !isExpiredOrFilled && (
@@ -463,6 +496,8 @@ export default async function ServiceDetailPage({
                 claimed={!isUnclaimedScraped}
                 returnTo={`/services/listing/${listing.slug}`}
                 notice={enquiryNotice}
+                formContext={isFencingCategory ? "fencing_service" : "general_service"}
+                defaultOpen={openQuoteByDefault}
               />
             </section>
           )}

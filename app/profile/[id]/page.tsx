@@ -6,7 +6,8 @@ import VendorTrustSection from "@/components/detail/VendorTrustSection";
 import ShareListingBar from "@/components/detail/ShareListingBar";
 import JsonLd from "@/components/seo/JsonLd";
 import { breadcrumbJsonLd, localBusinessJsonLd } from "@/lib/seo";
-import type { VendorTrustSummary } from "@/lib/trust";
+import { resolvePublicContactVisibility, type VendorTrustSummary } from "@/lib/trust";
+import { isEligiblePublishedJobListing } from "@/lib/work-board";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +66,7 @@ export default async function PublicVendorProfilePage({
   const { data: bizRow } = await supabase
     .from("businesses")
     .select(
-      "id, trading_name, legal_name, claimed_by, contact_phone, contact_email, website_url, suburb, postcode, state_code, outback_verified"
+      "id, trading_name, legal_name, claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, postcode, state_code, outback_verified"
     )
     .eq("id", id)
     .maybeSingle();
@@ -80,10 +81,10 @@ export default async function PublicVendorProfilePage({
     .select(
       `
       id, anonymised_id, slug, kind, side, title, description, postcode, state, created_at,
-      data_source, source_platform, contact_phone, contact_email,
-      category:categories(slug, label),
-      business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified),
-      job_details(direction, work_type, pay_type, pay_amount, tickets, travel_willingness, experience_years)
+      user_id, data_source, source_platform, source_url, metadata, contact_phone, contact_email,
+      category:categories(slug, label, pillar),
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, outback_verified),
+      job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
     `
     )
     .eq("status", "active")
@@ -103,29 +104,37 @@ export default async function PublicVendorProfilePage({
   }
 
   const { data: rawListings } = await listingsQuery;
-  const listings = (rawListings ?? []).map((r) => {
-    const cat = Array.isArray(r.category) ? r.category[0] ?? null : r.category;
-    const biz = Array.isArray(r.business) ? r.business[0] ?? null : r.business;
-    const jd = Array.isArray(r.job_details) ? r.job_details[0] ?? null : r.job_details;
-    return {
-      anonymised_id: r.anonymised_id,
-      slug: r.slug,
-      kind: r.kind,
-      title: r.title,
-      description: r.description,
-      postcode: r.postcode,
-      state: r.state ?? null,
-      created_at: r.created_at,
-      category: cat,
-      data_source: r.data_source,
-      source_platform: r.source_platform,
-      contact_phone: r.contact_phone,
-      contact_email: r.contact_email,
-      business_claim_status: biz?.claim_status ?? null,
-      business: biz,
-      job_meta: jd ?? null,
-    };
-  });
+  const listings = (rawListings ?? [])
+    .filter((r) => (r.kind === "job" ? isEligiblePublishedJobListing(r) : true))
+    .map((r) => {
+      const cat = Array.isArray(r.category) ? r.category[0] ?? null : r.category;
+      const biz = Array.isArray(r.business) ? r.business[0] ?? null : r.business;
+      const jd = Array.isArray(r.job_details) ? r.job_details[0] ?? null : r.job_details;
+      return {
+        anonymised_id: r.anonymised_id,
+        slug: r.slug,
+        kind: r.kind,
+        title: r.title,
+        description: r.description,
+        postcode: r.postcode,
+        state: r.state ?? null,
+        created_at: r.created_at,
+        user_id: r.user_id,
+        category: cat ? { slug: cat.slug, label: cat.label } : null,
+        data_source: r.data_source,
+        source_platform: r.source_platform,
+        contact_phone: r.contact_phone,
+        contact_email: r.contact_email,
+        business_claim_status: biz?.claim_status ?? null,
+        business: biz,
+        job_meta: jd
+          ? {
+              ...jd,
+              duration: jd.duration_text ?? null,
+            }
+          : null,
+      };
+    });
 
   const fallbackTitle =
     bizRow?.trading_name ||
@@ -133,18 +142,26 @@ export default async function PublicVendorProfilePage({
     listings[0]?.title ||
     "Outback Connections Member";
 
+  const contactVis = resolvePublicContactVisibility({
+    claimStatus: bizRow?.claim_status,
+    userId: resolvedUserId,
+    claimedBy: bizRow?.claimed_by,
+    contactPhone: bizRow?.contact_phone ?? listings[0]?.contact_phone,
+    contactEmail: bizRow?.contact_email ?? listings[0]?.contact_email,
+    websiteUrl: bizRow?.website_url,
+  });
+
   const baseUrl =
     process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
   const profilePostcode = bizRow?.postcode ?? listings[0]?.postcode ?? "2800";
   const profileState = bizRow?.state_code ?? listings[0]?.state ?? "NSW";
-  const profilePhone = bizRow?.contact_phone ?? listings[0]?.contact_phone ?? null;
   const profileCategory = listings[0]?.category?.label ?? "Rural Contractor";
   const profileJsonLd = localBusinessJsonLd({
     name: fallbackTitle,
     postcode: profilePostcode,
     suburb: bizRow?.suburb ?? null,
     state: profileState,
-    telephone: profilePhone,
+    telephone: contactVis.publicPhone,
     category: profileCategory,
     url: `${baseUrl}/profile/${id}`,
   });
@@ -195,7 +212,7 @@ export default async function PublicVendorProfilePage({
 
         {listings.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-6 text-center text-sm text-neutral-600">
-            No active listings right now — use the 1-click contact buttons above to reach {fallbackTitle} directly.
+            No active listings right now.
           </div>
         ) : (
           <div className="mt-4 space-y-3">
@@ -208,4 +225,3 @@ export default async function PublicVendorProfilePage({
     </div>
   );
 }
-

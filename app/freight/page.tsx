@@ -8,6 +8,7 @@ import FilterBar from "@/components/browse/FilterBar";
 import SearchAlertBox from "@/components/browse/SearchAlertBox";
 import { logSearch } from "@/lib/analytics";
 import { getCategoryCounts } from "@/lib/category-counts";
+import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
 
 // Noindex while the section is empty (it's hidden from the nav then) or
 // filtered; see browseRobots().
@@ -49,7 +50,9 @@ export default async function FreightBrowsePage({
   const resolvedSearchParams = await searchParams;
   const supabase = createClient();
 
-  const postcode = getStr(resolvedSearchParams, "postcode").trim();
+  const postcodeRaw = getStr(resolvedSearchParams, "postcode").trim();
+  const postcodeInput = checkPostcodeInput(postcodeRaw);
+  const postcode = postcodeFilterValue(postcodeInput);
   const direction = getStr(resolvedSearchParams, "direction").trim();
   const vehicle = getStr(resolvedSearchParams, "vehicle_type").trim();
   const page = Math.max(1, parseInt(getStr(resolvedSearchParams, "page") || "1", 10) || 1);
@@ -169,7 +172,7 @@ export default async function FreightBrowsePage({
       </nav>
 
       <div className="mt-4">
-        <FilterBar action="/freight" postcode={postcode} resetHref="/freight">
+        <FilterBar action="/freight" postcode={postcodeRaw} resetHref="/freight">
           <label className="block">
             <span className="block text-xs font-medium text-neutral-700">Direction</span>
             <select

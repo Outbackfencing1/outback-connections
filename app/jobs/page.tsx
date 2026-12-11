@@ -8,7 +8,15 @@ import Pagination from "@/components/browse/Pagination";
 import FilterBar from "@/components/browse/FilterBar";
 import SearchAlertBox from "@/components/browse/SearchAlertBox";
 import { logSearch } from "@/lib/analytics";
-import { WORKER_TICKETS, WORKER_TICKET_LABELS, type WorkerTicket } from "@/lib/work-board";
+import { deduplicateDirectoryListings } from "@/lib/directory-records";
+import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
+import { filterRuralRecords } from "@/lib/rural-postcodes";
+import {
+  WORKER_TICKETS,
+  WORKER_TICKET_LABELS,
+  isEligiblePublishedJobListing,
+  type WorkerTicket,
+} from "@/lib/work-board";
 
 // Noindex while the section is empty (it's hidden from the nav then) or
 // filtered; see browseRobots().
@@ -47,12 +55,16 @@ type JobDetailRow = {
   work_type?: string | null;
   pay_type?: string | null;
   pay_amount?: number | null;
+  start_date?: string | null;
+  duration_text?: string | null;
+  accommodation_provided?: boolean | null;
   tickets?: string[] | null;
   travel_willingness?: string | null;
   experience_years?: number | null;
 };
 
 type JobListingRow = {
+  id: string;
   anonymised_id: string;
   slug: string;
   kind: string;
@@ -61,14 +73,22 @@ type JobListingRow = {
   postcode: string;
   state: string | null;
   created_at: string;
+  user_id?: string | null;
+  business_id?: string | null;
   data_source: string | null;
   source_platform: string | null;
+  source_url?: string | null;
+  metadata?: Record<string, unknown> | null;
   contact_phone?: string | null;
   contact_email?: string | null;
-  category: { slug: string; label: string } | { slug: string; label: string }[] | null;
+  category:
+    | { slug: string; label: string; pillar?: string | null }
+    | { slug: string; label: string; pillar?: string | null }[]
+    | null;
   business:
     | {
         claim_status?: string;
+        claimed_by?: string | null;
         contact_phone?: string | null;
         contact_email?: string | null;
         website_url?: string | null;
@@ -77,6 +97,7 @@ type JobListingRow = {
       }
     | {
         claim_status?: string;
+        claimed_by?: string | null;
         contact_phone?: string | null;
         contact_email?: string | null;
         website_url?: string | null;
@@ -95,7 +116,9 @@ export default async function JobsBrowsePage({
   const resolvedSearchParams = await searchParams;
   const supabase = createClient();
 
-  const postcode = getStr(resolvedSearchParams, "postcode").trim();
+  const postcodeRaw = getStr(resolvedSearchParams, "postcode").trim();
+  const postcodeInput = checkPostcodeInput(postcodeRaw);
+  const postcode = postcodeFilterValue(postcodeInput);
   const rawCategory = getStr(resolvedSearchParams, "category").trim();
   const category = /^[0-9a-f-]{36}$/i.test(rawCategory) ? rawCategory : "";
   const rawDirection = getStr(resolvedSearchParams, "direction").trim();
@@ -119,7 +142,6 @@ export default async function JobsBrowsePage({
 
   const nowIso = new Date().toISOString();
   const from = (page - 1) * PAGE_SIZE;
-  const to = from + PAGE_SIZE - 1;
 
   // Query with extended work-board columns; fall back gracefully if the migration
   // hasn't been applied to the target DB yet.
@@ -127,17 +149,19 @@ export default async function JobsBrowsePage({
     .from("listings")
     .select(
       `
-      anonymised_id, slug, kind, title, description, postcode, state, created_at, data_source, source_platform, contact_phone, contact_email,
-      category:categories(slug, label),
-      business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified),
-      job_details!inner(direction, work_type, pay_type, pay_amount, tickets, travel_willingness, experience_years)
-    `,
-      { count: "exact" }
+      id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
+      user_id, business_id, data_source, source_platform, source_url, metadata, contact_phone, contact_email,
+      category:categories(slug, label, pillar),
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, outback_verified),
+      job_details!inner(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
+    `
     )
     .eq("kind", "job")
     .eq("status", "active")
+    .is("canonical_listing_id", null)
     .gt("expires_at", nowIso)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(500);
 
   if (postcode) query = query.like("postcode", `${postcode}%`);
   if (category) query = query.eq("category_id", category);
@@ -145,34 +169,41 @@ export default async function JobsBrowsePage({
   if (ticket) query = query.contains("job_details.tickets", [ticket]);
   if (payType) query = query.eq("job_details.pay_type", payType);
 
-  let { data: rawListings, count, error: queryErr } = await query.range(from, to);
+  let { data: rawListings, error: queryErr } = await query;
 
   if (queryErr) {
     let fallback = supabase
       .from("listings")
       .select(
         `
-        anonymised_id, slug, kind, title, description, postcode, state, created_at, data_source, source_platform, contact_phone, contact_email,
-        category:categories(slug, label),
-        business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified),
-        job_details!inner(work_type, pay_type, pay_amount)
-      `,
-        { count: "exact" }
+        id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
+        user_id, business_id, data_source, source_platform, source_url, metadata, contact_phone, contact_email,
+        category:categories(slug, label, pillar),
+        business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, outback_verified),
+        job_details!inner(work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided)
+      `
       )
       .eq("kind", "job")
       .eq("status", "active")
+      .is("canonical_listing_id", null)
       .gt("expires_at", nowIso)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(500);
     if (postcode) fallback = fallback.like("postcode", `${postcode}%`);
     if (category) fallback = fallback.eq("category_id", category);
     if (payType) fallback = fallback.eq("job_details.pay_type", payType);
-    const fbRes = await fallback.range(from, to);
+    const fbRes = await fallback;
     rawListings = fbRes.data as typeof rawListings;
-    count = fbRes.count;
   }
 
-  const listings = (rawListings ?? []) as unknown as JobListingRow[];
-  const total = count ?? 0;
+  // Exclude unconfirmed scraped employer directory profiles and category-pillar mismatches
+  // so only genuine vacancies and available-for-work posts appear on the Work & Skills Board.
+  const eligibleRows = filterRuralRecords((rawListings ?? []) as unknown as JobListingRow[]).filter(
+    (row) => isEligiblePublishedJobListing(row)
+  );
+  const { uniqueListings } = deduplicateDirectoryListings(eligibleRows);
+  const total = uniqueListings.length;
+  const listings = uniqueListings.slice(from, from + PAGE_SIZE);
 
   if (page === 1) {
     await logSearch({
@@ -256,34 +287,36 @@ export default async function JobsBrowsePage({
         </Link>
       </nav>
 
-      {/* Quick ticket / licence chips */}
-      <nav aria-label="Filter by ticket or skill" className="mt-3 flex flex-wrap gap-1.5">
-        {WORKER_TICKETS.map((t) => {
-          const active = ticket === t;
-          return (
-            <Link
-              key={t}
-              href={`/jobs?${buildQs({
-                postcode,
-                category,
-                direction,
-                ticket: active ? "" : t,
-                pay_type: payType,
-              })}`}
-              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
-                active
-                  ? "border-green-700 bg-green-100 text-green-900"
-                  : "border-neutral-200 bg-white text-neutral-700 hover:border-green-700 hover:bg-green-50"
-              }`}
-            >
-              {WORKER_TICKET_LABELS[t as WorkerTicket]}
-            </Link>
-          );
-        })}
-      </nav>
+      {/* Quick ticket / licence chips — shown once live posts exist or when filtered */}
+      {(jobCounts.total > 0 || Boolean(ticket)) && (
+        <nav aria-label="Filter by ticket or skill" className="mt-3 flex flex-wrap gap-1.5">
+          {WORKER_TICKETS.map((t) => {
+            const active = ticket === t;
+            return (
+              <Link
+                key={t}
+                href={`/jobs?${buildQs({
+                  postcode,
+                  category,
+                  direction,
+                  ticket: active ? "" : t,
+                  pay_type: payType,
+                })}`}
+                className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+                  active
+                    ? "border-green-700 bg-green-100 text-green-900"
+                    : "border-neutral-200 bg-white text-neutral-700 hover:border-green-700 hover:bg-green-50"
+                }`}
+              >
+                {WORKER_TICKET_LABELS[t as WorkerTicket]}
+              </Link>
+            );
+          })}
+        </nav>
+      )}
 
       <div className="mt-4">
-        <FilterBar action="/jobs" postcode={postcode} resetHref="/jobs">
+        <FilterBar action="/jobs" postcode={postcodeRaw} resetHref="/jobs">
           <label className="block">
             <span className="block text-xs font-medium text-neutral-700">Looking for</span>
             <select
@@ -372,6 +405,7 @@ export default async function JobsBrowsePage({
                 ? l.job_details[0] ?? null
                 : l.job_details ?? null;
               const biz = Array.isArray(l.business) ? l.business[0] ?? null : l.business;
+              const catObj = Array.isArray(l.category) ? l.category[0] ?? null : l.category;
               return (
                 <li key={l.anonymised_id}>
                   <ListingCard
@@ -384,14 +418,20 @@ export default async function JobsBrowsePage({
                       postcode: l.postcode,
                       state: l.state,
                       created_at: l.created_at,
-                      category: Array.isArray(l.category) ? l.category[0] ?? null : l.category,
+                      user_id: l.user_id,
+                      category: catObj ? { slug: catObj.slug, label: catObj.label } : null,
                       data_source: l.data_source,
                       source_platform: l.source_platform,
                       contact_phone: l.contact_phone,
                       contact_email: l.contact_email,
                       business_claim_status: biz?.claim_status ?? null,
                       business: biz,
-                      job_meta: jd,
+                      job_meta: jd
+                        ? {
+                            ...jd,
+                            duration: jd.duration_text ?? null,
+                          }
+                        : null,
                     }}
                   />
                 </li>
@@ -417,8 +457,8 @@ export default async function JobsBrowsePage({
 
       <Pagination
         page={page}
-        total={total}
         pageSize={PAGE_SIZE}
+        total={total}
         baseHref={`/jobs${filterQS ? `?${filterQS}` : ""}`}
       />
     </div>

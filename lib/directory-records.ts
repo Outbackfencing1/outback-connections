@@ -402,3 +402,251 @@ export function csvRowToInput(row: Record<string, string>, defaults?: Partial<Di
     notes: pick("notes"),
   };
 }
+
+const SYNTHETIC_SEARCH_URL_RE =
+  /google\.com(?:\.au)?\/search|yellowpages\.com\.au\/search|truelocal\.com\.au\/search|facebook\.com\/search|google\.com\/maps\/search/i;
+
+/**
+ * Returns true only when `url` is a real http/https URL and NOT a synthetic
+ * search-results URL. Missing or empty URLs return false.
+ */
+export function isVerifiedPublicSourceUrl(url: string | null | undefined): boolean {
+  const clean = (url ?? "").trim();
+  if (!clean || !isHttpUrl(clean)) return false;
+  return !SYNTHETIC_SEARCH_URL_RE.test(clean);
+}
+
+/**
+ * Normalises a business/listing title for same-postcode duplicate detection
+ * (e.g. "R & L Harvey – Orange" and "R&L Harvey Contract Fencing" -> "rlharvey").
+ */
+export function normaliseBusinessDedupeName(
+  rawName: string | null | undefined
+): string {
+  const lower = (rawName ?? "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[’']/g, "");
+  const stripped = lower
+    .replace(
+      /\b(pty|ltd|limited|contracting|contractor|contractors|contract|fencing|fence|fencers|rural|services|service|co|company|group|nsw|vic|qld|sa|wa|tas|nt|act|orange|bathurst|dubbo|parkes|forbes|cowra|mudgee|wagga|tamworth|and)\b/g,
+      " "
+    )
+    .replace(/[^a-z0-9]+/g, "")
+    .trim();
+  if (stripped.length >= 3) return stripped;
+  return lower.replace(/[^a-z0-9]+/g, "").trim();
+}
+
+export function normaliseDedupePhone(
+  rawPhone: string | null | undefined
+): string | null {
+  if (!rawPhone) return null;
+  let digits = rawPhone.replace(/\D+/g, "");
+  if (digits.startsWith("61") && digits.length >= 11) {
+    digits = "0" + digits.slice(2);
+  }
+  return digits.length >= 8 ? digits : null;
+}
+
+export interface DedupeListingCandidate {
+  id?: string | null;
+  anonymised_id?: string | null;
+  slug?: string | null;
+  title: string;
+  kind?: string | null;
+  postcode: string | null;
+  state?: string | null;
+  source_url?: string | null;
+  website_url?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+  user_id?: string | null;
+  business_id?: string | null;
+  business_claim_status?: string | null;
+  created_at?: string | null;
+  category?:
+    | { slug?: string | null; label?: string | null }
+    | Array<{ slug?: string | null; label?: string | null }>
+    | null;
+  business?:
+    | {
+        id?: string | null;
+        claim_status?: string | null;
+        claimed_by?: string | null;
+        contact_phone?: string | null;
+        contact_email?: string | null;
+        website_url?: string | null;
+        suburb?: string | null;
+      }
+    | Array<{
+        id?: string | null;
+        claim_status?: string | null;
+        claimed_by?: string | null;
+        contact_phone?: string | null;
+        contact_email?: string | null;
+        website_url?: string | null;
+        suburb?: string | null;
+      }>
+    | null;
+}
+
+export interface DuplicateGroupPreview<T extends DedupeListingCandidate = DedupeListingCandidate> {
+  groupKey: string;
+  matchBasis: "same_phone_and_postcode" | "same_normalised_name_and_postcode" | "same_business_id";
+  postcode: string;
+  canonical: T;
+  duplicates: T[];
+  proposedAction: string;
+  reversiblePlan: string;
+}
+
+function scoreCanonicalCandidate(row: DedupeListingCandidate): number {
+  const biz = Array.isArray(row.business) ? row.business[0] ?? null : row.business ?? null;
+  const claimStatus = row.business_claim_status ?? biz?.claim_status ?? null;
+  let score = 0;
+  if (row.user_id || biz?.claimed_by || claimStatus === "claimed" || claimStatus === "trusted") {
+    score += 100;
+  }
+  const website = row.website_url || biz?.website_url || null;
+  if (isVerifiedPublicSourceUrl(website)) score += 40;
+  if (isVerifiedPublicSourceUrl(row.source_url)) score += 30;
+  const phone = row.contact_phone || biz?.contact_phone || null;
+  if (normaliseDedupePhone(phone)) score += 15;
+  const email = row.contact_email || biz?.contact_email || null;
+  if (email) score += 10;
+  return score;
+}
+
+/**
+ * Deterministically groups duplicate directory rows within the same category & postcode
+ * (matching on business_id, normalised phone + postcode, or normalised trading name + postcode),
+ * selects the strongest canonical record (owner-claimed > official website > verified source > phone),
+ * and returns both the deduplicated list and a dry-run preview of duplicate groups.
+ * Never mutates or deletes database records.
+ */
+export function deduplicateDirectoryListings<T extends DedupeListingCandidate>(
+  rows: readonly T[]
+): {
+  uniqueListings: T[];
+  duplicateGroups: DuplicateGroupPreview<T>[];
+  rawListingCount: number;
+  distinctBusinessCount: number;
+} {
+  const n = rows.length;
+  if (n === 0) {
+    return {
+      uniqueListings: [],
+      duplicateGroups: [],
+      rawListingCount: 0,
+      distinctBusinessCount: 0,
+    };
+  }
+
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const matchReason = new Map<number, DuplicateGroupPreview["matchBasis"]>();
+
+  const find = (i: number): number => {
+    let root = i;
+    while (parent[root] !== root) root = parent[root];
+    let curr = i;
+    while (curr !== root) {
+      const nxt = parent[curr];
+      parent[curr] = root;
+      curr = nxt;
+    }
+    return root;
+  };
+
+  const union = (a: number, b: number, basis: DuplicateGroupPreview["matchBasis"]) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) {
+      parent[rb] = ra;
+      if (!matchReason.has(ra)) matchReason.set(ra, basis);
+    }
+  };
+
+  const byBizCat = new Map<string, number>();
+  const byPhonePostcodeCat = new Map<string, number>();
+  const byNamePostcodeCat = new Map<string, number>();
+
+  for (let i = 0; i < n; i++) {
+    const r = rows[i];
+    const cat = Array.isArray(r.category) ? r.category[0] ?? null : r.category ?? null;
+    const catKey = cat?.slug ?? r.kind ?? "any";
+    const pc = (r.postcode ?? "").trim();
+    const biz = Array.isArray(r.business) ? r.business[0] ?? null : r.business ?? null;
+    const bizId = r.business_id ?? biz?.id ?? null;
+
+    if (bizId && r.kind !== "sale") {
+      const k = `${catKey}::biz::${bizId}`;
+      const prev = byBizCat.get(k);
+      if (prev !== undefined) union(prev, i, "same_business_id");
+      else byBizCat.set(k, i);
+    }
+
+    const phone = normaliseDedupePhone(r.contact_phone || biz?.contact_phone || null);
+    if (phone && pc && r.kind !== "sale") {
+      const k = `${catKey}::phone::${pc}::${phone}`;
+      const prev = byPhonePostcodeCat.get(k);
+      if (prev !== undefined) union(prev, i, "same_phone_and_postcode");
+      else byPhonePostcodeCat.set(k, i);
+    }
+
+    const normName = normaliseBusinessDedupeName(r.title);
+    if (normName.length >= 3 && pc && r.kind !== "sale") {
+      const k = `${catKey}::name::${pc}::${normName}`;
+      const prev = byNamePostcodeCat.get(k);
+      if (prev !== undefined) union(prev, i, "same_normalised_name_and_postcode");
+      else byNamePostcodeCat.set(k, i);
+    }
+  }
+
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const root = find(i);
+    const arr = groups.get(root);
+    if (arr) arr.push(i);
+    else groups.set(root, [i]);
+  }
+
+  const uniqueListings: T[] = [];
+  const duplicateGroups: DuplicateGroupPreview<T>[] = [];
+
+  for (const [root, indices] of groups.entries()) {
+    if (indices.length === 1) {
+      uniqueListings.push(rows[indices[0]]);
+      continue;
+    }
+
+    const sorted = [...indices].sort((ia, ib) => {
+      const diff = scoreCanonicalCandidate(rows[ib]) - scoreCanonicalCandidate(rows[ia]);
+      if (diff !== 0) return diff;
+      return ia - ib;
+    });
+
+    const canonical = rows[sorted[0]];
+    const duplicates = sorted.slice(1).map((idx) => rows[idx]);
+    uniqueListings.push(canonical);
+
+    const basis = matchReason.get(root) ?? "same_normalised_name_and_postcode";
+    duplicateGroups.push({
+      groupKey: `${canonical.postcode ?? "unknown"}:${normaliseBusinessDedupeName(canonical.title)}`,
+      matchBasis: basis,
+      postcode: canonical.postcode ?? "",
+      canonical,
+      duplicates,
+      proposedAction: `Keep canonical '${canonical.title}' (${canonical.slug ?? canonical.id ?? "primary"}) and set canonical_listing_id on ${duplicates.length} duplicate row(s) (${duplicates.map((d) => d.slug ?? d.id ?? d.title).join(", ")}) for 301 redirect.`,
+      reversiblePlan:
+        "Non-destructive: set canonical_listing_id and canonical_business_id while preserving all claims, enquiries, outreach history, and listing_sources. Clear canonical_listing_id to restore immediately.",
+    });
+  }
+
+  return {
+    uniqueListings,
+    duplicateGroups,
+    rawListingCount: rows.length,
+    distinctBusinessCount: uniqueListings.length,
+  };
+}

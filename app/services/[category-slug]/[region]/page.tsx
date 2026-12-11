@@ -18,6 +18,7 @@ import { liveListingCount } from "@/lib/live-counts";
 import { getRegionBySlug, regionLabel } from "@/lib/regions";
 import { logSearch } from "@/lib/analytics";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
+import { deduplicateDirectoryListings } from "@/lib/directory-records";
 
 export const dynamic = "force-dynamic";
 
@@ -74,22 +75,26 @@ export default async function ServiceRegionPage({ params }: { params: Params }) 
     .from("listings")
     .select(
       `
-      anonymised_id, slug, kind, title, description, postcode, state, created_at,
-      data_source, source_platform, contact_phone, contact_email,
+      id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
+      user_id, business_id, data_source, source_platform, source_url, contact_phone, contact_email,
       category:categories(slug, label),
-      business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, outback_verified),
       service_details!inner(direction)
     `
     )
     .in("kind", ["service_offering", "service_request"])
     .eq("category_id", cat.id)
     .eq("status", "active")
+    .is("canonical_listing_id", null)
     .gt("expires_at", new Date().toISOString())
     .in("postcode", region.postcodes)
     .order("created_at", { ascending: false })
     .limit(LIMIT);
 
-  const rows = filterRuralRecords(listings ?? []);
+  const rows = deduplicateDirectoryListings(
+    filterRuralRecords(listings ?? [])
+  ).uniqueListings;
+
   await logSearch({
     vertical: "service",
     filters: { category: cat.slug, region: p.region },
@@ -130,9 +135,23 @@ export default async function ServiceRegionPage({ params }: { params: Params }) 
       <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">{heading}</h1>
       <p className="mt-2 max-w-2xl text-sm text-neutral-700">
         {rows.length > 0
-          ? `${rows.length} listed around ${region.region_name}. Call, text, or ask for a quote directly — no account needed.`
+          ? `${rows.length} listed around ${region.region_name}. Ask for a quote or contact claimed businesses directly — no account needed.`
           : `Nothing listed around ${region.region_name} yet.`}
       </p>
+
+      {cat.slug === "fencing-contractor" && p.region === "orange-nsw" && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50/70 px-4 py-3 text-sm">
+          <span className="text-neutral-800">
+            <strong>Preparing a job?</strong> Jot down fence length, ground and access first to get a clearer quote.
+          </span>
+          <Link
+            href="/guides/orange-fencing"
+            className="shrink-0 font-semibold text-green-800 underline underline-offset-2 hover:text-green-950"
+          >
+            Free Before the fencer arrives checklist →
+          </Link>
+        </div>
+      )}
 
       <div className="mt-6">
         {rows.length === 0 ? (
@@ -165,6 +184,7 @@ export default async function ServiceRegionPage({ params }: { params: Params }) 
                       postcode: l.postcode,
                       state: l.state,
                       created_at: l.created_at,
+                      user_id: l.user_id,
                       category: Array.isArray(l.category) ? l.category[0] ?? null : l.category,
                       data_source: l.data_source,
                       source_platform: l.source_platform,

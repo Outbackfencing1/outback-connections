@@ -1,8 +1,14 @@
 import Link from "next/link";
-import { WORKER_TICKETS, WORKER_TICKET_LABELS } from "@/lib/work-board";
+import { createAnonClient } from "@/lib/supabase/anon";
+import { filterRuralRecords } from "@/lib/rural-postcodes";
+import {
+  WORKER_TICKETS,
+  WORKER_TICKET_LABELS,
+  isEligiblePublishedJobListing,
+} from "@/lib/work-board";
 import { COMMODITY_GROUPS } from "@/lib/sale";
 
-const QUICK_TICKETS: { code: string; label: string }[] = [
+export const QUICK_TICKETS: { code: string; label: string }[] = [
   { code: "mc_licence", label: "MC Truck Drivers" },
   { code: "hc_licence", label: "HC / HR Drivers" },
   { code: "header_operator", label: "Header & Harvester Operators" },
@@ -15,21 +21,91 @@ const QUICK_TICKETS: { code: string; label: string }[] = [
   { code: "chemcert_spraying", label: "ChemCert Spraying" },
 ];
 
-const QUICK_COMMODITIES: { code: string; label: string }[] = [
-  { code: "cattle-steers", label: "Cattle (Steers & Heifers)" },
-  { code: "cattle-breeders", label: "Cows & Calves" },
-  { code: "sheep-lambs", label: "Sheep & Lambs" },
-  { code: "lucerne-hay", label: "Lucerne Hay" },
-  { code: "wheaten-hay", label: "Wheaten & Oaten Hay" },
-  { code: "silage", label: "Silage" },
-  { code: "feed-barley", label: "Feed Barley & Oats" },
-  { code: "wheat", label: "Wheat & Canola" },
-  { code: "tractors", label: "Tractors & Loaders" },
-  { code: "headers-harvesters", label: "Headers & Chaser Bins" },
-  { code: "fencing-materials", label: "Mesh, Pickets & Gates" },
+// Canonical underscored sub_category codes matching lib/sale.ts COMMODITY_GROUPS.
+export const QUICK_COMMODITIES: { code: string; label: string; categorySlug: string }[] = [
+  { code: "cattle_steers", label: "Cattle (Steers & Feeders)", categorySlug: "livestock" },
+  { code: "cattle_cows_calves", label: "Cows & Calves", categorySlug: "livestock" },
+  { code: "sheep_lambs", label: "Sheep & Lambs", categorySlug: "livestock" },
+  { code: "lucerne_hay", label: "Lucerne Hay", categorySlug: "hay-fodder" },
+  { code: "wheaten_hay", label: "Wheaten Hay", categorySlug: "hay-fodder" },
+  { code: "silage", label: "Silage", categorySlug: "hay-fodder" },
+  { code: "barley", label: "Feed Barley", categorySlug: "grain-feed" },
+  { code: "wheat", label: "Wheat", categorySlug: "grain-feed" },
+  { code: "tractor", label: "Tractors", categorySlug: "machinery" },
+  { code: "header_harvester", label: "Headers & Harvesters", categorySlug: "machinery" },
+  { code: "hinge_joint_mesh", label: "Mesh, Pickets & Gates", categorySlug: "fencing-materials" },
 ];
 
-export default function RuralMarketplaceHub() {
+export default async function RuralMarketplaceHub() {
+  const sb = createAnonClient();
+  const nowIso = new Date().toISOString();
+
+  const [jobsRes, salesRes] = await Promise.all([
+    sb
+      .from("listings")
+      .select(
+        `
+        id, slug, kind, title, description, postcode, state, user_id, data_source, source_platform, source_url, metadata,
+        category:categories(slug, label, pillar),
+        business:businesses(claim_status),
+        job_details(tickets)
+      `
+      )
+      .eq("kind", "job")
+      .eq("status", "active")
+      .is("canonical_listing_id", null)
+      .gt("expires_at", nowIso)
+      .limit(300),
+    sb
+      .from("listings")
+      .select(
+        `
+        id, postcode, state,
+        category:categories(slug),
+        sale_details(sub_category)
+      `
+      )
+      .eq("kind", "for_sale")
+      .eq("status", "active")
+      .is("canonical_listing_id", null)
+      .gt("expires_at", nowIso)
+      .limit(300),
+  ]);
+
+  const eligibleJobs = filterRuralRecords(jobsRes.data ?? []).filter((r) =>
+    isEligiblePublishedJobListing(r)
+  );
+  const ticketCounts = new Map<string, number>();
+  for (const j of eligibleJobs) {
+    const jd = Array.isArray(j.job_details) ? j.job_details[0] : j.job_details;
+    const tks = Array.isArray(jd?.tickets) ? (jd.tickets as string[]) : [];
+    for (const t of tks) {
+      ticketCounts.set(t, (ticketCounts.get(t) ?? 0) + 1);
+    }
+  }
+  const activeQuickTickets = QUICK_TICKETS.filter((t) => (ticketCounts.get(t.code) ?? 0) > 0);
+
+  const ruralSales = filterRuralRecords(salesRes.data ?? []);
+  const subCatCounts = new Map<string, number>();
+  const parentCatCounts = new Map<string, number>();
+  for (const s of ruralSales) {
+    const sd = Array.isArray(s.sale_details) ? s.sale_details[0] : s.sale_details;
+    const cat = Array.isArray(s.category) ? s.category[0] : s.category;
+    if (sd?.sub_category) {
+      subCatCounts.set(sd.sub_category, (subCatCounts.get(sd.sub_category) ?? 0) + 1);
+    }
+    if (cat?.slug) {
+      parentCatCounts.set(cat.slug, (parentCatCounts.get(cat.slug) ?? 0) + 1);
+    }
+  }
+  const activeQuickCommodities = QUICK_COMMODITIES.filter((c) => {
+    if ((subCatCounts.get(c.code) ?? 0) > 0) return true;
+    if (c.code === "hinge_joint_mesh" && (parentCatCounts.get("fencing-materials") ?? 0) > 0) {
+      return true;
+    }
+    return false;
+  });
+
   return (
     <section
       aria-label="Rural marketplace search and quick actions"
@@ -37,25 +113,25 @@ export default function RuralMarketplaceHub() {
     >
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Door 1: Two-Sided Rural Work & Skills Board */}
-        <div className="flex flex-col rounded-2xl border border-green-300 bg-white p-5 shadow-sm sm:p-6">
+        <div className="flex flex-col rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-900">
-              Two-Sided Work &amp; Skills Board
+              Work &amp; Skills Board · Free
             </span>
             <Link
               href="/jobs"
               className="text-xs font-semibold text-green-800 underline hover:text-green-950"
             >
-              Open full work board →
+              Open work board →
             </Link>
           </div>
 
           <h2 className="mt-3 text-xl font-bold text-neutral-900 sm:text-2xl">
-            Find rural workers &amp; operators — or list your skills
+            Rural workers, drivers &amp; machine operators
           </h2>
           <p className="mt-1 text-sm text-neutral-700">
-            Search truck drivers, header &amp; machine operators, fencers, shearers and station hands by
-            licence/ticket and postcode — or put your own skills and rates on the board.
+            Search truck drivers, header &amp; machine operators, fencers, shearers and station
+            hands by licence/ticket and town — or put your own skills and rates on the board.
           </p>
 
           <form action="/jobs" method="get" className="mt-4 grid gap-2.5 sm:grid-cols-3">
@@ -89,14 +165,13 @@ export default function RuralMarketplaceHub() {
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-neutral-700">Postcode</span>
+              <span className="block text-xs font-medium text-neutral-700">Town or postcode</span>
               <div className="mt-1 flex gap-2">
                 <input
                   name="postcode"
                   type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="e.g. 2800"
+                  maxLength={40}
+                  placeholder="Orange or 2800"
                   className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm"
                 />
                 <button
@@ -109,22 +184,29 @@ export default function RuralMarketplaceHub() {
             </label>
           </form>
 
-          <div className="mt-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Jump straight to a skill or ticket:
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {QUICK_TICKETS.map((t) => (
-                <Link
-                  key={t.code}
-                  href={`/jobs?ticket=${t.code}`}
-                  className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs font-medium text-neutral-800 hover:border-green-700 hover:bg-green-50 hover:text-green-900"
-                >
-                  {t.label}
-                </Link>
-              ))}
+          {activeQuickTickets.length > 0 ? (
+            <div className="mt-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Active skills &amp; tickets:
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {activeQuickTickets.map((t) => (
+                  <Link
+                    key={t.code}
+                    href={`/jobs?ticket=${t.code}`}
+                    className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs font-medium text-neutral-800 hover:border-green-700 hover:bg-green-50 hover:text-green-900"
+                  >
+                    {t.label} ({ticketCounts.get(t.code)})
+                  </Link>
+                ))}
+              </div>
             </div>
-          </div>
+          ) : (
+            <p className="mt-4 rounded-xl border border-dashed border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600">
+              New regional board — no live job ads this week. Put your tickets &amp; availability up
+              free, or post a role so local operators find you first.
+            </p>
+          )}
 
           <div className="mt-auto pt-5">
             <div className="flex flex-wrap items-center gap-2.5 border-t border-neutral-100 pt-4">
@@ -140,18 +222,12 @@ export default function RuralMarketplaceHub() {
               >
                 + Post a job (Hiring)
               </Link>
-              <Link
-                href="/jobs?direction=available_for_work"
-                className="text-xs font-semibold text-green-800 underline hover:text-green-950"
-              >
-                See available workers →
-              </Link>
             </div>
           </div>
         </div>
 
         {/* Door 2: Livestock, Harvest & Gear Marketplace */}
-        <div className="flex flex-col rounded-2xl border border-amber-300 bg-white p-5 shadow-sm sm:p-6">
+        <div className="flex flex-col rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-950">
               Livestock, Harvest &amp; Gear · 0% Commission
@@ -165,10 +241,10 @@ export default function RuralMarketplaceHub() {
           </div>
 
           <h2 className="mt-3 text-xl font-bold text-neutral-900 sm:text-2xl">
-            Buy &amp; sell livestock, hay, grain and machinery
+            Buy &amp; sell livestock, hay, grain and gear
           </h2>
           <p className="mt-1 text-sm text-neutral-700">
-            Cattle, sheep, lucerne &amp; cereal hay, silage, feed grain, headers, tractors and fencing
+            Cattle, sheep, lucerne &amp; cereal hay, feed grain, headers, tractors and fencing
             steel. Deal direct with the property — zero commission or agent fees.
           </p>
 
@@ -207,14 +283,13 @@ export default function RuralMarketplaceHub() {
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-neutral-700">Postcode</span>
+              <span className="block text-xs font-medium text-neutral-700">Town or postcode</span>
               <div className="mt-1 flex gap-2">
                 <input
                   name="postcode"
                   type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="e.g. 2800"
+                  maxLength={40}
+                  placeholder="Orange or 2800"
                   className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm"
                 />
                 <button
@@ -228,20 +303,32 @@ export default function RuralMarketplaceHub() {
           </form>
 
           <div className="mt-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Browse by livestock, harvest or machinery:
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {QUICK_COMMODITIES.map((c) => (
-                <Link
-                  key={c.code}
-                  href={`/sale?sub_category=${c.code}`}
-                  className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs font-medium text-neutral-800 hover:border-green-700 hover:bg-green-50 hover:text-green-900"
-                >
-                  {c.label}
-                </Link>
-              ))}
-            </div>
+            {activeQuickCommodities.length > 0 ? (
+              <>
+                <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                  Currently listed for sale:
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {activeQuickCommodities.map((c) => (
+                    <Link
+                      key={c.code}
+                      href={`/sale?sub_category=${c.code}`}
+                      className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs font-medium text-neutral-800 hover:border-green-700 hover:bg-green-50 hover:text-green-900"
+                    >
+                      {c.label}
+                    </Link>
+                  ))}
+                  <span className="text-xs text-neutral-500">
+                    · Have cattle, hay or machinery to move? Post free below.
+                  </span>
+                </div>
+              </>
+            ) : (
+              <p className="rounded-xl border border-dashed border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600">
+                Growing regional marketplace — list paddock stock, hay, grain or gear free with
+                zero commission.
+              </p>
+            )}
           </div>
 
           <div className="mt-auto pt-5">
@@ -257,12 +344,6 @@ export default function RuralMarketplaceHub() {
                 className="inline-flex items-center justify-center rounded-xl border border-green-700 bg-white px-4 py-2.5 text-sm font-semibold text-green-800 hover:bg-green-50"
               >
                 + Post wanted to buy
-              </Link>
-              <Link
-                href="/sale"
-                className="text-xs font-semibold text-green-800 underline hover:text-green-950"
-              >
-                Browse all for sale →
               </Link>
             </div>
           </div>
@@ -281,7 +362,8 @@ export default function RuralMarketplaceHub() {
             </span>
           </div>
           <p className="mt-1 text-xs text-neutral-700 sm:text-sm">
-            Know who you&apos;re dealing with before you load a truck or hire crew. Browse verified contractors, operators, and vendors — or add your ABN &amp; badges to your own profile.
+            Know who you&apos;re dealing with before you book a contractor or hire crew. Claim your
+            business profile free to confirm your phone, add work photos, and show your ABN.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -289,13 +371,13 @@ export default function RuralMarketplaceHub() {
             href="/profiles"
             className="rounded-xl bg-green-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-green-800 sm:text-sm"
           >
-            Browse trusted people &amp; vendors →
+            Browse directory profiles →
           </Link>
           <Link
             href="/dashboard/settings"
             className="rounded-xl border border-green-700 bg-white px-3.5 py-2 text-xs font-semibold text-green-800 hover:bg-green-50 sm:text-sm"
           >
-            Verify your profile
+            Claim or edit your profile
           </Link>
         </div>
       </div>

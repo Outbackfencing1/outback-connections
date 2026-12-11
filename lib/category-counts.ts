@@ -1,6 +1,8 @@
 import { unstable_cache } from "next/cache";
 import { createAnonClient } from "./supabase/anon";
 import { isRuralPostcode } from "./rural-postcodes";
+import { deduplicateDirectoryListings } from "./directory-records";
+import { isEligiblePublishedJobListing } from "./work-board";
 
 export type Pillar = "services" | "jobs" | "freight" | "sale";
 
@@ -20,8 +22,11 @@ async function fetchCountsByPillar(): Promise<CountsByPillar> {
 
   const { data, error } = await supabase
     .from("listings")
-    .select("category_id, postcode, state, category:categories!inner(pillar)")
+    .select(
+      "id, slug, title, description, kind, category_id, postcode, state, data_source, source_platform, source_url, user_id, business_id, contact_phone, contact_email, metadata, category:categories!inner(slug, label, pillar), business:businesses(id, claim_status, contact_phone, website_url), job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, tickets)"
+    )
     .eq("status", "active")
+    .is("canonical_listing_id", null)
     .gt("expires_at", nowIso);
 
   const empty = (): PillarStats => ({ total: 0, categoriesUsed: 0, byCategory: {} });
@@ -37,8 +42,20 @@ async function fetchCountsByPillar(): Promise<CountsByPillar> {
     return out;
   }
 
-  for (const row of data ?? []) {
-    if (!isRuralPostcode(row.postcode, row.state)) continue;
+  const eligibleRows = (data ?? []).filter((row) => {
+    if (!isRuralPostcode(row.postcode, row.state)) return false;
+    const cat = Array.isArray(row.category) ? row.category[0] : row.category;
+    const pillar = cat?.pillar as Pillar | undefined;
+    if (!pillar || !(pillar in out)) return false;
+    if (row.kind === "job" || pillar === "jobs") {
+      return isEligiblePublishedJobListing(row);
+    }
+    return true;
+  });
+
+  const { uniqueListings } = deduplicateDirectoryListings(eligibleRows);
+
+  for (const row of uniqueListings) {
     const cat = Array.isArray(row.category) ? row.category[0] : row.category;
     const pillar = cat?.pillar as Pillar | undefined;
     if (!pillar || !(pillar in out)) continue;
@@ -62,7 +79,7 @@ async function fetchCountsByPillar(): Promise<CountsByPillar> {
  */
 export const getCountsByPillar = unstable_cache(
   fetchCountsByPillar,
-  ["category-counts-by-pillar-v1"],
+  ["category-counts-by-pillar-v2"],
   { revalidate: 60, tags: ["category-counts"] }
 );
 
