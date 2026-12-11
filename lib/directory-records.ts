@@ -579,6 +579,10 @@ export function deduplicateDirectoryListings<T extends DedupeListingCandidate>(
     const biz = Array.isArray(r.business) ? r.business[0] ?? null : r.business ?? null;
     const bizId = r.business_id ?? biz?.id ?? null;
 
+    // An employer can have several genuine vacancies in one category. Same business, phone
+    // or name is not evidence that two job ads are the same ad, so jobs are never merged.
+    if (r.kind === "job") continue;
+
     if (bizId && r.kind !== "sale") {
       const k = `${catKey}::biz::${bizId}`;
       const prev = byBizCat.get(k);

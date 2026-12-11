@@ -27,6 +27,7 @@ import { logEvent } from "@/lib/analytics";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
 import { resolvePublicContactVisibility } from "@/lib/trust";
 import {
+  canEmitJobPostingJsonLd,
   evaluateJobListingEligibility,
   jobDirectionBadge,
   ticketLabel,
@@ -264,12 +265,19 @@ export default async function JobDetailPage({
     });
   }
 
-  // Real active job ads (direction !== 'available_for_work' and eligible as a confirmed vacancy) -> JobPosting.
-  // Worker/operator skill profiles and unconfirmed scraped employer records NEVER emit JobPosting.
+  // JobPosting is first-party only (AGENTS.md rule 4): a real active job ad that is not
+  // scraped or syndicated, not a worker/operator profile, and eligible as a confirmed vacancy.
+  // Scraped rows never emit JobPosting, even when vacancy details make them eligible to list;
+  // eligibility is not provenance, so the scraped check stays independent of it.
   const pageUrl = `${BASE_URL}/jobs/${listing.slug}`;
   const companyName = (listing.metadata as { company?: string } | null)?.company ?? null;
+  const emitJobPosting = canEmitJobPostingJsonLd({
+    dataSource: listing.data_source,
+    isWorkerProfile,
+    eligibleAsVacancy: jobEligibility.eligibleAsVacancyOrWorkerPost,
+  });
   const primaryLd =
-    isSyndicated || isWorkerProfile || !jobEligibility.eligibleAsVacancyOrWorkerPost
+    !emitJobPosting
       ? isScraped
         ? localBusinessJsonLd({
             name: listing.title,

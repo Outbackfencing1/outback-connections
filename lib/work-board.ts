@@ -265,6 +265,20 @@ export function isEligiblePublishedJobListing(row: JobEligibilityCandidate): boo
   return evaluateJobListingEligibility(row).eligibleAsVacancyOrWorkerPost;
 }
 
+/**
+ * AGENTS.md rule 4: JobPosting JSON-LD only on first-party job ads. Being eligible to list
+ * as a vacancy is not provenance, so a scraped row never qualifies, even with vacancy details.
+ */
+export function canEmitJobPostingJsonLd(params: {
+  dataSource: string | null | undefined;
+  isWorkerProfile: boolean;
+  eligibleAsVacancy: boolean;
+}): boolean {
+  return (
+    params.dataSource !== "scraped" && !params.isWorkerProfile && params.eligibleAsVacancy
+  );
+}
+
 export function formatJobRate(detail: {
   pay_type?: string | null;
   pay_amount?: number | null;

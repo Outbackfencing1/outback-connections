@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { deduplicateDirectoryListings } from "@/lib/directory-records";
+import { canEmitJobPostingJsonLd } from "@/lib/work-board";
+
+describe("distinct vacancies are not merged", () => {
+  const base = {
+    postcode: "2800",
+    business_id: "biz-1",
+    contact_phone: "0412 345 678",
+    category: { slug: "station-hand" },
+  };
+
+  it("keeps every job ad from one employer in the same category", () => {
+    const rows = [
+      { ...base, id: "j1", kind: "job", title: "Station hand" },
+      { ...base, id: "j2", kind: "job", title: "Station hand" },
+      { ...base, id: "j3", kind: "job", title: "Jackaroo" },
+    ];
+    const result = deduplicateDirectoryListings(rows);
+    expect(result.uniqueListings).toHaveLength(3);
+    expect(result.duplicateGroups).toHaveLength(0);
+    expect(result.distinctBusinessCount).toBe(3);
+  });
+
+  it("still merges duplicate directory profiles", () => {
+    const rows = [
+      {
+        ...base,
+        id: "s1",
+        kind: "service_offering",
+        title: "R and L Harvey Fencing",
+        category: { slug: "fencing-contractor" },
+      },
+      {
+        ...base,
+        id: "s2",
+        kind: "service_offering",
+        title: "R&L Harvey Contract Fencing",
+        category: { slug: "fencing-contractor" },
+      },
+    ];
+    expect(deduplicateDirectoryListings(rows).uniqueListings).toHaveLength(1);
+  });
+});
+
+describe("JobPosting JSON-LD is first-party only (AGENTS.md rule 4)", () => {
+  it("never for a scraped row, even when it is eligible as a vacancy", () => {
+    expect(
+      canEmitJobPostingJsonLd({
+        dataSource: "scraped",
+        isWorkerProfile: false,
+        eligibleAsVacancy: true,
+      })
+    ).toBe(false);
+  });
+
+  it("never for a worker profile or an ineligible row", () => {
+    expect(
+      canEmitJobPostingJsonLd({
+        dataSource: "manual",
+        isWorkerProfile: true,
+        eligibleAsVacancy: true,
+      })
+    ).toBe(false);
+    expect(
+      canEmitJobPostingJsonLd({
+        dataSource: "manual",
+        isWorkerProfile: false,
+        eligibleAsVacancy: false,
+      })
+    ).toBe(false);
+  });
+
+  it("yes for an eligible first-party job ad", () => {
+    expect(
+      canEmitJobPostingJsonLd({
+        dataSource: "manual",
+        isWorkerProfile: false,
+        eligibleAsVacancy: true,
+      })
+    ).toBe(true);
+  });
+});
