@@ -10,6 +10,8 @@ import {
   NATIONAL_CONQUEST_WAVES,
   evaluateAliPerformanceAndFeedback,
 } from "@/lib/hub-growth-queue";
+import FencingJobsPanel from "@/components/admin/FencingJobsPanel";
+import { fencingJobs } from "@/lib/fencing-job-list";
 import { signOut } from "./actions";
 
 export const metadata = {
@@ -139,6 +141,16 @@ export default async function DashboardPage() {
       </p>
 
       {/* Ali's Embedded Live Velocity Score, Coaching Feedback & 5-Year Hyper-Growth Engine */}
+      {isStaff && (
+        <Link
+          href="/dashboard/fencers"
+          className="mt-6 flex min-h-14 items-center justify-between rounded-2xl bg-green-700 px-5 py-4 text-lg font-bold text-white shadow-sm hover:bg-green-800"
+        >
+          Ring fencers near Orange <span aria-hidden="true">›</span>
+        </Link>
+      )}
+      {isAdmin && <FencingJobsPanel list={await fencingJobs()} />}
+
       {(isStaff || canAddDirectory) && (
         <section className="mt-8 rounded-2xl border-2 border-green-700 bg-green-50/70 p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">

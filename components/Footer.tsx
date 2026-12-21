@@ -103,8 +103,8 @@ export default function Footer() {
         <p className="mt-4 text-xs leading-relaxed text-neutral-500">
           Outback Connections is a free public-facing marketplace operated
           by Outback Fencing &amp; Steel Supplies Pty Ltd (ABN 76 674 671
-          820), 76 Astill Drive, Orange NSW 2800. Entries marked
-          Unclaimed were found online and were not posted by the business;
+          820), 76 Astill Drive, Orange NSW 2800. Entries marked not
+          confirmed were found online and were not posted by the business;
           other listings are posted by their owners and reflect their own
           claims. Outback
           Connections is not a broker, employment agency, freight

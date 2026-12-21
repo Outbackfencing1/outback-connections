@@ -1,10 +1,57 @@
 # HANDOFF
 
-Date: 2026-10-17 (previous: 2026-10-10)
+Date: 2026-12-22 (previous: 2026-10-17)
 Branch: `main`. Live: https://www.outbackconnections.com.au
 
 Everything from the 6 Sep, 2 Oct, 10 Oct, and 17 Oct sessions is on `main` and deployed.
 Pushing to `main` deploys production.
+
+---
+
+## 22 Dec 2026: confirmed fencers, post a job by text, one-row phone menu (branch `feat/orange-fencers`, NOT merged)
+
+Josh's brief: something a farmer trusts and can use on a phone in two minutes.
+Fencing around Orange first. Free for everyone.
+
+**What changed**
+- **Fencing page** (`components/browse/FencingBrowse.tsx`, `FencerLists.tsx`): fencers our
+  team has rung come first as big cards (photos, skills, travel distance, call button). Everyone
+  else is a plain list, "Other fencers in the area, not confirmed yet". No "Unclaimed profile"
+  badge on cards. "Is this you?" sits at the bottom of each business's own page.
+- **Ring fencers** (`/dashboard/fencers`, staff): Ali rings, ticks what they say, adds photos they
+  sent, saves "Confirmed by phone" with the date. The fencer needs no account. Businesses marked
+  do-not-contact can't be confirmed. Photos lose their location data. Saving keeps the listing up
+  for at least 90 more days.
+- **Post a fencing job** (`/post/fencing-job`): need, postcode, mobile, texted code. Matches on
+  skill, distance and availability, and texts the best three confirmed fencers who agreed to texts.
+  Fewer than three: nobody is texted and our inbox gets an email.
+- **Two weeks later** (`/api/cron/fencing-job-followups`, `/j/<token>`): one text asking if it got
+  done, metres and cost. Totals show on Josh's dashboard and `/dashboard/admin/fencing-jobs`.
+- **Phone menu** is one row (`components/MobileMenu.tsx`) and works without JavaScript.
+
+**Texts are OFF.** `lib/sms-policy.ts`: only `SMS_MODE=test` sends, and only to numbers in
+`SMS_TEST_NUMBERS`. There is no live setting; going live is a separate change Josh signs off.
+While off, `/post/fencing-job` sends people to the existing request form, so merging this does not
+open the new form.
+
+**Previews run in practice mode** (`lib/practice-mode.ts`): made-up fencers labelled as samples, a
+code shown on screen, and the new screens save, text and email nothing. Ali's two screens and the
+jobs screen open without signing in there, with made-up data only.
+
+**Before the new screens can save anything:** apply, in this order, after Josh says yes:
+`_drafts/confirmed_fencers.sql`, then `_drafts/fencing_jobs_and_texts.sql` (move each up a folder
+with a timestamp in the same commit). Until then the page shows the plain list only, and the staff
+screen says saving isn't switched on.
+
+**Done on the live database on 22 Dec, approved by Josh:** 238 active listings due to expire by
+18 Jan got 90 more days (235 found online, 3 owner-posted). Nothing else was changed. The next
+listing expires on 24 Mar 2027.
+
+**Tested:** unit tests, both SQL drafts on a throwaway Postgres, and the whole path in a browser
+against `scripts/fake-supabase` (pretend database, pretend text service). Not tested: a real text,
+and the drafts on the hosted database. Two older checks in `scripts/fake-supabase/usability.spec.ts`
+fail because they expect the wording and hidden sections from before 17 Oct; this branch didn't
+touch either page.
 
 ---
 

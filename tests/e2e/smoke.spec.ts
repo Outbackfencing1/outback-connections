@@ -39,7 +39,8 @@ test("contractor directory: category page, region chips, listing detail with the
   await page.goto("/services/fencing-contractor");
   await expect(page.getByRole("heading", { level: 1, name: /fencing contractor/i })).toBeVisible();
 
-  const cards = page.locator("a[href^='/services/listing/']");
+  // On a draft the made-up samples come first; they have no quote form.
+  const cards = page.locator("a[href^='/services/listing/']:not([href*='sample-fencer'])");
   if ((await cards.count()) === 0) test.skip(true, "no contractors on this deploy");
 
   const regionNav = page.getByRole("navigation", { name: /browse by region/i });
@@ -65,15 +66,47 @@ test("contractor directory: category page, region chips, listing detail with the
   // Do not submit.
 });
 
-test("honesty: an unclaimed row says so and never shows a contact block", async ({ page }) => {
+test("honesty: a fencer we haven't rung says so and never shows a contact block", async ({ page }) => {
   await page.goto("/services/fencing-contractor");
-  const unclaimed = page.locator("a[href^='/services/listing/']", { hasText: "Unclaimed" }).first();
-  if ((await unclaimed.count()) === 0) test.skip(true, "no unclaimed rows on this deploy");
-  await unclaimed.click();
-  await expect(page.getByText(/unclaimed (listing|profile)/i).first()).toBeVisible();
+  await expect(page.getByText(/unclaimed profile/i)).toHaveCount(0);
+  const others = page.locator("section", { has: page.getByRole("heading", { name: "Other fencers in the area, not confirmed yet" }) });
+  const row = others.locator("a[href^='/services/listing/']").first();
+  if ((await row.count()) === 0) test.skip(true, "nobody unconfirmed on this deploy");
+  await row.click();
+  await expect(page).toHaveURL(/\/services\/listing\//);
   await expect(page.getByText(/wasn't posted by the business/i)).toBeVisible();
   await expect(page.getByText(/sign in to see contact/i)).toHaveCount(0);
   await expect(page.getByText(/from the people who run this site/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Is this you?" })).toBeVisible();
+});
+
+test("fencing job form: practice on a draft, otherwise closed to the public", async ({ page }) => {
+  const res = await page.goto("/post/fencing-job");
+  expect(res?.status()).toBe(200);
+  // Live, with texts off, this bounces to the existing request form. While
+  // texts are in test mode it says so. A draft shows the practice form.
+  if (new URL(page.url()).pathname === "/post/fencing-job") {
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+    await expect(page.getByText(/draft|still testing/i).first()).toBeVisible();
+  } else {
+    await expect(page).toHaveURL(/\/signin\?next=|\/post\/service\/request/);
+  }
+});
+
+test("staff fencing screens: sign-in when live, made-up people only on a draft", async ({ page }) => {
+  for (const path of ["/dashboard/fencers", "/dashboard/admin/fencing-jobs"]) {
+    await page.goto(path);
+    if (/\/signin\?next=/.test(page.url())) continue;
+    await expect(page.getByText(/made-up fencers|sample numbers for the draft/i).first(), path).toBeVisible();
+  }
+});
+
+test("phone menu: one row", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/");
+  expect((await page.locator("header").boundingBox())!.height).toBeLessThanOrEqual(64);
+  await page.locator("header summary").click();
+  await expect(page.locator("header details").getByRole("link", { name: "Find a fencer" })).toBeVisible();
 });
 
 test("honesty: the footer says some entries were found online", async ({ page }) => {

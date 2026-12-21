@@ -1,11 +1,13 @@
 // components/Header.tsx — server component.
 // Reads auth server-side so the nav can show "Sign in" or "Dashboard +
 // Sign out" without needing client-side hydration.
-// Mobile nav is a plain stacked list (no hamburger, no JS) — better for
-// patchy signal and zero-JS clients.
+// On phones it is one row: the name, "Post a job", and a Menu that opens
+// without JavaScript (components/MobileMenu.tsx).
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/dashboard/actions";
+import MobileMenu from "@/components/MobileMenu";
+import { postFencingJobHref } from "@/lib/job-form";
 
 const primaryLinks: { href: string; label: string }[] = [
   { href: "/services", label: "Services" },
@@ -23,11 +25,11 @@ export default async function Header() {
 
   return (
     <header className="sticky top-0 z-40 border-b bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/70">
-      <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-6xl px-4 py-2 sm:px-6 md:py-3 lg:px-8">
         <div className="flex items-center justify-between gap-4">
           <Link
             href="/"
-            className="shrink-0 text-base font-extrabold leading-tight text-green-800 sm:text-lg"
+            className="w-min shrink-0 py-1 text-base font-extrabold leading-[1.1] text-green-800 sm:w-auto sm:text-lg"
           >
             Outback Connections
           </Link>
@@ -89,65 +91,26 @@ export default async function Header() {
               </Link>
             )}
           </nav>
-        </div>
 
-        {/* Mobile nav: stacked, always visible. No JS. Bigger tap targets. */}
-        <nav className="-mx-1 mt-2 flex flex-wrap items-center gap-x-1 gap-y-1 text-sm md:hidden">
-          {links.map((l) => (
+          <div className="flex shrink-0 items-center gap-2 md:hidden">
             <Link
-              key={l.href}
-              href={l.href}
-              className="rounded px-2 py-2 font-medium text-neutral-800"
+              href={postFencingJobHref()}
+              className="flex min-h-11 items-center whitespace-nowrap rounded-lg bg-green-700 px-3 text-base font-semibold text-white max-[350px]:px-2"
             >
-              {l.label}
+              Post a job
             </Link>
-          ))}
-          <Link
-            href="/post/job?direction=available_for_work"
-            className="rounded-lg border border-green-700 bg-white px-2.5 py-1.5 text-xs font-semibold text-green-800"
-          >
-            List skills
-          </Link>
-          <Link
-            href="/post"
-            className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white"
-          >
-            Post
-          </Link>
-          <a
-            href="/go/trade?to=store&from=header"
-            target="_blank"
-            rel="nofollow noopener noreferrer"
-            className="rounded px-2 py-1.5 text-xs font-medium text-neutral-600"
-          >
-            Fencing supplies ↗
-          </a>
-          {signedIn ? (
-            <>
-              <Link
-                href="/dashboard"
-                className="rounded px-2 py-2 font-medium text-neutral-800"
-              >
-                Dashboard
-              </Link>
-              <form action={signOut}>
-                <button
-                  type="submit"
-                  className="rounded px-2 py-2 font-medium text-neutral-800"
-                >
-                  Sign out
-                </button>
-              </form>
-            </>
-          ) : (
-            <Link
-              href="/signin"
-              className="rounded px-2 py-2 font-medium text-neutral-800"
-            >
-              Sign in
-            </Link>
-          )}
-        </nav>
+            <MobileMenu
+              links={[
+                { href: "/services/fencing-contractor", label: "Find a fencer" },
+                ...links,
+                { href: "/post", label: "Post a listing" },
+                { href: "/post/job?direction=available_for_work", label: "List your skills" },
+              ]}
+              signedIn={signedIn}
+              signOutAction={signOut}
+            />
+          </div>
+        </div>
       </div>
     </header>
   );

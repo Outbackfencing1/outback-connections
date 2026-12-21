@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Sample drawing of steel stock yards">
+  <rect width="800" height="500" fill="#e3edf0"/>
+  <path d="M0 230 C220 190 520 240 800 200 V500 H0Z" fill="#b7a77a"/>
+  <path d="M0 340 H800 V500 H0Z" fill="#94825a"/>
+  <g stroke="#4c5358" stroke-width="14" stroke-linecap="round">
+    <path d="M60 420V170M230 420V170M400 420V170M570 420V170M740 420V170"/>
+  </g>
+  <g stroke="#6b747a" stroke-width="10">
+    <path d="M60 190H400M570 190H740M60 235H400M570 235H740M60 280H400M570 280H740M60 325H400M570 325H740M60 370H400M570 370H740"/>
+  </g>
+  <g stroke="#2f5d3a" stroke-width="9" fill="none">
+    <rect x="414" y="190" width="142" height="180"/>
+    <path d="M414 370L556 190M414 280H556"/>
+  </g>
+  <rect x="24" y="24" width="250" height="44" rx="8" fill="#111" opacity=".75"/>
+  <text x="149" y="54" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#fff">SAMPLE PICTURE</text>
+</svg>

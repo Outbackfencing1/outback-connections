@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import ContactBlock from "@/components/detail/ContactBlock";
 import ScrapedNotice from "@/components/detail/ScrapedNotice";
+import IsThisYou from "@/components/detail/IsThisYou";
 import SyndicatedNotice from "@/components/detail/SyndicatedNotice";
 import ExpiredListingBanner from "@/components/detail/ExpiredListingBanner";
 import FlagForm from "@/components/detail/FlagForm";
@@ -432,12 +433,7 @@ export default async function JobDetailPage({
                 title={listing.title}
                 sourcePlatform={listing.source_platform}
                 sourceUrl={listing.source_url}
-                businessId={listing.business_id}
-                signedIn={!!viewer}
-                signInRedirect={`/jobs/${listing.slug}`}
                 listingId={listing.id}
-                contactPhone={resolvedPhone}
-                contactEmail={resolvedEmail}
                 websiteUrl={resolvedWebsite}
               />
             ) : (
@@ -502,6 +498,7 @@ export default async function JobDetailPage({
           returnPath={`/jobs/${listing.slug}`}
           defaultDealType={isWorkerProfile ? "hired_worker" : "worked_for"}
           viewerId={viewer?.id ?? null}
+        showClaimPrompt={false}
         />
       )}
 
@@ -524,6 +521,10 @@ export default async function JobDetailPage({
           />
           <LegalConcernForm listingId={listing.id} />
         </div>
+      )}
+
+      {isUnclaimedScraped && (
+        <IsThisYou title={listing.title} businessId={listing.business_id} signedIn={!!viewer} />
       )}
     </div>
   );

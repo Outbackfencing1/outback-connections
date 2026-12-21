@@ -1,0 +1,285 @@
+// In-memory tables behind the fake Supabase: enough of PostgREST (filters,
+// embeds, counts, upserts) for the fencing screens to run end to end.
+// LOCAL ONLY. Every person, business and number is made up; the mobiles are
+// ACMA's reserved-for-fiction numbers.
+import { randomUUID } from "node:crypto";
+
+const DAY = 86_400_000;
+const inDays = (n) => new Date(Date.now() + n * DAY).toISOString();
+
+// Browse-card fixtures: long names and every claim state ListingCard draws.
+const card = (n, title, extra) => ({
+  id: `c0000000-0000-4000-8000-00000000000${n}`,
+  anonymised_id: `a${n}`,
+  slug: `fixture-${n}`,
+  kind: "service_offering",
+  title,
+  description: "Fixture listing for layout checks. Fencing, yards and gates across the district. Not a real business.",
+  postcode: "2546",
+  state: "NSW",
+  status: "active",
+  category_id: 1,
+  created_at: "2026-10-01T00:00:00Z",
+  expires_at: inDays(60),
+  data_source: "manual",
+  source_platform: null,
+  business: null,
+  service_details: [{ direction: "offering", rate_type: null, rate_amount: null, travel_willingness: null }],
+  ...extra,
+});
+
+// Unclaimed fencers near Orange, for the ring / confirm / match / text flow.
+const fencer = (n, title, suburb, postcode) => ({
+  id: `f0000000-0000-4000-8000-00000000000${n}`,
+  anonymised_id: `f${n}`,
+  slug: `test-fencer-${n}`,
+  kind: "service_offering",
+  title,
+  description: "Fixture fencer. Not a real business.",
+  postcode,
+  state: "NSW",
+  status: "active",
+  category_id: 1,
+  business_id: `b0000000-0000-4000-8000-0000000000f${n}`,
+  user_id: null,
+  created_at: "2026-10-01T00:00:00Z",
+  expires_at: inDays(20),
+  data_source: "scraped",
+  source_platform: "yellow_pages",
+  source_url: "https://example.test/listing",
+  contact_phone: null,
+  contact_email: null,
+  suburb,
+});
+const FENCERS = [
+  fencer(1, "Test Fencing One", "Orange", "2800"),
+  fencer(2, "Test Fencing Two", "Molong", "2866"),
+  fencer(3, "Test Fencing Three", "Bathurst", "2795"),
+  fencer(4, "Test Fencing Four", "Cowra", "2794"),
+  fencer(5, "Test Fencing Asked Not To Be Rung", "Orange", "2800"),
+];
+export const FENCER_MOBILES = ["0491570006", "0491570156", "0491570157", "0491570158", "0491570159"];
+
+const LISTINGS = [
+  card(1, "Northern Tablelands Rural Fencing, Yard Building & Livestock Handling Solutions Pty Ltd", {
+    data_source: "scraped",
+    source_platform: "yellow_pages",
+    business: { claim_status: "unclaimed" },
+  }),
+  card(2, "Wooloomooloobarrabooliefencingcontractorsaustralia", { data_source: "scraped", source_platform: "adzuna", business: { claim_status: "claimed" } }),
+  card(3, "Murrumbidgee Fencing & Steel Contracting Services (Riverina and Southern Tablelands)", { business: { claim_status: "abn_verified" } }),
+  card(4, "Short Fencing", { business: { claim_status: "claimed" } }),
+  card(5, "Owner Posted Fencing With A Fairly Long Business Name That Wraps", {}),
+  ...FENCERS,
+];
+
+const fresh = () => ({
+  listings: structuredClone(LISTINGS),
+  categories: [{ id: 1, slug: "fencing-contractor", label: "Fencing contractor", pillar: "services", country_code: "AU", active: true, sort_order: 1 }],
+  businesses: FENCERS.map((f) => ({ id: f.business_id, claim_status: "unclaimed", suburb: f.suburb, postcode: f.postcode, contact_phone: null, contact_email: null, website_url: null })),
+  listing_sources: FENCERS.map((f, i) => ({ listing_id: f.id, raw_payload: { phone: FENCER_MOBILES[i], email: `fencer${i + 1}@example.test` } })),
+  business_outreach: [{ business_id: FENCERS[4].business_id, outreach_status: "do_not_contact" }],
+  regions: [
+    ...["2800", "2866", "2795", "2794"].map((postcode) => ({ postcode, state: "NSW", region_name: "Central West" })),
+    { postcode: "2546", state: "NSW", region_name: "South Coast" },
+  ],
+  confirmed_fencers: [],
+  fencer_private: [],
+  fencing_jobs: [],
+  fencing_job_matches: [],
+  sms_log: [],
+});
+
+/** Tables a visitor's key must never reach. Mirrors the grants in the draft SQL. */
+const SERVICE_ONLY = new Set(["fencer_private", "fencing_jobs", "fencing_job_matches", "sms_log", "listing_sources", "business_outreach"]);
+const NO_VISITOR_WRITES = new Set(["confirmed_fencers", "listings"]);
+
+// Column names from the draft SQL, so a typo fails here and not in production.
+const COLUMNS = {
+  confirmed_fencers: "listing_id confirmed_on skills base_postcode travel_km taking_work booked_until public_phone photo_urls created_at updated_at",
+  fencer_private: "listing_id text_mobile text_consent_at text_consent_by text_stopped_at stop_token confirmed_by notes created_at updated_at",
+  fencing_jobs:
+    "id reference created_at updated_at skill details postcode mobile consent_at consent_ip user_agent status code_hash code_expires_at code_attempts code_sends verified_at matched_at alert_sent_at followup_token followup_sent_at outcome outcome_metres outcome_cost outcome_at",
+  fencing_job_matches: "job_id listing_id rank distance_km text_status created_at",
+  sms_log: "id created_at kind to_mobile body status provider_id error job_id listing_id",
+};
+const columns = (t) => (COLUMNS[t] ? new Set(COLUMNS[t].split(" ")) : null);
+
+const DEFAULTS = {
+  fencing_jobs: () => ({
+    id: randomUUID(), reference: `JOB-T${Math.random().toString(36).slice(2, 9).toUpperCase()}`, created_at: new Date().toISOString(),
+    consent_at: new Date().toISOString(), status: "awaiting_code", code_attempts: 0, verified_at: null, matched_at: null, alert_sent_at: null,
+    followup_sent_at: null, outcome: null, outcome_metres: null, outcome_cost: null, outcome_at: null,
+  }),
+  fencing_job_matches: () => ({ created_at: new Date().toISOString(), text_status: null }),
+  sms_log: () => ({ id: Date.now() + Math.random(), created_at: new Date().toISOString() }),
+};
+const KEYS = { confirmed_fencers: "listing_id", fencer_private: "listing_id" };
+
+/** alias: [table, my column, their column, many] */
+const LINKS = {
+  listings: { business: ["businesses", "business_id", "id"], category: ["categories", "category_id", "id"] },
+  confirmed_fencers: { listing: ["listings", "listing_id", "id"] },
+  fencing_job_matches: { listing: ["listings", "listing_id", "id"] },
+  fencing_jobs: { matches: ["fencing_job_matches", "id", "job_id", true] },
+};
+
+export let db = fresh();
+export const reset = () => {
+  db = fresh();
+};
+
+function splitTop(s) {
+  const out = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of s) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur);
+  return out.map((x) => x.trim());
+}
+
+class BadRequest extends Error {}
+
+function project(table, row, select) {
+  if (!select || select === "*") return row;
+  const known = columns(table);
+  const out = {};
+  for (const part of splitTop(select.replace(/\s+/g, ""))) {
+    const embed = /^(?:([a-z_]+):)?([a-z_]+)(![a-z]+)?\((.*)\)$/.exec(part);
+    if (!embed) {
+      if (part === "*") Object.assign(out, row);
+      else {
+        if (known && !known.has(part)) throw new BadRequest(`column ${table}.${part} does not exist`);
+        out[part] = row[part] ?? null;
+      }
+      continue;
+    }
+    const alias = embed[1] ?? embed[2];
+    if (row[alias] !== undefined) {
+      out[alias] = row[alias];
+      continue;
+    }
+    const link = LINKS[table]?.[alias];
+    if (!link) {
+      out[alias] = null;
+      continue;
+    }
+    const [other, mine, theirs, many] = link;
+    const rows = db[other].filter((r) => r[theirs] === row[mine]).map((r) => project(other, r, embed[4]));
+    out[alias] = many ? rows : rows[0] ?? null;
+    if (embed[3] === "!inner" && !rows.length) return null;
+  }
+  return out;
+}
+
+const same = (a, b) => String(a) === b;
+const cmp = (a, b) => {
+  const [x, y] = [Date.parse(a), Date.parse(b)];
+  return Number.isNaN(x) || Number.isNaN(y) ? Number(a) - Number(b) : x - y;
+};
+
+function test(value, expr) {
+  if (expr.startsWith("not.")) return !test(value, expr.slice(4));
+  const dot = expr.indexOf(".");
+  const op = expr.slice(0, dot);
+  const arg = expr.slice(dot + 1);
+  if (op === "is") return arg === "null" ? value === null || value === undefined : same(value, arg);
+  if (value === null || value === undefined) return false;
+  if (op === "eq") return same(value, arg);
+  if (op === "neq") return !same(value, arg);
+  if (op === "in") return arg.slice(1, -1).split(",").map((s) => s.replace(/^"|"$/g, "")).includes(String(value));
+  const c = cmp(value, arg);
+  return { gt: c > 0, gte: c >= 0, lt: c < 0, lte: c <= 0 }[op] ?? true;
+}
+
+const CONTROL = new Set(["select", "order", "limit", "offset", "on_conflict", "columns", "or"]);
+
+function matching(table, params) {
+  const known = columns(table);
+  let rows = db[table];
+  for (const [key, expr] of params) {
+    if (CONTROL.has(key)) continue;
+    if (key.includes(".")) {
+      const [other, col] = key.split(".");
+      const link = Object.values(LINKS[table] ?? {}).find((l) => l[0] === other);
+      if (link) rows = rows.filter((r) => db[other].some((o) => o[link[2]] === r[link[1]] && test(o[col], expr)));
+      continue;
+    }
+    if (known && !known.has(key)) throw new BadRequest(`column ${table}.${key} does not exist`);
+    rows = rows.filter((r) => test(r[key], expr));
+  }
+  return rows;
+}
+
+/** Answers one /rest/v1/<table> call, or null when the table isn't kept here. */
+export function rest(table, method, params, headers, body, isService) {
+  if (!db[table]) return null;
+  if (!isService && (SERVICE_ONLY.has(table) || (method !== "GET" && method !== "HEAD" && NO_VISITOR_WRITES.has(table)))) {
+    return { status: 401, body: { code: "42501", message: `permission denied for table ${table}` } };
+  }
+  const prefer = headers.prefer ?? "";
+  const single = (headers.accept ?? "").includes("vnd.pgrst.object");
+  const select = params.get("select");
+  try {
+    let rows;
+    if (method === "GET" || method === "HEAD") {
+      rows = matching(table, params);
+      const order = params.get("order")?.split(",")[0]?.split(".");
+      if (order) rows = [...rows].sort((a, b) => (cmp(a[order[0]], b[order[0]]) || 0) * (order[1] === "desc" ? -1 : 1));
+      const total = rows.length;
+      if (params.get("limit")) rows = rows.slice(0, Number(params.get("limit")));
+      rows = rows.map((r) => project(table, r, select)).filter(Boolean);
+      if (single) return rows.length === 1 ? { status: 200, body: rows[0] } : { status: 406, body: { code: "PGRST116", details: `The result contains ${rows.length} rows` } };
+      return { status: 200, body: method === "HEAD" ? null : rows, headers: { "content-range": `0-${Math.max(rows.length - 1, 0)}/${total}` } };
+    }
+    const known = columns(table);
+    const check = (r) => {
+      for (const k of Object.keys(r)) if (known && !known.has(k)) throw new BadRequest(`column ${k} of ${table} does not exist`);
+      return r;
+    };
+    if (method === "POST") {
+      rows = (Array.isArray(body) ? body : [body]).map(check).map((r) => {
+        const key = KEYS[table];
+        const old = key && prefer.includes("merge-duplicates") ? db[table].find((x) => x[key] === r[key]) : null;
+        if (old) return Object.assign(old, r);
+        const row = { ...(DEFAULTS[table]?.() ?? {}), ...r };
+        db[table].push(row);
+        return row;
+      });
+    } else if (method === "PATCH") {
+      check(body);
+      rows = matching(table, params);
+      for (const r of rows) Object.assign(r, body);
+    } else if (method === "DELETE") {
+      rows = matching(table, params);
+      db[table] = db[table].filter((r) => !rows.includes(r));
+    }
+    if (!prefer.includes("return=representation")) return { status: 204, body: null };
+    return { status: 200, body: rows.map((r) => project(table, r, select)) };
+  } catch (e) {
+    if (e instanceof BadRequest) return { status: 400, body: { code: "42703", message: e.message } };
+    throw e;
+  }
+}
+
+/** The same steps as check_fencing_job_code() in the draft SQL. */
+export function checkCode({ p_job_id, p_code_hash }) {
+  const j = db.fencing_jobs.find((x) => x.id === p_job_id);
+  if (!j) return "gone";
+  if (j.status !== "awaiting_code") return "used";
+  if (!j.code_hash || new Date(j.code_expires_at) < new Date()) return "expired";
+  if (j.code_attempts >= 5) return "locked";
+  if (j.code_hash === p_code_hash) {
+    Object.assign(j, { status: "verified", verified_at: new Date().toISOString(), code_hash: null, code_expires_at: null });
+    return "ok";
+  }
+  j.code_attempts += 1;
+  return "wrong";
+}

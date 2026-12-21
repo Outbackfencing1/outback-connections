@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import ContactBlock from "@/components/detail/ContactBlock";
 import ScrapedNotice from "@/components/detail/ScrapedNotice";
+import IsThisYou from "@/components/detail/IsThisYou";
 import ExpiredListingBanner from "@/components/detail/ExpiredListingBanner";
 import FlagForm from "@/components/detail/FlagForm";
 import LegalConcernForm from "@/components/detail/LegalConcernForm";
@@ -339,12 +340,7 @@ export default async function FreightDetailPage({
                 title={listing.title}
                 sourcePlatform={listing.source_platform}
                 sourceUrl={listing.source_url}
-                businessId={listing.business_id}
-                signedIn={!!viewer}
-                signInRedirect={`/freight/${listing.slug}`}
                 listingId={listing.id}
-                contactPhone={resolvedPhone}
-                contactEmail={resolvedEmail}
                 websiteUrl={resolvedWebsite}
               />
             ) : (
@@ -396,6 +392,7 @@ export default async function FreightDetailPage({
         returnPath={`/freight/${listing.slug}`}
         defaultDealType="freight_load"
         viewerId={viewer?.id ?? null}
+        showClaimPrompt={false}
       />
 
       {!isOwner && (
@@ -407,6 +404,10 @@ export default async function FreightDetailPage({
           />
           <LegalConcernForm listingId={listing.id} />
         </div>
+      )}
+
+      {isUnclaimedScraped && (
+        <IsThisYou title={listing.title} businessId={listing.business_id} signedIn={!!viewer} />
       )}
     </div>
   );

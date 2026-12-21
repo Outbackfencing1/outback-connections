@@ -78,10 +78,11 @@ export default function ListingCard({ listing }: { listing: Listing }) {
     claimStatus === "trusted"
   );
 
-  const phone = listing.contact_phone || listing.business?.contact_phone || null;
+  // A row we found online never shows a phone or email here (AGENTS.md rule 2).
+  const phone = isScraped ? null : listing.contact_phone || listing.business?.contact_phone || null;
   const phoneHref = formatPhoneHref(phone);
   const canSms = isAustralianMobile(phone);
-  const email = listing.contact_email || listing.business?.contact_email || null;
+  const email = isScraped ? null : listing.contact_email || listing.business?.contact_email || null;
   const website = listing.website_url || listing.business?.website_url || null;
   const suburb = listing.suburb || listing.business?.suburb || null;
 
@@ -142,11 +143,6 @@ export default function ListingCard({ listing }: { listing: Listing }) {
                 via Adzuna
               </span>
             )}
-            {isScraped && (
-              <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                Unclaimed Profile — Is this your business? Claim for free
-              </span>
-            )}
             {trustBadge && (
               <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-green-800">
                 {trustBadge}
@@ -179,6 +175,7 @@ export default function ListingCard({ listing }: { listing: Listing }) {
           {radiusText ? ` (${radiusText})` : ""}
           {jobMeta?.experience_years ? ` · ${jobMeta.experience_years}+ yrs exp` : ""} ·{" "}
           {relativeTime(listing.created_at)}
+          {isScraped ? " · found online, not confirmed yet" : ""}
         </p>
 
         {/* Easy-to-Compare Rural Job Comparison Strip (Pay, Duration/Type, Start, Accommodation, Travel) */}

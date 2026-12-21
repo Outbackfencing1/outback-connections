@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Sample drawing of a stock fence across a paddock">
+  <rect width="800" height="500" fill="#cfe5ee"/>
+  <path d="M0 210 C150 150 260 190 400 165 S660 130 800 190 V500 H0Z" fill="#9db98a"/>
+  <path d="M0 270 C200 230 420 280 800 235 V500 H0Z" fill="#c2b06f"/>
+  <path d="M0 360 C240 330 520 380 800 335 V500 H0Z" fill="#a8954f"/>
+  <g stroke="#5b4a35" stroke-width="16" stroke-linecap="round">
+    <path d="M70 430V210M250 425V222M430 432V228M610 428V220M770 424V212"/>
+  </g>
+  <g stroke="#6f7478" stroke-width="3" fill="none">
+    <path d="M0 236L70 232 250 242 430 248 610 240 800 230"/>
+    <path d="M0 276L70 272 250 280 430 286 610 279 800 270"/>
+    <path d="M0 316L70 312 250 320 430 326 610 319 800 310"/>
+    <path d="M0 356L70 352 250 360 430 366 610 359 800 350"/>
+    <path d="M0 396L70 392 250 400 430 406 610 399 800 390"/>
+  </g>
+  <rect x="24" y="24" width="250" height="44" rx="8" fill="#111" opacity=".75"/>
+  <text x="149" y="54" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#fff">SAMPLE PICTURE</text>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Sample drawing of a strainer post and stay">
+  <rect width="800" height="500" fill="#dbe8ea"/>
+  <path d="M0 250 C260 200 500 260 800 215 V500 H0Z" fill="#8fae7d"/>
+  <path d="M0 380 C260 350 540 400 800 365 V500 H0Z" fill="#6f8f5d"/>
+  <g stroke="#6b5238" stroke-linecap="round">
+    <path d="M230 450V110" stroke-width="44"/>
+    <path d="M250 190L480 430" stroke-width="26"/>
+    <path d="M660 430V190" stroke-width="22"/>
+  </g>
+  <g stroke="#646b6f" stroke-width="4">
+    <path d="M230 160L800 215M230 205L800 252M230 250L800 289M230 295L800 326M230 340L800 363"/>
+  </g>
+  <rect x="24" y="24" width="250" height="44" rx="8" fill="#111" opacity=".75"/>
+  <text x="149" y="54" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#fff">SAMPLE PICTURE</text>
+</svg>

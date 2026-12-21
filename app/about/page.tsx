@@ -13,7 +13,7 @@ const ABOUT_FAQS = [
   {
     question: "Where do the listings on Outback Connections come from?",
     answer:
-      "Some entries were gathered from public contractor directories and business websites and carry an Unclaimed badge until the owner claims them for free. Other listings are posted or claimed directly by their owners.",
+      "Some entries were gathered from public contractor directories and business websites. Each one says where we found it and is marked not confirmed until we ring the business or the owner claims it for free. Other listings are posted or claimed directly by their owners.",
   },
   {
     question: "Who runs Outback Connections?",
@@ -105,14 +105,15 @@ export default function AboutPage() {
         <p className="text-neutral-800">
           Some entries were compiled from public rural directories and the
           business&apos;s own website, and were not posted by the business. Each
-          one states where we found it and carries an{" "}
-          <strong>Unclaimed listing</strong> badge until the owner confirms it.
+          one states where we found it and is marked{" "}
+          <strong>Not confirmed yet</strong> until we ring the business or the
+          owner claims it.
         </p>
         <p className="text-neutral-800">
-          Every unclaimed listing has three straightforward buttons:{" "}
-          <strong>Claim this business</strong>,{" "}
-          <strong>Report incorrect details</strong>, and{" "}
-          <strong>Remove my listing</strong> — or you can email{" "}
+          Is one of them yours? Every unclaimed page ends with{" "}
+          <strong>Is this you?</strong> and three buttons:{" "}
+          <strong>Claim this page</strong>, <strong>Fix a detail</strong> and{" "}
+          <strong>Take it down</strong>. Or you can email{" "}
           <a
             href="mailto:help@outbackconnections.com.au?subject=Fix%20or%20remove%20my%20business%20listing"
             className="underline"

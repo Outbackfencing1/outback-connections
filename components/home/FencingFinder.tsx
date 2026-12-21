@@ -5,6 +5,7 @@
 // category is empty (never advertise an empty shelf).
 import Link from "next/link";
 import { createAnonClient } from "@/lib/supabase/anon";
+import { jobFormState, postFencingJobHref } from "@/lib/job-form";
 import { regionCounts } from "@/lib/regions";
 
 const CATEGORY = "fencing-contractor";
@@ -79,16 +80,18 @@ export default async function FencingFinder() {
         <p className="mt-4 text-sm text-neutral-800">
           Don&apos;t want to pick?{" "}
           <Link
-            href={`/post/service/request?category=${CATEGORY}`}
+            href={postFencingJobHref()}
             className="font-semibold text-green-800 underline"
           >
             Post the fencing job
           </Link>{" "}
-          and the contractors listed in your region are told.
+          {jobFormState() === "practice"
+            ? "and we'll text the best three."
+            : "and the contractors listed in your region are told."}
         </p>
         <p className="mt-3 text-xs text-neutral-600">
           Free to use. Ask any contractor for a quote straight from their listing, no account
-          needed. Unclaimed entries were found online; our team forwards your request.
+          needed. Most entries were found online; our team forwards your request.
         </p>
       </div>
     </section>

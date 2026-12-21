@@ -14,10 +14,13 @@ import {
   itemListJsonLd,
   socialMeta,
 } from "@/lib/seo";
-import { regionCounts, regionsForPostcodes, regionSlug } from "@/lib/regions";
+import { getRegionBySlug, regionCounts, regionsForPostcodes, regionSlug } from "@/lib/regions";
 import { liveListingCount } from "@/lib/live-counts";
 import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
+import FencingBrowse, { homeArea, type FencingArea } from "@/components/browse/FencingBrowse";
+import { FENCING_CATEGORY } from "@/lib/fencers";
+import { HOME_TOWN, knownPostcode, townFor } from "@/lib/postcode-coords";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +100,37 @@ export default async function ServiceCategoryPage({
   const postcode = postcodeFilterValue(postcodeInput);
   const direction = getStr(resolvedSearchParams, "direction").trim();
   const page = Math.max(1, parseInt(getStr(resolvedSearchParams, "page") || "1", 10) || 1);
+
+  // Fencing has its own page: confirmed fencers first, closest first.
+  if (cat.slug === FENCING_CATEGORY && direction !== "requesting") {
+    const people = humanCategory(cat.label);
+    let area: FencingArea = homeArea;
+    let heading = `${people} near ${HOME_TOWN}`;
+    let notice: string | null = null;
+    if (postcodeInput.kind === "invalid") {
+      notice = `Postcodes are numbers, like 2800. Showing fencers near ${HOME_TOWN} instead.`;
+    } else if (postcodeInput.kind === "prefix") {
+      area = { kind: "prefix", value: postcodeInput.value };
+      heading = `${people} in postcodes starting ${postcodeInput.value}`;
+    } else if (postcodeInput.kind === "postcode") {
+      const typed = postcodeInput.value;
+      heading = `${people} near ${[townFor(typed), typed].filter(Boolean).join(" ")}`;
+      if (knownPostcode(typed)) {
+        area = { kind: "near", postcode: typed, typed: true };
+      } else {
+        // We have no map position for it, so show its whole region.
+        const reg = (await regionsForPostcodes([typed])).get(typed);
+        const region = reg ? await getRegionBySlug(regionSlug(reg.region_name, reg.state)) : null;
+        area = region
+          ? { kind: "region", name: region.region_name, state: region.state, postcodes: region.postcodes }
+          : { kind: "prefix", value: typed };
+        if (!region) notice = `We couldn't match ${typed} to a region. Check the postcode, or pick an area below.`;
+      }
+    }
+    return (
+      <FencingBrowse cat={cat} area={area} heading={heading} postcodeRaw={postcodeRaw} notice={notice} page={page} />
+    );
+  }
 
   let query = supabase
     .from("listings")

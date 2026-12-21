@@ -3,6 +3,7 @@
 // Persona tokens are "persona:<name>" inside an unsigned JWT; /auth/v1/user
 // answers for them, /rest/v1 answers from the fixtures below.
 import http from "node:http";
+import { checkCode, db, reset, rest } from "./store.mjs";
 
 export const PERSONAS = {
   member: { id: "11111111-1111-4111-8111-111111111111", is_admin: false, is_staff: false },
@@ -40,35 +41,6 @@ const PROSPECTS = [
   },
 ];
 
-// Browse-card fixtures: long names and every badge combination ListingCard draws.
-const card = (n, title, extra) => ({
-  anonymised_id: `a${n}`,
-  slug: `fixture-${n}`,
-  kind: "service_offering",
-  title,
-  description: "Fixture listing for layout checks. Fencing, yards and gates across the district. Not a real business.",
-  postcode: "2546",
-  state: "NSW",
-  created_at: "2026-10-01T00:00:00Z",
-  data_source: "manual",
-  source_platform: null,
-  category: { slug: "fencing-contractor", label: "Fencing contractor" },
-  business: null,
-  service_details: [{ direction: "offering", rate_type: null, rate_amount: null, travel_willingness: null }],
-  ...extra,
-});
-export const LISTINGS = [
-  card(1, "Northern Tablelands Rural Fencing, Yard Building & Livestock Handling Solutions Pty Ltd", {
-    data_source: "scraped",
-    source_platform: "yellow_pages",
-    business: { claim_status: "unclaimed" },
-  }),
-  card(2, "Wooloomooloobarrabooliefencingcontractorsaustralia", { data_source: "scraped", source_platform: "adzuna", business: { claim_status: "claimed" } }),
-  card(3, "Murrumbidgee Fencing & Steel Contracting Services (Riverina and Southern Tablelands)", { business: { claim_status: "abn_verified" } }),
-  card(4, "Short Fencing", { business: { claim_status: "claimed" } }),
-  card(5, "Owner Posted Fencing With A Fairly Long Business Name That Wraps", {}),
-];
-
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 export const tokenFor = (name) =>
   `${b64({ alg: "none", typ: "JWT" })}.${b64({ sub: PERSONAS[name].id, role: "authenticated", aud: "authenticated", persona: name, exp: Math.floor(Date.now() / 1000) + 3600 })}.x`;
@@ -94,12 +66,74 @@ function personaOf(req) {
 
 const send = (res, code, body, headers = {}) => {
   res.writeHead(code, { "content-type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
+  res.end(body === null && code === 204 ? undefined : JSON.stringify(body));
 };
 
+/** The key that skips row security. Pass it as SUPABASE_SERVICE_ROLE_KEY. */
+export const SERVICE_KEY = "fake-service";
+const texts = [];
+const writes = [];
+const files = new Map();
+
+const readBody = async (req) => {
+  const parts = [];
+  for await (const p of req) parts.push(p);
+  return Buffer.concat(parts);
+};
+const asJson = (buf) => {
+  try {
+    return JSON.parse(buf.toString());
+  } catch {
+    return null;
+  }
+};
+
+/** Things the checks ask for directly: /__state, /__reset, /__patch, a pretend Twilio and photo storage. */
+function extras(req, res, url, buf) {
+  const p = url.pathname;
+  if (p === "/__state") return send(res, 200, { db, texts, writes, files: [...files.keys()] });
+  if (p === "/__reset") {
+    reset();
+    texts.length = 0;
+    writes.length = 0;
+    files.clear();
+    return send(res, 200, { ok: true });
+  }
+  if (p === "/__patch") {
+    const { table, match, values } = asJson(buf);
+    const hit = db[table].filter((r) => Object.entries(match).every(([k, v]) => r[k] === v));
+    for (const r of hit) Object.assign(r, values);
+    return send(res, 200, { changed: hit.length });
+  }
+  if (/^\/twilio\/.*\/Messages\.json$/.test(p)) {
+    const f = new URLSearchParams(buf.toString());
+    texts.push({ to: f.get("To"), from: f.get("From"), body: f.get("Body") });
+    return send(res, 201, { sid: `SM${texts.length}` });
+  }
+  const store = /^\/storage\/v1\/object\/(public\/)?listing-photos\/?(.*)$/.exec(p);
+  if (!store) return false;
+  if (store[1]) {
+    const file = files.get(store[2]);
+    if (!file) return send(res, 404, {});
+    res.writeHead(200, { "content-type": file.type });
+    return res.end(file.bytes);
+  }
+  if ((req.headers.authorization ?? "") !== `Bearer ${SERVICE_KEY}`) return send(res, 403, { message: "not allowed" });
+  if (req.method === "DELETE") {
+    for (const f of asJson(buf)?.prefixes ?? []) files.delete(f);
+    return send(res, 200, []);
+  }
+  files.set(store[2], { bytes: buf, type: req.headers["content-type"] ?? "image/jpeg" });
+  return send(res, 200, { Key: `listing-photos/${store[2]}`, path: store[2] });
+}
+
 export function start(port) {
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
+    const buf = await readBody(req);
+    if (extras(req, res, url, buf) !== false) return;
+    const json = asJson(buf);
+    const isService = (req.headers.authorization ?? "") === `Bearer ${SERVICE_KEY}`;
     const who = personaOf(req);
     if (url.pathname === "/auth/v1/user") {
       if (!who) return send(res, 401, { code: 401, msg: "invalid token" });
@@ -119,14 +153,18 @@ export function start(port) {
     if (url.pathname === "/rest/v1/rpc/admin_contractor_outreach_counts") {
       return send(res, 200, staffish ? [{ outreach_status: "follow_up", count: 1 }] : []);
     }
-    if (url.pathname === "/rest/v1/categories") {
-      const cat = { id: 1, slug: "fencing-contractor", label: "Fencing contractor", pillar: "services", active: true, sort_order: 1 };
-      return single ? send(res, 200, cat) : send(res, 200, [cat]);
+    if (url.pathname === "/rest/v1/rpc/check_fencing_job_code") {
+      return isService ? send(res, 200, checkCode(json)) : send(res, 401, { code: "42501", message: "permission denied" });
     }
-    if (url.pathname === "/rest/v1/listings" && req.method === "GET") {
-      const sel = url.searchParams.get("select") ?? "";
-      const rows = sel.includes("anonymised_id") ? LISTINGS : sel.trim() === "postcode" ? LISTINGS.map((l) => ({ postcode: l.postcode })) : [];
-      return send(res, 200, rows, { "content-range": `0-${Math.max(rows.length - 1, 0)}/${rows.length}` });
+    if (url.pathname === "/rest/v1/rpc/get_vendor_trust_summary") {
+      const l = db.listings.find((x) => x.id === json?.p_listing_id);
+      return send(res, 200, l ? { business_id: l.business_id ?? null, claim_status: "unclaimed", trading_name: l.title, postcode: l.postcode, state: l.state } : null);
+    }
+    const table = /^\/rest\/v1\/([a-z_]+)$/.exec(url.pathname)?.[1];
+    const answer = table ? rest(table, req.method, url.searchParams, req.headers, json, isService) : null;
+    if (answer) {
+      if (req.method !== "GET" && req.method !== "HEAD") writes.push(`${req.method} ${table}`);
+      return send(res, answer.status, answer.body, answer.headers);
     }
     if (url.pathname.startsWith("/rest/v1/")) return send(res, 200, single ? {} : []);
     send(res, 404, { message: "not found" });

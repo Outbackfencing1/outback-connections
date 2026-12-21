@@ -6,6 +6,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { listingHref } from "@/lib/format";
 import ContactBlock from "@/components/detail/ContactBlock";
 import ScrapedNotice from "@/components/detail/ScrapedNotice";
+import IsThisYou from "@/components/detail/IsThisYou";
+import ConfirmedDetails from "@/components/detail/ConfirmedDetails";
+import SampleFencerPage from "@/components/detail/SampleFencerPage";
 import TradeOfferCard from "@/components/detail/TradeOfferCard";
 import EnquiryForm from "@/components/detail/EnquiryForm";
 import ExpiredListingBanner from "@/components/detail/ExpiredListingBanner";
@@ -29,6 +32,9 @@ import {
 import { logEvent } from "@/lib/analytics";
 import { responseLine } from "@/lib/enquiry-outcome";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
+import { confirmedFor } from "@/lib/fencer-store";
+import { isPracticeMode } from "@/lib/practice-mode";
+import { sampleBySlug } from "@/lib/sample-fencers";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +47,9 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  if (isPracticeMode() && sampleBySlug(slug)) {
+    return { title: "Sample fencer", robots: { index: false, follow: false } };
+  }
   const supabase = createClient();
   let { data } = await supabase
     .from("listings")
@@ -112,6 +121,8 @@ export default async function ServiceDetailPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
+  const sample = isPracticeMode() ? sampleBySlug(slug) : null;
+  if (sample) return <SampleFencerPage fencer={sample} />;
   const enquiryNotice = enquiryNoticeFrom(await searchParams);
   const supabase = createClient();
   const { data: userData } = await supabase.auth.getUser();
@@ -200,6 +211,9 @@ export default async function ServiceDetailPage({
       : business?.claim_status === "claimed"
         ? "Claimed by the owner"
         : null;
+  // Our staff rang them and they said yes to what's shown (AGENTS.md rule 1).
+  const confirmed =
+    listing.kind === "service_offering" && !isExpiredOrFilled ? await confirmedFor(supabase, listing.id) : null;
   const responded = responseLine(responseStats as { answered?: number; responded?: number } | null);
 
   // AGENTS.md rule #2 & #3: Unclaimed scraped rows never expose phone/email in
@@ -314,11 +328,6 @@ export default async function ServiceDetailPage({
               ★ Outback Verified
             </span>
           )}
-          {isUnclaimedScraped && (
-            <span className="rounded border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-              Unclaimed Profile — Is this your business? Claim for free
-            </span>
-          )}
           {trustBadge && (
             <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-green-800">
               {trustBadge}
@@ -339,6 +348,8 @@ export default async function ServiceDetailPage({
           ? `Expired ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`
           : `Expires ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`}
       </p>
+
+      {confirmed && <ConfirmedDetails fencer={confirmed} />}
 
       {isExpiredOrFilled ? (
         <ExpiredListingBanner
@@ -434,14 +445,10 @@ export default async function ServiceDetailPage({
                 title={listing.title}
                 sourcePlatform={listing.source_platform}
                 sourceUrl={listing.source_url}
-                businessId={listing.business_id}
-                signedIn={!!viewer}
-                signInRedirect={`/services/listing/${listing.slug}`}
                 listingId={listing.id}
                 sourceUrlKind={sourceUrlKind}
-                contactPhone={null}
-                contactEmail={null}
                 websiteUrl={resolvedWebsite}
+                confirmedOn={confirmed?.confirmed_on ?? null}
               />
             ) : (
               <ContactBlock
@@ -489,6 +496,8 @@ export default async function ServiceDetailPage({
         returnPath={`/services/listing/${listing.slug}`}
         defaultDealType="fencing_service"
         viewerId={viewer?.id ?? null}
+        confirmedByPhoneOn={confirmed?.confirmed_on ?? null}
+        showClaimPrompt={false}
       />
 
       <TradeOfferCard categorySlug={cat?.slug ?? null} placement="listing" />
@@ -502,6 +511,10 @@ export default async function ServiceDetailPage({
           />
           <LegalConcernForm listingId={listing.id} />
         </div>
+      )}
+
+      {isUnclaimedScraped && (
+        <IsThisYou title={listing.title} businessId={listing.business_id} signedIn={!!viewer} />
       )}
     </div>
   );

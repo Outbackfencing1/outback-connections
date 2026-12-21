@@ -23,7 +23,7 @@ const FAQ_SCHEMA_ITEMS = [
   {
     question: "Where do the listings come from?",
     answer:
-      "Entries are either posted directly by business owners and farmers, or compiled from public online business profiles (Facebook, TrueLocal, Google Maps, or the business's own website). Unclaimed profiles carry an Unclaimed Profile badge so owners can claim and manage them for free.",
+      "Entries are either posted directly by business owners and farmers, or compiled from public online business profiles (Facebook, TrueLocal, Google Maps, or the business's own website). Each one says where we found it, and the owner can claim it, fix it or take it down for free from the bottom of its page. Fencers marked Confirmed by phone have been rung by our team.",
   },
   {
     question: "How do I post a listing? Do I have to wait 7 days?",
@@ -70,10 +70,9 @@ export default function FaqPage() {
 
         <Q q="Where do the listings come from?">
           Most entries were found online: on Facebook, TrueLocal, Google Maps
-          or the business&apos;s own website. They carry an{" "}
-          <strong>Unclaimed Profile</strong> badge and say where we found them,
-          because the business didn&apos;t post them. Other listings are posted
-          directly by their owners.
+          or the business&apos;s own website. Their pages say where we found
+          them, because the business didn&apos;t post them. Other listings are
+          posted directly by their owners.
         </Q>
 
         <Q q="I'm a contractor. Is my business on here?">
@@ -126,8 +125,10 @@ export default function FaqPage() {
         </Q>
 
         <Q q="What do the badges mean?">
-          <strong>Unclaimed Profile</strong>: we found the business online and
-          the owner can claim it for free. <strong>Claimed</strong>: the
+          <strong>Confirmed by phone</strong>: we rang the fencer on the date
+          shown and they told us what they do and how far they travel.{" "}
+          <strong>Not confirmed yet</strong>: we found the business online and
+          haven&apos;t spoken to them. <strong>Claimed</strong>: the
           business owner manages the profile. <strong>ABN verified</strong>: we
           matched its 11-digit ABN on the Australian Business Register. Always
           check ABNs at{" "}
