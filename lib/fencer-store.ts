@@ -1,9 +1,9 @@
 // lib/fencer-store.ts
 // Reads for fencers: the confirmed cards on the public pages, and (server only)
-// who to show a farmer who has posted a job. The new tables come from two
-// migrations that may not have been run yet (supabase/migrations/_drafts/
-// confirmed_fencers.sql and fencing_jobs.sql). Until then a read means "nobody
-// confirmed yet", never an error page.
+// who to show a farmer who has posted a job. The tables come from
+// supabase/migrations/20261222025750_confirmed_fencers.sql and
+// 20261222030959_fencing_jobs.sql. On a database without them a read means
+// "nobody confirmed yet", never an error page.
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAuMobile, type AuMobile } from "@/lib/au-mobile";

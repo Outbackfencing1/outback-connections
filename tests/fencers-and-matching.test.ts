@@ -87,9 +87,9 @@ describe("words and dates", () => {
     expect(SKILL_OPTIONS.map((s) => s.slug)).toEqual(FENCE_TYPE_OPTIONS.map((s) => s.slug));
     expect(SKILL_OPTIONS.every((s) => s.label.length > 3 && s.label.length < 32)).toBe(true);
   });
-  it("uses the same skills as the database drafts", () => {
-    for (const f of ["confirmed_fencers", "fencing_jobs"]) {
-      const sql = readFileSync(`supabase/migrations/_drafts/${f}.sql`, "utf8");
+  it("uses the same skills as the database", () => {
+    for (const f of ["20261222025750_confirmed_fencers", "20261222030959_fencing_jobs"]) {
+      const sql = readFileSync(`supabase/migrations/${f}.sql`, "utf8");
       for (const s of SKILL_OPTIONS) expect(sql, `${f} ${s.slug}`).toContain(`'${s.slug}'`);
     }
   });

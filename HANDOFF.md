@@ -44,18 +44,19 @@ privacy page say so.
 **Previews run in practice mode** (`lib/practice-mode.ts`): made-up fencers labelled as samples, and
 the new screens save and send nothing. Old quote forms on real pages there are real.
 
-**Before the new screens can save anything:** apply, in this order, after Josh says yes:
-`_drafts/confirmed_fencers.sql`, then `_drafts/fencing_jobs.sql` (move each up a folder with a
-timestamp in the same commit). Until then `/post/fencing-job` goes to the existing request form,
-`/post/fencer` to the existing offering form, and the fencing page shows the plain list only.
+**Tables: on the live database since 22 Dec, approved by Josh.**
+`20261222025750_confirmed_fencers.sql` and `20261222030959_fencing_jobs.sql`, checked to match what
+ran. All five tables are empty and nothing on `main` uses them yet. Visitors can read
+`confirmed_fencers` only; the other four are service-role only. **So merging this branch switches the
+new screens on straight away**: there is no other step. Undo notes are at the top of each file.
 
 **Done on the live database on 22 Dec, approved by Josh:** 238 active listings due to expire by
 18 Jan got 90 more days (235 found online, 3 owner-posted). Nothing else was changed. The next
 listing expires on 24 Mar 2027.
 
-**Tested:** unit tests, both SQL drafts on a throwaway Postgres, and the whole path in a browser
-against `scripts/fake-supabase`. Not tested: a real phone opening its messages app, an email to
-Daryl, and the drafts on the hosted database. Two older checks in
+**Tested:** unit tests, both migrations on a throwaway Postgres, who can read and write the live
+tables, and the whole path in a browser against `scripts/fake-supabase`. Not tested: a real phone
+opening its messages app, an email to Daryl, and saving a job in the live tables. Two older checks in
 `scripts/fake-supabase/usability.spec.ts` fail because they expect the wording and hidden sections
 from before 17 Oct; this branch didn't touch either page.
 

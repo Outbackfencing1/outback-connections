@@ -80,7 +80,7 @@ test("honesty: a fencer who isn't confirmed says so and never shows a contact bl
   await expect(page.getByRole("heading", { name: "Listed from public information. Is this you?" })).toBeVisible();
 });
 
-// Until the database step is run these bounce to the existing forms.
+// On a database without the fencing tables these bounce to the existing forms.
 test("post a fencing job, and add yourself: open without signing in", async ({ page }) => {
   for (const [path, button, old] of [
     ["/post/fencing-job", "Show me the best three", /\/signin\?next=|\/post\/service\/request/],

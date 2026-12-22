@@ -1,8 +1,8 @@
 -- ============================================================
--- DRAFT: NOT APPLIED. Fencing jobs and who was picked for them
+-- Fencing jobs and who was picked for them
 -- ============================================================
--- Kept in _drafts/ so it is not part of the apply chain. Needs
--- confirmed_fencers.sql first.
+-- Approved by Josh and applied to the live project on 22 Dec 2026.
+-- Needs confirmed_fencers first.
 --
 -- A farmer says what they need, where, how many metres and when. No account and
 -- no phone number. We show the best three fencers, and the farmer texts them

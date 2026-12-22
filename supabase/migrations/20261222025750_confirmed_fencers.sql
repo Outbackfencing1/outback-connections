@@ -1,9 +1,8 @@
 -- ============================================================
--- DRAFT: NOT APPLIED. Confirmed fencers
+-- Confirmed fencers
 -- ============================================================
--- Kept in _drafts/ so it is not part of the apply chain. To apply: Josh says
--- yes, the file moves up one folder with a timestamp, and it runs once.
--- Apply BEFORE fencing_jobs.sql.
+-- Approved by Josh and applied to the live project on 22 Dec 2026.
+-- Goes BEFORE fencing_jobs.
 --
 -- A fencer is confirmed when they answer a farmer's job from their own private
 -- link, or add themselves. Nobody here rings them, and there is no password.
