@@ -515,7 +515,10 @@ export async function submitClaim(
     claimant_email: user.email ?? null,
     role: (details?.role ?? "Owner / Director").trim().slice(0, 80),
     phone: (details?.phone ?? "").trim().slice(0, 40) || null,
-    abn: cleanAbn,
+    // approve_claim treats evidence.abn as checked, so only a confirmed one
+    // goes there. The other key is for the reviewer to look up.
+    abn: abrIsActive ? cleanAbn : null,
+    abn_unconfirmed: abrIsActive ? null : cleanAbn,
     abr_entity_name: abrEntityName,
     note: (details?.note ?? "").trim().slice(0, 500) || null,
     phone_matches_file: decision.phoneMatchesFile,
@@ -546,8 +549,9 @@ export async function submitClaim(
   if (decision.autoApprove && admin) {
     const { error: rpcErr } = await admin.rpc("auto_approve_verified_claim", {
       p_claim_id: insertedClaim.id,
-      p_abn: cleanAbn,
-      p_abn_entity_name: abrEntityName,
+      // Only an ABN the register confirmed may mark the business ABN-checked.
+      p_abn: abrIsActive ? cleanAbn : null,
+      p_abn_entity_name: abrIsActive ? abrEntityName : null,
     });
     if (!rpcErr) {
       autoApproved = true;
@@ -573,7 +577,7 @@ export async function submitClaim(
       `Claimant Email: ${user.email ?? "(unknown)"}`,
       `Role at Business: ${evidencePayload.role}`,
       `Submitted Phone: ${evidencePayload.phone ?? "—"} (On file: ${bizContactPhone ?? "—"} · Match: ${decision.phoneMatchesFile ? "YES" : "No"})`,
-      `Submitted ABN: ${cleanAbn ?? "—"}${abrEntityName ? ` (${abrEntityName})` : ""}`,
+      `Submitted ABN: ${cleanAbn ?? "—"}${abrEntityName ? ` (${abrEntityName})` : cleanAbn ? " (NOT confirmed: the register couldn't be reached)" : ""}`,
       `Verification Method: ${decision.method} — ${decision.reason}`,
       `Note: ${evidencePayload.note ?? "(none)"}`,
       ``,

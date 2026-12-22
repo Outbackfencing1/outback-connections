@@ -254,6 +254,39 @@ describe("lib/trust business claim ownership auto-verification (Scamwatch aligne
     expect(unstatedDomain.domainMatchesFile).toBe(true);
   });
 
+  it("does NOT auto-approve someone who only shares an email domain with the business", () => {
+    const base = {
+      claimantEmailVerified: true,
+      businessName: "Dubbo Rural Contracting",
+      businessPhone: "0428 637 315",
+      businessAbn: null,
+    };
+    for (const domain of ["westnet.com.au", "iinet.net.au", "tpg.com.au", "bigpond.com.au", "small-provider.net.au"]) {
+      const neighbour = evaluateClaimAutoVerification({
+        ...base,
+        claimantEmail: `stranger@${domain}`,
+        businessEmail: `owner@${domain}`,
+        businessWebsite: null,
+      });
+      expect(neighbour.autoApprove, domain).toBe(false);
+      const owner = evaluateClaimAutoVerification({
+        ...base,
+        claimantEmail: `owner@${domain}`,
+        businessEmail: `owner@${domain}`,
+        businessWebsite: null,
+      });
+      expect(owner.autoApprove, domain).toBe(true);
+    }
+    // A page hosted on a shared site doesn't make that site theirs.
+    const hosted = evaluateClaimAutoVerification({
+      ...base,
+      claimantEmail: "stranger@westnet.com.au",
+      businessEmail: null,
+      businessWebsite: "https://www.westnet.com.au/~dubborural",
+    });
+    expect(hosted.autoApprove).toBe(false);
+  });
+
   it("never auto-approves on typed details, whatever combination is entered", () => {
     const everythingTyped = evaluateClaimAutoVerification({
       claimantEmail: "impostor@gmail.com",

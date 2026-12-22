@@ -16,7 +16,7 @@ import { NOTIFICATION_TO, buildHtmlFooter, buildTextFooter, escapeHtml, sendEmai
 import { listingHref } from "@/lib/format";
 import { logEvent } from "@/lib/analytics";
 import { regionsForPostcodes } from "@/lib/regions";
-import { resolveEnquiryDelivery, validateEnquiry } from "@/lib/enquiries";
+import { resolveEnquiryDelivery, teamCopyRouting, validateEnquiry } from "@/lib/enquiries";
 import { formatFencingJobSpecSummary } from "@/lib/fencing-job";
 import type { EnquiryFailureCode } from "@/lib/enquiry-fallback";
 
@@ -45,6 +45,30 @@ async function requestMeta(): Promise<{ ip: string | null; ua: string | null }> 
     return { ip: ip || null, ua: h.get("user-agent") || null };
   } catch {
     return { ip: null, ua: null };
+  }
+}
+
+// A claimed business may have no email on its listing yet (we don't publish
+// the one we found), so fall back to the owner's profile, then their
+// confirmed sign-in email.
+async function ownerEmail(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  ownerId: string | null
+): Promise<string | null> {
+  if (!ownerId) return null;
+  try {
+    const { data: profile } = await admin
+      .from("user_profiles")
+      .select("contact_email")
+      .eq("user_id", ownerId)
+      .maybeSingle();
+    if (profile?.contact_email) return profile.contact_email as string;
+    const { data: account } = await admin.auth.admin.getUserById(ownerId);
+    return account?.user?.email_confirmed_at ? account.user.email ?? null : null;
+  } catch (e) {
+    // The request is already saved; the team copy will say to forward it.
+    console.error("[enquiry] owner email lookup failed:", e);
+    return null;
   }
 }
 
@@ -225,44 +249,14 @@ async function processVerifiedEnquiry({
 
   const failureNotes: string[] = [];
 
-  // Team copy: always. This is the queue's inbox mirror.
-  const teamText = [
-    `New enquiry ${reference} for ${listing.title} (${claimed ? "claimed" : "UNCLAIMED, forward it"}).`,
-    ``,
-    `From: ${validated.name}`,
-    ...contactLines,
-    ``,
-    `Message:`,
-    validated.message,
-    ``,
-    `Listing: ${BASE_URL}${listingPath}`,
-    `Queue: ${BASE_URL}/dashboard/admin/enquiries`,
-  ].join("\n");
-  try {
-    const teamSent = await sendEmail({
-      to: NOTIFICATION_TO,
-      subject: `Enquiry ${reference}: ${listing.title}${claimed ? "" : " (forward)"}`,
-      text: teamText,
-      html: `<pre style="font-family:-apple-system,system-ui,sans-serif;white-space:pre-wrap;">${escapeHtml(teamText)}</pre>`,
-      replyTo: validated.email ?? undefined,
-    });
-    if (!teamSent.ok) {
-      failureNotes.push(
-        teamSent.reason === "no_api_key"
-          ? "[auto] Team email not sent (mail key unset) — check queue."
-          : "[auto] Team notification email failed — check queue."
-      );
-    }
-  } catch (e) {
-    console.error("[enquiry] team email failed:", e);
-    failureNotes.push("[auto] Team notification email failed — check queue.");
-  }
-
-  // Direct to the business only when the owner controls the record and has a
-  // contact email (on the listing or on their claimed business profile).
-  // Everything else is forwarded by a person.
+  // Direct to the business only when the owner controls the record: the email
+  // on the listing or their claimed business, else the owner's own profile or
+  // confirmed sign-in email. Everything else is forwarded by a person.
   let direct = false;
-  if (claimed && recipientEmail) {
+  const businessEmail = claimed
+    ? recipientEmail || (await ownerEmail(admin, listing.user_id ?? biz?.claimed_by ?? null))
+    : null;
+  if (businessEmail) {
     const why = `Someone used the "Get a quote" form on your Outback Connections listing "${listing.title}".`;
     const footer = { reference, whyAreYouGettingThis: why };
     const bodyText = [
@@ -286,7 +280,7 @@ async function processVerifiedEnquiry({
 Your listing: <a href="${BASE_URL}${listingPath}">${BASE_URL}${listingPath}</a></p>`;
     try {
       const sent = await sendEmail({
-        to: recipientEmail,
+        to: businessEmail,
         subject: `Quote request from ${validated.name} via Outback Connections`,
         text: bodyText + buildTextFooter(footer),
         html: `<div style="font-family:-apple-system,system-ui,sans-serif;max-width:600px;margin:0 auto;padding:16px;color:#111;line-height:1.5;">${bodyHtml}${buildHtmlFooter(footer)}</div>`,
@@ -305,6 +299,41 @@ Your listing: <a href="${BASE_URL}${listingPath}">${BASE_URL}${listingPath}</a><
       console.error("[enquiry] business email failed:", e);
       failureNotes.push("[auto] Direct email to contractor failed — forward manually.");
     }
+  }
+
+  // Team copy: always. This is the queue's inbox mirror. Sent last so it can say
+  // whether a person still has to pass the request on.
+  const routing = teamCopyRouting({ claimed, emailedBusiness: direct });
+  const teamText = [
+    `New enquiry ${reference} for ${listing.title} (${routing.status}).`,
+    ``,
+    `From: ${validated.name}`,
+    ...contactLines,
+    ``,
+    `Message:`,
+    validated.message,
+    ``,
+    `Listing: ${BASE_URL}${listingPath}`,
+    `Queue: ${BASE_URL}/dashboard/admin/enquiries`,
+  ].join("\n");
+  try {
+    const teamSent = await sendEmail({
+      to: NOTIFICATION_TO,
+      subject: `Enquiry ${reference}: ${listing.title}${routing.subjectSuffix}`,
+      text: teamText,
+      html: `<pre style="font-family:-apple-system,system-ui,sans-serif;white-space:pre-wrap;">${escapeHtml(teamText)}</pre>`,
+      replyTo: validated.email ?? undefined,
+    });
+    if (!teamSent.ok) {
+      failureNotes.push(
+        teamSent.reason === "no_api_key"
+          ? "[auto] Team email not sent (mail key unset) — check queue."
+          : "[auto] Team notification email failed — check queue."
+      );
+    }
+  } catch (e) {
+    console.error("[enquiry] team email failed:", e);
+    failureNotes.push("[auto] Team notification email failed — check queue.");
   }
 
   if (failureNotes.length > 0) {

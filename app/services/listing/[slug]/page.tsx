@@ -27,9 +27,9 @@ import {
   socialMeta,
 } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
+import { publicBusinessContact } from "@/lib/trust";
 import { responseLine } from "@/lib/enquiry-outcome";
 import { ENQUIRY_ANCHOR, enquiryNoticeFrom } from "@/lib/enquiry-fallback";
-import { resolvePublicContactVisibility } from "@/lib/trust";
 
 export const dynamic = "force-dynamic";
 
@@ -76,12 +76,6 @@ export async function generateMetadata({
   }
   const cat = Array.isArray(data.category) ? data.category[0] : data.category;
   const biz = Array.isArray(data.business) ? data.business[0] : data.business;
-  const contactVis = resolvePublicContactVisibility({
-    dataSource: data.data_source,
-    claimStatus: biz?.claim_status,
-    userId: (data as { user_id?: string | null }).user_id,
-    claimedBy: (biz as { claimed_by?: string | null } | null)?.claimed_by,
-  });
   const title = buildTitle({
     listingTitle: data.title,
     categoryLabel: cat?.label ?? "Services",
@@ -98,7 +92,7 @@ export async function generateMetadata({
       suburb: biz?.suburb ?? null,
       state: data.state,
       postcode: data.postcode,
-      unclaimed: contactVis.isUnclaimedDirectoryListing,
+      unclaimed: data.data_source === "scraped" && !publicBusinessContact(biz).ownerControlled,
     });
   } else {
     description = buildDescription(data.description);
@@ -132,7 +126,7 @@ export default async function ServiceDetailPage({
       data_source, source_platform, source_url, business_id, metadata,
       contact_email, contact_phone, contact_best_time,
       category:categories(slug, label),
-      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb),
       service_details(direction, rate_type, rate_amount, travel_willingness)
     `;
 
@@ -200,37 +194,23 @@ export default async function ServiceDetailPage({
   const business = Array.isArray(listing.business)
     ? listing.business[0]
     : listing.business;
-
-  const contactVis = resolvePublicContactVisibility({
-    dataSource: listing.data_source,
-    sourcePlatform: listing.source_platform,
-    claimStatus: business?.claim_status,
-    userId: listing.user_id,
-    claimedBy: (business as { claimed_by?: string | null } | null)?.claimed_by,
-    contactPhone: listing.contact_phone || business?.contact_phone,
-    contactEmail: listing.contact_email || business?.contact_email,
-    websiteUrl: business?.website_url,
-  });
-
-  const isUnclaimedScraped = contactVis.isUnclaimedDirectoryListing;
+  const publicContact = publicBusinessContact(business);
+  const isUnclaimedScraped =
+    listing.data_source === "scraped" && !publicContact.ownerControlled;
+  const trustBadge = publicContact.ownerControlled ? "Claimed by the owner" : null;
   const responded = responseLine(responseStats as { answered?: number; responded?: number } | null);
 
-  // Unclaimed directory rows never expose phone/email in public HTML or JSON-LD;
-  // only owner-claimed businesses or signed-in viewers on member-posted listings see direct phone/email.
-  const publicBusinessPhone = contactVis.publicPhone;
-  const resolvedPhone = isUnclaimedScraped
-    ? null
-    : viewer
-      ? listing.contact_phone || contactVis.publicPhone
-      : contactVis.publicPhone;
-  const resolvedEmail = isUnclaimedScraped
-    ? null
-    : viewer
-      ? listing.contact_email || contactVis.publicEmail
-      : contactVis.publicEmail;
-  const resolvedWebsite = contactVis.publicWebsite;
+  // AGENTS.md rule #2 & #3: Unclaimed scraped rows never expose phone/email in
+  // public HTML or JSON-LD; only owner-claimed businesses or signed-in viewers
+  // on member-posted listings see direct phone/email.
+  const canSeePosterContact = !!viewer && !isUnclaimedScraped;
+  const resolvedPhone =
+    (canSeePosterContact ? listing.contact_phone : null) || publicContact.phone;
+  const resolvedEmail =
+    (canSeePosterContact ? listing.contact_email : null) || publicContact.email;
+  const resolvedWebsite = business?.website_url || null;
   const resolvedSuburb = business?.suburb || null;
-  const phoneDigits = contactVis.publicPhoneHref;
+  const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
 
   const displayDescription = formatListingDescription({
     description: listing.description,
@@ -282,7 +262,7 @@ export default async function ServiceDetailPage({
         postcode: listing.postcode,
         suburb: resolvedSuburb,
         state: listing.state,
-        telephone: !isExpiredOrFilled && !isUnclaimedScraped ? publicBusinessPhone : null,
+        telephone: !isExpiredOrFilled ? publicContact.phone : null,
         geoLat: business?.geo_lat ?? null,
         geoLng: business?.geo_lng ?? null,
         category: cat?.label ?? null,
@@ -317,24 +297,20 @@ export default async function ServiceDetailPage({
 
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{listing.title}</h1>
-        <span className="flex shrink-0 flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           {isExpiredOrFilled && (
             <span className="rounded-full bg-amber-900 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-white">
               Archived / Expired
             </span>
           )}
-          {business?.outback_verified && (
-            <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
-              ★ Outback Verified
+          {isUnclaimedScraped && (
+            <span className="rounded border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+              Unclaimed Profile — Is this your business? Claim for free
             </span>
           )}
-          {contactVis.isOwnerConfirmed ? (
-            <span className="rounded bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800">
-              ✓ Claimed by the business
-            </span>
-          ) : (
-            <span className="rounded border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-              {contactVis.ownershipBadgeLabel}
+          {trustBadge && (
+            <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-green-800">
+              {trustBadge}
             </span>
           )}
           <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-neutral-700">
@@ -387,7 +363,7 @@ export default async function ServiceDetailPage({
                   📞 Call {resolvedPhone}
                 </a>
               )}
-              {!isUnclaimedScraped && phoneDigits && contactVis.canSms && (
+              {!isUnclaimedScraped && phoneDigits && /^(\+?614|04)\d{8}$/.test(phoneDigits) && (
                 <a
                   href={`sms:${phoneDigits}?body=${encodeURIComponent(
                     `Hi ${listing.title}, saw your listing on Outback Connections (${listing.postcode}) — are you available for a quote?`

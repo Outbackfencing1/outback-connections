@@ -26,6 +26,20 @@ export type EnquiryValidation =
   | { ok: true; value: EnquiryValue; honeypot: boolean }
   | { ok: false; errors: Record<string, string> };
 
+/** How the team's copy describes a request, from what actually happened. */
+export function teamCopyRouting(params: { claimed: boolean; emailedBusiness: boolean }): {
+  status: string;
+  subjectSuffix: string;
+} {
+  if (params.emailedBusiness) return { status: "claimed, emailed to the business", subjectSuffix: "" };
+  return {
+    status: params.claimed
+      ? "claimed, but NOT emailed to the business, forward it"
+      : "UNCLAIMED, forward it",
+    subjectSuffix: " (forward)",
+  };
+}
+
 const t = (v: string | undefined | null): string => (v ?? "").trim();
 
 /**
@@ -33,8 +47,8 @@ const t = (v: string | undefined | null): string => (v ?? "").trim();
  *
  * A farmer's details go straight to a business only when its owner controls
  * the record: they posted the listing themselves (`manual`) or an approved
- * claim linked it to their account (`claimed`, or `claimed_by` set on the
- * business). `abn_verified` and `trusted` are things staff can set on a row
+ * claim linked it to their account (`claimed`, or `claimed_by` set on a
+ * business that isn't back to `unclaimed`). `abn_verified` and `trusted` are things staff can set on a row
  * nobody has claimed, so on their own they are NOT ownership, and any email
  * on such a business is one we found online. Those enquiries wait for a
  * person to forward (AGENTS.md rule 3).
@@ -52,8 +66,10 @@ export function resolveEnquiryDelivery(params: {
   } | null;
 }): { claimed: boolean; recipientEmail: string | null } {
   const biz = params.business ?? null;
+  // A status alone isn't ownership: when an owner deletes their account the
+  // business keeps its row but has nobody behind it.
   const businessOwnerClaimed =
-    !!biz && (Boolean(biz.claimed_by) || biz.claim_status === "claimed");
+    !!biz && Boolean(biz.claimed_by) && biz.claim_status !== "unclaimed";
   const ownerPosted =
     params.listingDataSource === "manual" || params.listingDataSource === "claimed";
   const claimed = ownerPosted || businessOwnerClaimed;

@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requestTimestamp } from "@/lib/request-time";
 import { isEligiblePublishedJobListing } from "@/lib/work-board";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
+import { isDirectoryCheckNote } from "@/lib/directory-renewal";
 import {
   ALI_DAILY_SCHEDULE,
   ALI_STARTER_QUEUE,
@@ -193,7 +194,10 @@ export default async function DashboardPage() {
       });
     }).length;
 
-    const outreachRows = (outreachRes.data ?? []) as unknown as RawOutreachEventRow[];
+    // Directory checks aren't outreach, so the scoreboard leaves them out.
+    const outreachRows = ((outreachRes.data ?? []) as unknown as RawOutreachEventRow[]).filter(
+      (e) => !isDirectoryCheckNote(e.note)
+    );
     const outreachToday = classifyAndDeduplicateOutreachEvents(
       outreachRows.filter((e) => e.created_at >= timeWindows.todayStartIso),
       aliUserIds,

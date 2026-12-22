@@ -23,7 +23,7 @@ const ABOUT_FAQS = [
   {
     question: "Who sees enquiries sent through Outback Connections?",
     answer:
-      "Direct phone, SMS, and email links connect you straight to the contractor. Quote forms on claimed listings go directly to that business. Quote forms on unclaimed listings are forwarded by our team in Orange to that specific business only — never sold or broadcast to competing contractors.",
+      "Phone, SMS, and email links show only where the owner has claimed the profile and added them, and go straight to that contractor. Quote forms on claimed listings go directly to that business. Quote forms on unclaimed listings are forwarded by our team in Orange to that specific business only — never sold or broadcast to competing contractors.",
   },
   {
     question: "Why is Outback Connections free?",
@@ -76,9 +76,10 @@ export default function AboutPage() {
         </p>
         <ul className="list-disc space-y-2 pl-6 text-neutral-800">
           <li>
-            <strong>1-click Call, SMS &amp; Email buttons:</strong> Go straight
-            from your phone or computer to the contractor&apos;s published
-            business number or email.
+            <strong>Call, SMS &amp; Email buttons:</strong> Shown only where the
+            owner has claimed the business and put those details on their
+            profile. They go straight from your phone or computer to that
+            business.
           </li>
           <li>
             <strong>Quote form on an Owner-Confirmed (Claimed) listing:</strong>{" "}

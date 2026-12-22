@@ -13,7 +13,7 @@ export default function Footer() {
             We disclose this upfront, on every page.
           </p>
           <p className="text-xs text-neutral-600">
-            <strong>Who sees enquiries:</strong> Direct phone, SMS, and email buttons connect you straight to the business. Quote requests on claimed profiles go directly to that business; quote requests on unclaimed entries are forwarded by our Orange team to that specific business only (never sold or broadcast to competitors).{" "}
+            <strong>Who sees enquiries:</strong> Phone, SMS, and email buttons show only where the owner has claimed the profile and added them, and go straight to that business. Quote requests on claimed profiles go directly to that business; quote requests on unclaimed entries are forwarded by our Orange team to that specific business only (never sold or broadcast to competitors).{" "}
             <Link href="/about" className="underline hover:text-neutral-900">
               How it works →
             </Link>
@@ -32,7 +32,7 @@ export default function Footer() {
               <li><Link href="/jobs" className="hover:text-neutral-900">Work &amp; Skills Board</Link></li>
               <li><Link href="/sale" className="hover:text-neutral-900">Livestock, Harvest &amp; Gear</Link></li>
               <li><Link href="/freight" className="hover:text-neutral-900">Freight &amp; Backloads</Link></li>
-              <li><Link href="/profiles" className="hover:text-neutral-900">Trusted People &amp; Vendors</Link></li>
+              <li><Link href="/profiles" className="hover:text-neutral-900">People &amp; Vendors</Link></li>
               <li><Link href="/guides/orange-fencing" className="hover:text-neutral-900">Orange Fencing Guide (Free)</Link></li>
               <li><Link href="/post/job?direction=available_for_work" className="hover:text-neutral-900">List your skills</Link></li>
               <li><Link href="/post" className="hover:text-neutral-900">Post a listing</Link></li>

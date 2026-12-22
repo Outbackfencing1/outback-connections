@@ -15,6 +15,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
 import { evaluateJobListingEligibility } from "@/lib/work-board";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
+import { isDirectoryCheckNote } from "@/lib/directory-renewal";
 import {
   ALI_DAILY_SCHEDULE,
   ALI_FALLBACK_LADDER,
@@ -289,7 +290,10 @@ export default async function HubGrowthQueuePage() {
   }
 
   // Classify & deduplicate outreach events for Today (Sydney) and This Week (Sydney)
-  const allOutreach7d = (outreachWeekRes.data ?? []) as unknown as RawOutreachEventRow[];
+  // Looking at a web page isn't outreach (directory checks), so it doesn't count here.
+  const allOutreach7d = ((outreachWeekRes.data ?? []) as unknown as RawOutreachEventRow[]).filter(
+    (e) => !isDirectoryCheckNote(e.note)
+  );
   const outreachThisWeekRows = allOutreach7d.filter(
     (e) => e.created_at >= timeWindows.weekStartIso
   );

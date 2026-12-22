@@ -24,8 +24,8 @@ import {
   breadcrumbJsonLd,
 } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
+import { publicBusinessContact } from "@/lib/trust";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
-import { resolvePublicContactVisibility } from "@/lib/trust";
 import {
   canEmitJobPostingJsonLd,
   evaluateJobListingEligibility,
@@ -122,7 +122,7 @@ export default async function JobDetailPage({
       data_source, source_platform, source_url, business_id, metadata,
       contact_email, contact_phone, contact_best_time,
       category:categories(slug, label, pillar),
-      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb),
       job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
     `;
 
@@ -143,7 +143,7 @@ export default async function JobDetailPage({
         data_source, source_platform, source_url, business_id, metadata,
         contact_email, contact_phone, contact_best_time,
         category:categories(slug, label, pillar),
-        business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+        business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb),
         job_details(work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided)
       `
       )
@@ -187,37 +187,23 @@ export default async function JobDetailPage({
     : listing.job_details) as JobDetail | null;
   const cat = Array.isArray(listing.category) ? listing.category[0] : listing.category;
   const biz = Array.isArray(listing.business) ? listing.business[0] : listing.business;
-
+  const publicContact = publicBusinessContact(biz);
   const isScraped = listing.data_source === "scraped";
   const isSyndicated = isScraped && listing.source_platform === "adzuna";
-  const isWorkerProfile = detail?.direction === "available_for_work";
-
-  const contactVis = resolvePublicContactVisibility({
-    dataSource: listing.data_source,
-    sourcePlatform: listing.source_platform,
-    claimStatus: biz?.claim_status,
-    userId: listing.user_id,
-    claimedBy: (biz as { claimed_by?: string | null } | null)?.claimed_by,
-    contactPhone: listing.contact_phone || biz?.contact_phone,
-    contactEmail: listing.contact_email || biz?.contact_email,
-    websiteUrl: biz?.website_url,
-  });
-
-  const isUnclaimedScraped = contactVis.isUnclaimedDirectoryListing;
-  const publicBusinessPhone = contactVis.publicPhone;
-  const resolvedPhone = isUnclaimedScraped
-    ? null
-    : viewer
-      ? listing.contact_phone || contactVis.publicPhone
-      : contactVis.publicPhone;
-  const resolvedEmail = isUnclaimedScraped
-    ? null
-    : viewer
-      ? listing.contact_email || contactVis.publicEmail
-      : contactVis.publicEmail;
-  const resolvedWebsite = contactVis.publicWebsite;
+  const isUnclaimedScraped =
+    isScraped && !isSyndicated && !publicContact.ownerControlled;
+  // Rule 2: a scraped contact is never shown, signed in or not. A contact the
+  // poster typed in is for signed-in users only.
+  const canSeePosterContact = !!viewer && !isUnclaimedScraped && !isSyndicated;
+  const resolvedPhone =
+    (canSeePosterContact ? listing.contact_phone : null) || publicContact.phone;
+  const resolvedEmail =
+    (canSeePosterContact ? listing.contact_email : null) || publicContact.email;
+  const resolvedWebsite = biz?.website_url || null;
   const resolvedSuburb = biz?.suburb || null;
-  const phoneDigits = contactVis.publicPhoneHref;
+  const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
+
+  const isWorkerProfile = detail?.direction === "available_for_work";
 
   const jobEligibility = evaluateJobListingEligibility({
     title: listing.title,
@@ -276,39 +262,40 @@ export default async function JobDetailPage({
     isWorkerProfile,
     eligibleAsVacancy: jobEligibility.eligibleAsVacancyOrWorkerPost,
   });
-  const primaryLd =
-    !emitJobPosting
-      ? isScraped
-        ? localBusinessJsonLd({
-            name: listing.title,
-            postcode: listing.postcode,
-            suburb: resolvedSuburb,
-            state: listing.state,
-            telephone: !isExpiredOrFilled && !isUnclaimedScraped ? publicBusinessPhone : null,
-            geoLat: biz?.geo_lat ?? null,
-            geoLng: biz?.geo_lng ?? null,
-            category: cat?.label ?? null,
-            categorySlug: cat?.slug ?? null,
-            url: pageUrl,
-          })
-        : null
-      : isExpiredOrFilled
-        ? null
-        : jobPostingJsonLd({
-            title: listing.title,
-            description: displayDescription,
-            postcode: listing.postcode,
-            suburb: resolvedSuburb,
-            state: listing.state,
-            createdAt: listing.created_at,
-            expiresAt: listing.expires_at,
-            workType: detail?.work_type ?? null,
-            payType: detail?.pay_type ?? null,
-            payAmount: detail?.pay_amount ?? null,
-            hiringOrganizationName: companyName,
-            baseUrl: BASE_URL,
-            slug: listing.slug,
-          });
+  const primaryLd = isSyndicated || isWorkerProfile
+    ? null
+    : !emitJobPosting
+    ? isScraped
+      ? localBusinessJsonLd({
+          name: listing.title,
+          postcode: listing.postcode,
+          suburb: resolvedSuburb,
+          state: listing.state,
+          telephone: !isExpiredOrFilled ? publicContact.phone : null,
+          geoLat: biz?.geo_lat ?? null,
+          geoLng: biz?.geo_lng ?? null,
+          category: cat?.label ?? null,
+          categorySlug: cat?.slug ?? null,
+          url: pageUrl,
+        })
+      : null
+    : isExpiredOrFilled
+    ? null
+    : jobPostingJsonLd({
+        title: listing.title,
+        description: displayDescription,
+        postcode: listing.postcode,
+        suburb: resolvedSuburb,
+        state: listing.state,
+        createdAt: listing.created_at,
+        expiresAt: listing.expires_at,
+        workType: detail?.work_type ?? null,
+        payType: detail?.pay_type ?? null,
+        payAmount: detail?.pay_amount ?? null,
+        hiringOrganizationName: companyName,
+        baseUrl: BASE_URL,
+        slug: listing.slug,
+      });
 
   const jsonLdBlocks = [
     ...(primaryLd ? [primaryLd] : []),
@@ -362,26 +349,10 @@ export default async function JobDetailPage({
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
           {listing.title}
         </h1>
-        <span className="flex shrink-0 flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           {isExpiredOrFilled && (
             <span className="rounded-full bg-amber-900 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-white">
               Archived / Expired
-            </span>
-          )}
-          {biz?.outback_verified && (
-            <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
-              ★ Outback Verified
-            </span>
-          )}
-          {!isSyndicated && (
-            <span
-              className={`rounded px-2.5 py-0.5 text-xs font-medium ${
-                contactVis.isOwnerConfirmed
-                  ? "bg-green-100 text-green-800"
-                  : "border border-amber-200 bg-amber-50 text-amber-900"
-              }`}
-            >
-              {contactVis.ownershipBadgeLabel}
             </span>
           )}
           {!jobEligibility.eligibleAsVacancyOrWorkerPost ? (
@@ -440,7 +411,7 @@ export default async function JobDetailPage({
                 📞 Call {resolvedPhone}
               </a>
             )}
-            {phoneDigits && contactVis.canSms && (
+            {phoneDigits && /^(\+?614|04)\d{8}$/.test(phoneDigits) && (
               <a
                 href={`sms:${phoneDigits}?body=${encodeURIComponent(
                   `Hi ${listing.title}, saw your listing on Outback Connections (${listing.postcode}) — are you available?`
@@ -527,8 +498,8 @@ export default async function JobDetailPage({
                 signedIn={!!viewer}
                 signInRedirect={`/jobs/${listing.slug}`}
                 listingId={listing.id}
-                contactPhone={null}
-                contactEmail={null}
+                contactPhone={resolvedPhone}
+                contactEmail={resolvedEmail}
                 websiteUrl={resolvedWebsite}
               />
             ) : (

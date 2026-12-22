@@ -46,9 +46,9 @@ export default async function ServicesLandingPage() {
     .select(
       `
       id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
-      user_id, business_id, data_source, source_platform, source_url, contact_phone, contact_email,
+      user_id, business_id, data_source, source_platform, source_url,
       category:categories(slug, label),
-      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, outback_verified)
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb)
     `
     )
     .in("kind", ["service_offering", "service_request"])
@@ -152,9 +152,6 @@ export default async function ServicesLandingPage() {
                     category: Array.isArray(l.category) ? l.category[0] ?? null : l.category,
                     data_source: l.data_source,
                     source_platform: l.source_platform,
-                    contact_phone: l.contact_phone,
-                    contact_email: l.contact_email,
-                    business_claim_status: biz?.claim_status ?? null,
                     business: biz,
                   }}
                 />

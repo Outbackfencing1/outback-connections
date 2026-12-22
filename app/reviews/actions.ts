@@ -248,8 +248,7 @@ export async function submitQuickVouch(formData: FormData): Promise<void> {
   const reviewerName =
     reviewerProfile?.trading_name ||
     reviewerProfile?.display_name ||
-    (user.email ? user.email.split("@")[0] : "Verified Member") ||
-    "Verified Member";
+    "Outback Connections member";
 
   // Check if reviewer already vouched for this target without a listing or on this listing
   let existingQuery = admin

@@ -1,12 +1,12 @@
 // components/browse/ListingCard.tsx — server component, used by all browse
-// pages. Shows 1-click direct Call / SMS / Email / Website buttons ONLY when
-// contact details are confirmed by the business owner or member, and routes
-// unclaimed public directory records via Outback Connections.
+// pages. Shows Call / SMS / Email buttons only for a business whose owner has
+// claimed it. Scraped contacts stay private, and contacts typed into a posting
+// form are for signed-in users on the listing page.
 import Link from "next/link";
 import { ENQUIRY_ANCHOR } from "@/lib/enquiry-fallback";
 import { kindLabel, listingHref, relativeTime, teaser } from "@/lib/format";
 import { formatListingDescription } from "@/lib/seo";
-import { resolvePublicContactVisibility } from "@/lib/trust";
+import { formatPhoneHref, isAustralianMobile, publicBusinessContact } from "@/lib/trust";
 import { formatJobRate, jobDirectionBadge, ticketLabel, travelRadiusLabel } from "@/lib/work-board";
 
 type BusinessBrief = {
@@ -16,7 +16,6 @@ type BusinessBrief = {
   contact_email?: string | null;
   website_url?: string | null;
   suburb?: string | null;
-  outback_verified?: boolean | null;
 };
 
 type Listing = {
@@ -32,12 +31,8 @@ type Listing = {
   category: { slug: string; label: string } | null;
   data_source?: string | null;
   source_platform?: string | null;
-  business_claim_status?: string | null;
-  contact_phone?: string | null;
-  contact_email?: string | null;
   website_url?: string | null;
   suburb?: string | null;
-  outback_verified?: boolean | null;
   business?: BusinessBrief | null;
   job_meta?: {
     direction?: string | null;
@@ -62,39 +57,19 @@ const WORK_TYPE_LABELS: Record<string, string> = {
 };
 
 export default function ListingCard({ listing }: { listing: Listing }) {
-  const claimStatus =
-    listing.business_claim_status ?? listing.business?.claim_status ?? null;
+  const contact = publicBusinessContact(listing.business);
   const isSyndicated =
     listing.data_source === "scraped" && listing.source_platform === "adzuna";
+  const isScraped =
+    listing.data_source === "scraped" && !isSyndicated && !contact.ownerControlled;
+  const trustBadge = contact.ownerControlled ? "✓ Owner confirmed" : null;
 
-  const rawPhone = listing.contact_phone || listing.business?.contact_phone || null;
-  const rawEmail = listing.contact_email || listing.business?.contact_email || null;
-  const rawWebsite = listing.website_url || listing.business?.website_url || null;
+  const phone = contact.phone;
+  const phoneHref = formatPhoneHref(phone);
+  const canSms = isAustralianMobile(phone);
+  const email = contact.email;
+  const website = listing.website_url || listing.business?.website_url || null;
   const suburb = listing.suburb || listing.business?.suburb || null;
-
-  const contactVis = resolvePublicContactVisibility({
-    dataSource: listing.data_source,
-    sourcePlatform: listing.source_platform,
-    claimStatus,
-    userId: listing.user_id,
-    claimedBy: listing.business?.claimed_by,
-    contactPhone: rawPhone,
-    contactEmail: rawEmail,
-    websiteUrl: rawWebsite,
-  });
-
-  const isUnclaimedScraped = contactVis.isUnclaimedDirectoryListing;
-  const isOutbackVerified = !!(
-    listing.outback_verified ||
-    listing.business?.outback_verified ||
-    (claimStatus === "trusted" && contactVis.isOwnerConfirmed)
-  );
-
-  const phone = contactVis.publicPhone;
-  const phoneHref = contactVis.publicPhoneHref;
-  const canSms = contactVis.canSms;
-  const email = contactVis.publicEmail;
-  const website = contactVis.publicWebsite;
 
   const jobMeta = listing.job_meta ?? null;
   const dirBadge =
@@ -125,7 +100,7 @@ export default function ListingCard({ listing }: { listing: Listing }) {
     suburb,
     postcode: listing.postcode,
     state: listing.state,
-    unclaimed: isUnclaimedScraped,
+    unclaimed: isScraped,
   });
 
   return (
@@ -136,27 +111,24 @@ export default function ListingCard({ listing }: { listing: Listing }) {
             {listing.title}
           </h3>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
-            {isOutbackVerified && (
-              <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
-                ★ Outback Verified
-              </span>
-            )}
             {rateText && (
               <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-900">
                 {rateText}
               </span>
             )}
-            {isSyndicated ? (
+            {isSyndicated && (
               <span className="rounded bg-sky-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-sky-800">
                 via Adzuna
               </span>
-            ) : contactVis.isOwnerConfirmed ? (
-              <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
-                ✓ Claimed by the business
-              </span>
-            ) : (
+            )}
+            {isScraped && (
               <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                {contactVis.ownershipBadgeLabel}
+                Unclaimed Profile — Is this your business? Claim for free
+              </span>
+            )}
+            {trustBadge && (
+              <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-green-800">
+                {trustBadge}
               </span>
             )}
             {dirBadge ? (
@@ -247,70 +219,69 @@ export default function ListingCard({ listing }: { listing: Listing }) {
         </p>
       </Link>
 
-      {/* Contact Footer Bar — owner-confirmed direct details or honest enquiry routing */}
-      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {phoneHref && (
-            <a
-              href={`tel:${phoneHref}`}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-green-800"
-            >
-              📞 Call {phone}
-            </a>
-          )}
-          {phoneHref && canSms && (
-            <a
-              href={`sms:${phoneHref}?body=${encodeURIComponent(
-                `Hi ${listing.title}, saw your listing on Outback Connections (${listing.postcode}) — are you available?`
-              )}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-green-700 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-900 hover:bg-green-100"
-            >
-              💬 SMS
-            </a>
-          )}
-          {email && (
-            <a
-              href={`mailto:${email}?subject=${encodeURIComponent(
-                `Enquiry via Outback Connections: ${listing.title}`
-              )}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:border-green-700 hover:text-green-800"
-            >
-              ✉️ Email
-            </a>
-          )}
-          {website && (
-            <a
-              href={website}
-              target="_blank"
-              rel="nofollow noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:border-green-700 hover:text-green-800"
-            >
-              🌐 Website
-            </a>
-          )}
-          {!phoneHref && !email && isUnclaimedScraped && (
-            <span className="text-[11px] text-neutral-500">
-              {contactVis.contactStatusLabel}
-            </span>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {listing.kind === "service_offering" && (
+      {/* Contact buttons (owner-claimed businesses only), website link, and a
+          quote request for service offerings, which we route to the business. */}
+      {(phoneHref || email || website || listing.kind === "service_offering") && (
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {phoneHref && (
+              <a
+                href={`tel:${phoneHref}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-green-800"
+              >
+                📞 Call {phone}
+              </a>
+            )}
+            {phoneHref && canSms && (
+              <a
+                href={`sms:${phoneHref}?body=${encodeURIComponent(
+                  `Hi ${listing.title}, saw your listing on Outback Connections (${listing.postcode}) — are you available?`
+                )}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-green-700 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-900 hover:bg-green-100"
+              >
+                💬 SMS
+              </a>
+            )}
+            {email && (
+              <a
+                href={`mailto:${email}?subject=${encodeURIComponent(
+                  `Enquiry via Outback Connections: ${listing.title}`
+                )}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:border-green-700 hover:text-green-800"
+              >
+                ✉️ Email
+              </a>
+            )}
+            {website && (
+              <a
+                href={website}
+                target="_blank"
+                rel="nofollow noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:border-green-700 hover:text-green-800"
+              >
+                🌐 Website
+              </a>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {listing.kind === "service_offering" && (
+              <Link
+                href={`${href}?quote=1#${ENQUIRY_ANCHOR}`}
+                className="inline-flex items-center rounded-lg bg-green-700 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-800"
+              >
+                Get a quote →
+              </Link>
+            )}
             <Link
-              href={`${href}?quote=1#${ENQUIRY_ANCHOR}`}
-              className="inline-flex items-center rounded-lg bg-green-700 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-800"
+              href={href}
+              className="text-xs font-semibold text-green-800 hover:underline"
             >
-              Get a quote →
+              View details →
             </Link>
-          )}
-          <Link
-            href={href}
-            className="text-xs font-semibold text-green-800 hover:underline"
-          >
-            {isUnclaimedScraped ? "Details / Claim →" : "Details & reviews →"}
-          </Link>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
+

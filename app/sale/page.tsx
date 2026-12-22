@@ -66,7 +66,14 @@ type SaleDetailRow = {
   proof_badges?: string[] | null;
 };
 
-import { formatPhoneHref, isAustralianMobile } from "@/lib/trust";
+import { formatPhoneHref, isAustralianMobile, publicBusinessContact } from "@/lib/trust";
+
+type SaleBusiness = {
+  claim_status?: string | null;
+  claimed_by?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+};
 
 type SaleListingRow = {
   anonymised_id: string;
@@ -78,8 +85,7 @@ type SaleListingRow = {
   postcode: string;
   state: string | null;
   created_at: string;
-  contact_phone?: string | null;
-  contact_email?: string | null;
+  business?: SaleBusiness | SaleBusiness[] | null;
   category: { slug: string; label: string } | { slug: string; label: string }[] | null;
   sale_details: SaleDetailRow | SaleDetailRow[] | null;
 };
@@ -147,8 +153,9 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
     .from("listings")
     .select(
       `
-      anonymised_id, slug, kind, side, title, description, postcode, state, created_at, contact_phone, contact_email,
+      anonymised_id, slug, kind, side, title, description, postcode, state, created_at,
       category:categories(slug, label),
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email),
       sale_details!inner(price_cents, price_type, quantity, unit, condition, delivery, sold_at, sub_category, harvest_season, proof_badges)
     `,
       { count: "exact" }
@@ -175,8 +182,9 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
       .from("listings")
       .select(
         `
-        anonymised_id, slug, kind, side, title, description, postcode, state, created_at, contact_phone, contact_email,
+        anonymised_id, slug, kind, side, title, description, postcode, state, created_at,
         category:categories(slug, label),
+        business:businesses(claim_status, claimed_by, contact_phone, contact_email),
         sale_details!inner(price_cents, price_type, quantity, unit, condition, delivery, sold_at)
       `,
         { count: "exact" }
@@ -478,8 +486,11 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
               const isWanted = l.side === "demand";
               const proofs = Array.isArray(d?.proof_badges) ? d.proof_badges : [];
               const lot = d ? estimateLotSummary(d) : null;
-              const phoneHref = formatPhoneHref(l.contact_phone);
-              const canSms = isAustralianMobile(l.contact_phone);
+              const contact = publicBusinessContact(
+                Array.isArray(l.business) ? l.business[0] ?? null : l.business
+              );
+              const phoneHref = formatPhoneHref(contact.phone);
+              const canSms = isAustralianMobile(contact.phone);
               return (
                 <li
                   key={l.anonymised_id}
@@ -530,7 +541,7 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
                     <p className="mt-3 text-sm text-neutral-700">{teaser(l.description, 160)}</p>
                   </Link>
 
-                  {(phoneHref || l.contact_email) && (
+                  {(phoneHref || contact.email) && (
                     <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3">
                       <div className="flex flex-wrap items-center gap-2">
                         {phoneHref && (
@@ -538,7 +549,7 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
                             href={`tel:${phoneHref}`}
                             className="inline-flex items-center gap-1.5 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-green-800"
                           >
-                            📞 Call {l.contact_phone}
+                            📞 Call {contact.phone}
                           </a>
                         )}
                         {phoneHref && canSms && (
@@ -551,9 +562,9 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
                             💬 SMS
                           </a>
                         )}
-                        {l.contact_email && (
+                        {contact.email && (
                           <a
-                            href={`mailto:${l.contact_email}?subject=${encodeURIComponent(
+                            href={`mailto:${contact.email}?subject=${encodeURIComponent(
                               `Enquiry via Outback Connections: ${l.title}`
                             )}`}
                             className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:border-green-700 hover:text-green-800"
@@ -566,7 +577,7 @@ export default async function SaleBrowsePage({ searchParams }: { searchParams: P
                         href={`/sale/${l.slug}`}
                         className="text-xs font-semibold text-green-800 hover:underline"
                       >
-                        Details &amp; reviews →
+                        View details →
                       </Link>
                     </div>
                   )}

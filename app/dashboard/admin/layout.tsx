@@ -16,6 +16,7 @@ const ADMIN_LINKS: { href: string; label: string; staff: boolean }[] = [
   { href: "/dashboard/admin/enquiries", label: "Enquiries", staff: true },
   { href: "/dashboard/admin/sponsorships", label: "Sponsorships", staff: true },
   { href: "/dashboard/directory/add", label: "Add directory entry", staff: true },
+  { href: "/dashboard/admin/expiring", label: "Expiring listings", staff: true },
   { href: "/dashboard/admin/import", label: "Import", staff: true },
   { href: "/dashboard/admin/analytics", label: "Analytics", staff: true },
   { href: "/dashboard/admin/demand", label: "Demand by region", staff: true },

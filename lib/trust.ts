@@ -65,7 +65,7 @@ export function isValidDealType(slug: string): slug is DealTypeSlug {
 }
 
 export function dealTypeLabel(slug: string): string {
-  return DEAL_TYPE_MAP.get(slug) ?? "Verified dealing";
+  return DEAL_TYPE_MAP.get(slug) ?? "Dealing";
 }
 
 export const INSURANCE_BADGES = [
@@ -387,7 +387,41 @@ export function normalisePhoneDigits(phone: string | null | undefined): string {
   return digits;
 }
 
+// Domains many unrelated people share: webmail, internet providers, and sites
+// that host other people's pages. Sharing one proves nothing about a business.
 const FREE_EMAIL_DOMAINS = new Set([
+  "aapt.net.au",
+  "activ8.net.au",
+  "adam.com.au",
+  "aol.com",
+  "aussiebroadband.com.au",
+  "bigpond.com.au",
+  "business.site",
+  "dodo.com.au",
+  "exemail.com.au",
+  "facebook.com",
+  "fastmail.com",
+  "gmx.com",
+  "google.com",
+  "iinet.net.au",
+  "iprimus.com.au",
+  "instagram.com",
+  "internode.on.net",
+  "linktr.ee",
+  "mac.com",
+  "mail.com",
+  "msn.com",
+  "netspace.net.au",
+  "on.net",
+  "optusnet.com",
+  "ozemail.com.au",
+  "primus.com.au",
+  "skymesh.com.au",
+  "tpg.com.au",
+  "truelocal.com.au",
+  "westnet.com.au",
+  "yellowpages.com.au",
+  "ymail.com",
   "gmail.com",
   "googlemail.com",
   "outlook.com",
@@ -446,7 +480,9 @@ export type ClaimVerificationDecision = {
  *
  * The only proof accepted without a person is control of an inbox: the
  * claimant's CONFIRMED sign-in email is the business email on file, or sits on
- * the business's own (non-webmail) domain.
+ * the domain of the business's own website. Sharing only the domain of the
+ * email on file is not proof: it may be an internet provider's, so anyone with
+ * an address there would match. That goes to a person.
  *
  * Nothing the claimant types is proof. An ABN is on the public register and
  * the business phone is printed on their ute, so anyone can enter both; an
@@ -476,8 +512,9 @@ export function evaluateClaimAutoVerification(params: {
   const userDomain = extractBusinessDomain(userEmail);
   const bizEmailDomain = extractBusinessDomain(bizEmail);
   const bizWebDomain = extractBusinessDomain(params.businessWebsite);
+  const websiteMatchesFile = Boolean(userDomain && userDomain === bizWebDomain);
   const domainMatchesFile = Boolean(
-    userDomain && (userDomain === bizEmailDomain || userDomain === bizWebDomain)
+    websiteMatchesFile || (userDomain && userDomain === bizEmailDomain)
   );
 
   const bizPhoneDigits = normalisePhoneDigits(params.businessPhone);
@@ -525,16 +562,16 @@ export function evaluateClaimAutoVerification(params: {
   );
 
   // 1. Confirmed sign-in email is the business email, or is on the business's
-  //    own domain. An unconfirmed address proves nothing, so it goes to review.
+  //    website domain. An unconfirmed address proves nothing, so it goes to review.
   const emailVerified = params.claimantEmailVerified === true;
   if (emailMatchesFile || domainMatchesFile) {
-    if (emailVerified) {
+    if (emailVerified && (emailMatchesFile || websiteMatchesFile)) {
       return {
         autoApprove: true,
         method: "email_domain",
         reason: emailMatchesFile
           ? "Confirmed sign-in email matches the business email on file."
-          : `Confirmed sign-in email domain (@${userDomain}) matches the business website/domain.`,
+          : `Confirmed sign-in email domain (@${userDomain}) matches the business website.`,
         phoneMatchesFile,
         emailMatchesFile,
         domainMatchesFile,
@@ -544,8 +581,9 @@ export function evaluateClaimAutoVerification(params: {
     return {
       autoApprove: false,
       method: "admin_approval",
-      reason:
-        "Sign-in email matches the business on file but has not been confirmed. Queued for admin verification.",
+      reason: emailVerified
+        ? `Sign-in email shares a domain (@${userDomain}) with the email on file, but no website confirms the business owns it. Ring the listed number.`
+        : "Sign-in email matches the business on file but has not been confirmed. Queued for admin verification.",
       phoneMatchesFile,
       emailMatchesFile,
       domainMatchesFile,
@@ -630,9 +668,11 @@ export function buildSpecificTrustChecks(params: {
   now?: Date;
 }): SpecificTrustCheck[] {
   const now = params.now ?? new Date();
+  // A member with no business record has nothing to "own": all we can say is
+  // that they confirmed the account's email or phone.
   const isOwnerConfirmed = params.hasBusinessRecord
-    ? params.claimStatus === "claimed"
-    : Boolean(params.claimStatus === "claimed" || params.emailVerified || params.phoneVerified);
+    ? params.claimStatus === "claimed" || params.claimStatus === "trusted"
+    : Boolean(params.emailVerified || params.phoneVerified);
 
   const claimedDate = formatAustralianShortDate(params.claimedAt);
   const abnDate = formatAustralianShortDate(params.abnVerifiedAt);
@@ -671,12 +711,19 @@ export function buildSpecificTrustChecks(params: {
   return [
     {
       key: "owner_confirmed",
-      label: "Owner confirmed",
+      label: params.hasBusinessRecord ? "Owner confirmed" : "Account confirmed",
       status: isOwnerConfirmed ? "verified" : "unverified",
-      detail: isOwnerConfirmed
-        ? "Account holder confirmed via business contact or staff check"
-        : "Unclaimed directory profile — owner has not yet confirmed control",
-      dateText: isOwnerConfirmed && claimedDate ? `Confirmed ${claimedDate}` : null,
+      detail: params.hasBusinessRecord
+        ? isOwnerConfirmed
+          ? "Account holder confirmed via business contact or staff check"
+          : "Unclaimed directory profile — owner has not yet confirmed control"
+        : isOwnerConfirmed
+          ? "This member confirmed the email or phone on their account"
+          : "This member has not confirmed an email or phone yet",
+      dateText:
+        params.hasBusinessRecord && isOwnerConfirmed && claimedDate
+          ? `Confirmed ${claimedDate}`
+          : null,
     },
     {
       key: "abn_details_checked",
@@ -855,6 +902,44 @@ export function isBusinessOwnerClaimed(params: {
   return false;
 }
 
+/**
+ * Imported descriptions end by telling people to phone, which is wrong
+ * wherever we don't show a number.
+ */
+export function publicBio(bio: string | null | undefined, phoneShown: boolean): string | null {
+  if (!bio) return null;
+  if (phoneShown) return bio;
+  return bio.replace(/\s*Contact direct by phone or request a quote below\.?/gi, "").trim() || null;
+}
+
+/**
+ * The only phone/email a page may show to someone who isn't signed in: the
+ * business's own, once its owner controls the record. A contact typed into a
+ * posting form is NOT public (the form promises signed-in users only), and a
+ * scraped contact is never shown at all (AGENTS.md rule 2).
+ */
+export function publicBusinessContact(
+  business:
+    | {
+        claim_status?: string | null;
+        claimed_by?: string | null;
+        contact_phone?: string | null;
+        contact_email?: string | null;
+      }
+    | null
+    | undefined
+): { ownerControlled: boolean; phone: string | null; email: string | null } {
+  // A status alone isn't enough: when an owner deletes their account the
+  // business keeps its row but has nobody behind it.
+  const ownerControlled =
+    !!business && !!business.claimed_by && business.claim_status !== "unclaimed";
+  return {
+    ownerControlled,
+    phone: ownerControlled ? business?.contact_phone || null : null,
+    email: ownerControlled ? business?.contact_email || null : null,
+  };
+}
+
 export type PublicContactVisibility = {
   isOwnerConfirmed: boolean;
   isUnclaimedDirectoryListing: boolean;
@@ -873,9 +958,9 @@ export type PublicContactVisibility = {
 };
 
 /**
- * Enforces consistent public contact disclosure across ListingCard, detail pages,
- * /profiles, /profile/[id], VendorTrustSection, and JSON-LD so ScrapedNotice and
- * public HTML never contradict each other.
+ * What a /profiles card says about contact details. The caller must already have
+ * checked there is an actual owner. Listing cards, detail pages and JSON-LD use
+ * publicBusinessContact() above, and so should anything new.
  */
 export function resolvePublicContactVisibility(params: {
   dataSource?: string | null;
@@ -1008,7 +1093,8 @@ export function profileCardAvailabilityBadge(params: {
   }
 
   return {
-    shortLabel: "Claimed by the business",
+    shortLabel:
+      params.isClaimedBusiness === false ? "Member profile" : "Claimed by the business",
     dotClass: "bg-emerald-500",
     badgeClass: "border-emerald-300 bg-emerald-50 text-emerald-950",
     isLiveAvailability: false,
@@ -1037,7 +1123,3 @@ export function formatExperienceYearsLabel(params: {
   }
   return `${yrs}+ yrs in district`;
 }
-
-
-
-

@@ -252,7 +252,10 @@ describe("submitEnquiry reliability, dedupe & notification fallback", () => {
     const res = await submitEnquiry(makeFormData({ email: "farmer@example.test" }));
     expect(res).toEqual({ ok: true, reference: "ENQ-UNIT-0001", direct: true });
     expect(state.emailImpl).toHaveBeenCalledTimes(2);
-    expect(state.emailImpl.mock.calls[1][0]).toMatchObject({ to: "owner@example.test" });
+    // The business is emailed first; the team copy goes last so it can say
+    // whether a person still has to pass the request on.
+    expect(state.emailImpl.mock.calls[0][0]).toMatchObject({ to: "owner@example.test" });
+    expect(state.emailImpl.mock.calls[1][0]).toMatchObject({ to: "team@example.test" });
     expect(state.enquiries[0].status).toBe("forwarded");
     expect(state.enquiries[0].forwarded_via).toBe("email_direct");
   });
@@ -310,7 +313,10 @@ describe("submitEnquiry never emails a farmer's details to an address nobody has
 
     const res = await submitEnquiry(makeFormData({ email: "farmer@example.test" }));
     expect(res).toEqual({ ok: true, reference: "ENQ-UNIT-0001", direct: true });
-    expect(state.emailImpl.mock.calls[1][0]).toMatchObject({ to: "owner@example.test" });
+    // The business is emailed first; the team copy goes last so it can say
+    // whether a person still has to pass the request on.
+    expect(state.emailImpl.mock.calls[0][0]).toMatchObject({ to: "owner@example.test" });
+    expect(state.emailImpl.mock.calls[1][0]).toMatchObject({ to: "team@example.test" });
   });
 
   it("does not borrow an unclaimed business's email for an owner-posted listing", async () => {

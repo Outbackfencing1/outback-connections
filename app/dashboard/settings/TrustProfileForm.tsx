@@ -189,7 +189,7 @@ export default function TrustProfileForm({ initialValues }: Props) {
             htmlFor="abn"
             className="block text-xs font-semibold uppercase tracking-wide text-neutral-700"
           >
-            ABN (11 digits — adds Verified badge)
+            ABN (11 digits — adds an &quot;ABN checked&quot; badge once the register confirms it)
           </label>
           <input
             id="abn"
@@ -250,7 +250,7 @@ export default function TrustProfileForm({ initialValues }: Props) {
       <div className="rounded-xl border border-green-200 bg-green-50/40 p-4 space-y-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-wide text-green-900">
-            📞 1-Click Direct Contact Details (shown on your profile &amp; cards)
+            📞 Contact details (public: shown on your profile and, for a claimed business, its cards)
           </p>
           <p className="mt-0.5 text-xs text-neutral-600">
             Let farmers, property owners, and clients call, text, email, or visit your website in 1 click.

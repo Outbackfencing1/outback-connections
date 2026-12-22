@@ -6,7 +6,7 @@ import VendorTrustSection from "@/components/detail/VendorTrustSection";
 import ShareListingBar from "@/components/detail/ShareListingBar";
 import JsonLd from "@/components/seo/JsonLd";
 import { breadcrumbJsonLd, localBusinessJsonLd } from "@/lib/seo";
-import { resolvePublicContactVisibility, type VendorTrustSummary } from "@/lib/trust";
+import { publicBusinessContact, type VendorTrustSummary } from "@/lib/trust";
 import { isEligiblePublishedJobListing } from "@/lib/work-board";
 
 export const dynamic = "force-dynamic";
@@ -38,15 +38,20 @@ export async function generateMetadata({
     });
     summary = bizRes as VendorTrustSummary | null;
   }
-  const name =
-    summary?.trading_name ||
-    summary?.display_name ||
-    summary?.abn_entity_name ||
-    "Rural Member Profile";
+  let name =
+    summary?.trading_name || summary?.display_name || summary?.abn_entity_name || null;
+  if (!name) {
+    const { data: biz } = await supabase
+      .from("businesses")
+      .select("trading_name, legal_name")
+      .eq("id", id)
+      .maybeSingle();
+    name = biz?.trading_name || biz?.legal_name || "Rural Member Profile";
+  }
 
   return {
-    title: `${name} — Trust Profile & Reviews — Outback Connections`,
-    description: `View verification badges, ABN status, active listings, and community reviews for ${name} on Outback Connections.`,
+    title: `${name} — Profile & Reviews — Outback Connections`,
+    description: `Active listings, reviews and what has and hasn't been checked for ${name} on Outback Connections.`,
   };
 }
 
@@ -66,7 +71,7 @@ export default async function PublicVendorProfilePage({
   const { data: bizRow } = await supabase
     .from("businesses")
     .select(
-      "id, trading_name, legal_name, claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, postcode, state_code, outback_verified"
+      "id, trading_name, legal_name, claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, postcode, state_code"
     )
     .eq("id", id)
     .maybeSingle();
@@ -81,9 +86,9 @@ export default async function PublicVendorProfilePage({
     .select(
       `
       id, anonymised_id, slug, kind, side, title, description, postcode, state, created_at,
-      user_id, data_source, source_platform, source_url, metadata, contact_phone, contact_email,
+      user_id, data_source, source_platform, source_url, metadata,
       category:categories(slug, label, pillar),
-      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb),
       job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
     `
     )
@@ -104,6 +109,8 @@ export default async function PublicVendorProfilePage({
   }
 
   const { data: rawListings } = await listingsQuery;
+  // A scraped employer record with no confirmed vacancy isn't a job ad, so it
+  // doesn't appear among this profile's listings.
   const listings = (rawListings ?? [])
     .filter((r) => (r.kind === "job" ? isEligiblePublishedJobListing(r) : true))
     .map((r) => {
@@ -123,9 +130,6 @@ export default async function PublicVendorProfilePage({
         category: cat ? { slug: cat.slug, label: cat.label } : null,
         data_source: r.data_source,
         source_platform: r.source_platform,
-        contact_phone: r.contact_phone,
-        contact_email: r.contact_email,
-        business_claim_status: biz?.claim_status ?? null,
         business: biz,
         job_meta: jd
           ? {
@@ -142,32 +146,24 @@ export default async function PublicVendorProfilePage({
     listings[0]?.title ||
     "Outback Connections Member";
 
-  const contactVis = resolvePublicContactVisibility({
-    claimStatus: bizRow?.claim_status,
-    userId: resolvedUserId,
-    claimedBy: bizRow?.claimed_by,
-    contactPhone: bizRow?.contact_phone ?? listings[0]?.contact_phone,
-    contactEmail: bizRow?.contact_email ?? listings[0]?.contact_email,
-    websiteUrl: bizRow?.website_url,
-  });
-
   const baseUrl =
     process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
   const profilePostcode = bizRow?.postcode ?? listings[0]?.postcode ?? "2800";
   const profileState = bizRow?.state_code ?? listings[0]?.state ?? "NSW";
+  const ownContact = publicBusinessContact(bizRow);
   const profileCategory = listings[0]?.category?.label ?? "Rural Contractor";
   const profileJsonLd = localBusinessJsonLd({
     name: fallbackTitle,
     postcode: profilePostcode,
     suburb: bizRow?.suburb ?? null,
     state: profileState,
-    telephone: contactVis.publicPhone,
+    telephone: ownContact.phone,
     category: profileCategory,
     url: `${baseUrl}/profile/${id}`,
   });
   const profileBreadcrumbs = breadcrumbJsonLd([
     { name: "Home", url: `${baseUrl}/` },
-    { name: "Trusted Profiles", url: `${baseUrl}/profiles` },
+    { name: "Profiles", url: `${baseUrl}/profiles` },
     { name: fallbackTitle, url: `${baseUrl}/profile/${id}` },
   ]);
 
@@ -176,7 +172,7 @@ export default async function PublicVendorProfilePage({
       <JsonLd data={[profileJsonLd, profileBreadcrumbs]} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <Link href="/profiles" className="font-medium text-neutral-600 underline hover:text-green-800">
-          ← All trusted profiles &amp; contractors
+          ← All profiles &amp; contractors
         </Link>
         <Link href="/dashboard/settings" className="text-xs font-semibold text-green-800 underline">
           Claim or edit your profile →
@@ -190,6 +186,23 @@ export default async function PublicVendorProfilePage({
         returnPath={`/profile/${id}`}
         viewerId={viewer?.id ?? null}
         showProfileLink={false}
+        isPageHeading
+        fallback={
+          <header className="mt-6">
+            <h1 className="text-2xl font-bold tracking-tight text-neutral-900 [overflow-wrap:anywhere] sm:text-3xl">
+              {fallbackTitle}
+            </h1>
+            {bizRow && !ownContact.ownerControlled && (
+              <p className="mt-2 text-sm text-neutral-700">
+                Unclaimed directory listing. We found this business online; it wasn&apos;t
+                posted by the owner.{" "}
+                <Link href={`/claim/${bizRow.id}`} className="font-semibold text-green-800 underline">
+                  Is this your business? Claim it free →
+                </Link>
+              </p>
+            )}
+          </header>
+        }
       />
 
       <ShareListingBar
@@ -197,7 +210,7 @@ export default async function PublicVendorProfilePage({
         path={`/profile/${id}`}
         postcode={bizRow?.postcode ?? listings[0]?.postcode ?? null}
         state={bizRow?.state_code ?? listings[0]?.state ?? null}
-        badge="Verified Rural Profile & Reviews"
+        badge="Rural Profile & Reviews"
       />
 
       <section className="mt-10">

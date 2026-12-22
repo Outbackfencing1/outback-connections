@@ -355,15 +355,14 @@ export default async function RuralMarketplaceHub() {
         <div className="max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-green-700 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
-              Verified Rural Trust
+              Know who you&apos;re dealing with
             </span>
             <span className="text-xs font-semibold text-green-950">
-              ✓ ABN Verification · 🛡 Insurance Badges · ★ Community Reviews &amp; Vouches
+              ABN checks · Self-declared insurance · Community reviews
             </span>
           </div>
           <p className="mt-1 text-xs text-neutral-700 sm:text-sm">
-            Know who you&apos;re dealing with before you book a contractor or hire crew. Claim your
-            business profile free to confirm your phone, add work photos, and show your ABN.
+            Look someone up before you load a truck or hire crew. Each profile says whether the owner has claimed it and what has been checked. You can add your ABN and insurance to your own profile.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -371,13 +370,13 @@ export default async function RuralMarketplaceHub() {
             href="/profiles"
             className="rounded-xl bg-green-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-green-800 sm:text-sm"
           >
-            Browse directory profiles →
+            Browse people &amp; vendors →
           </Link>
           <Link
             href="/dashboard/settings"
             className="rounded-xl border border-green-700 bg-white px-3.5 py-2 text-xs font-semibold text-green-800 hover:bg-green-50 sm:text-sm"
           >
-            Claim or edit your profile
+            Set up your profile
           </Link>
         </div>
       </div>

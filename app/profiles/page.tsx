@@ -6,12 +6,11 @@ import { breadcrumbJsonLd, itemListJsonLd } from "@/lib/seo";
 import JsonLd from "@/components/seo/JsonLd";
 import {
   ROLE_TAGS,
-  filterValidInsuranceBadges,
   formatAbn,
-  formatExperienceYearsLabel,
   insuranceBadgeLabel,
   isValidRoleTag,
   profileCardAvailabilityBadge,
+  publicBio,
   resolvePublicContactVisibility,
   roleTagLabel,
   trustTagLabel,
@@ -20,9 +19,9 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Verified Contractors, Carriers, Skilled Labour & Customer Profiles — Outback Connections",
+  title: "Contractors, Carriers, Skilled Labour & Property Profiles — Outback Connections",
   description:
-    "Find rural fencing contractors, livestock & hay carriers, header operators, earthmovers, shearers, bore drillers, and property profiles with owner-confirmed contact details, ABN checks, and community vouches.",
+    "Find rural fencing contractors, livestock & hay carriers, header operators, earthmovers, shearers, bore drillers and properties by postcode or trade. Unclaimed directory entries are marked.",
 };
 
 type TrustedProfileItem = {
@@ -39,6 +38,8 @@ type TrustedProfileItem = {
   member_since: string | null;
   email_verified: boolean;
   abn_verified: boolean;
+  /** Only sent once trust_5 is applied: the register confirmed this ABN. */
+  abn_checked?: boolean;
   abn: string | null;
   is_claimed_business: boolean;
   contact_phone?: string | null;
@@ -51,8 +52,6 @@ type TrustedProfileItem = {
   role_tags: string[];
   years_in_district: number | null;
   availability_status?: string | null;
-  availability_updated_at?: string | null;
-  outback_verified?: boolean;
   active_listings_count: number;
   completed_deals_count: number;
   review_count: number;
@@ -105,7 +104,15 @@ export default async function TrustedProfilesDirectoryPage({
 
   let allProfiles: TrustedProfileItem[] = (
     Array.isArray(rpcData) ? (rpcData as TrustedProfileItem[]) : []
-  ).filter((p) => !p.postcode || isRuralPostcode(p.postcode, p.state));
+  )
+    .filter((p) => !p.postcode || isRuralPostcode(p.postcode, p.state))
+    // user_id is the person who claimed it. A status with nobody behind it
+    // doesn't count.
+    .map((p) => ({
+      ...p,
+      is_claimed_business: p.is_claimed_business && !!p.user_id,
+      abn: p.user_id ? p.abn : null,
+    }));
 
   if (role === "earthmoving_dam_contractor") {
     allProfiles = allProfiles.filter((p) => {
@@ -167,9 +174,7 @@ export default async function TrustedProfilesDirectoryPage({
     });
   }
 
-  const claimedCount = allProfiles.filter(
-    (p) => Boolean(p.is_claimed_business || p.user_id)
-  ).length;
+  const claimedCount = allProfiles.filter((p) => p.is_claimed_business).length;
   const baseUrl =
     process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
   const profilesItemList = itemListJsonLd({
@@ -182,7 +187,7 @@ export default async function TrustedProfilesDirectoryPage({
   });
   const profilesBreadcrumbs = breadcrumbJsonLd([
     { name: "Home", url: `${baseUrl}/` },
-    { name: "Trusted Profiles", url: `${baseUrl}/profiles` },
+    { name: "Profiles", url: `${baseUrl}/profiles` },
   ]);
 
   return (
@@ -193,23 +198,20 @@ export default async function TrustedProfilesDirectoryPage({
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-400/20 px-3 py-1 text-xs font-bold uppercase tracking-wider text-amber-200">
-              ★ Specific Trust Checks · Two-Sided Rural Reputation
+              Rural directory · Free to browse
             </span>
             <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
               Contractors, Carriers, Skilled Labour &amp; Property Profiles
             </h1>
             <p className="mt-2 max-w-3xl text-sm text-emerald-100 sm:text-base">
-              Browse regional fencing contractors, livestock &amp; hay truckies, header operators, earthmovers, shearers, bore drillers, and local properties — with clear separation between owner-claimed profiles, ABN record checks, and public directory listings.
+              Fencing contractors, livestock &amp; hay truckies, header operators, earthmovers, shearers, bore drillers and local properties. Most entries were found on public sources and haven&apos;t been claimed yet; send a quote request through their listing. No lead fees.
             </p>
             <div className="mt-4 flex flex-wrap gap-3 text-xs font-semibold text-emerald-100">
               <span className="rounded-full bg-white/10 px-3 py-1">
-                ✓ {claimedCount} owner-claimed profiles with confirmed direct contact
+                {claimedCount} claimed by the owner
               </span>
               <span className="rounded-full bg-white/10 px-3 py-1">
-                ✓ Completed-work reviews separated from neighbour vouches
-              </span>
-              <span className="rounded-full bg-white/10 px-3 py-1">
-                ★ Specific ABN &amp; insurance checks
+                Unclaimed entries are marked
               </span>
             </div>
           </div>
@@ -338,7 +340,7 @@ export default async function TrustedProfilesDirectoryPage({
             defaultChecked={abnOnly}
             className="h-4 w-4 rounded border-neutral-300 text-green-700"
           />
-          ✓ ABN Record Matched
+          With an ABN
         </label>
 
         <div className="flex items-end gap-2">
@@ -366,7 +368,7 @@ export default async function TrustedProfilesDirectoryPage({
             No profiles match those exact filters yet
           </p>
           <p className="mt-1 text-sm text-neutral-600">
-            Clear a filter to see all regional contractors, or add your own profile in 60 seconds.
+            Clear a filter to see more regional contractors, or add your own profile.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-3">
             <Link
@@ -391,31 +393,20 @@ export default async function TrustedProfilesDirectoryPage({
               isClaimedBusiness: p.is_claimed_business,
               userId: p.user_id,
               availabilityStatus: p.availability_status,
-              availabilityUpdatedAt: p.availability_updated_at,
             });
-            const contactVis = resolvePublicContactVisibility({
+            // Phone and email show only when an owner or member put them there.
+            const contact = resolvePublicContactVisibility({
               isClaimedBusiness: p.is_claimed_business,
               userId: p.user_id,
-              abnVerified: p.abn_verified,
               contactPhone: p.contact_phone,
               contactEmail: p.contact_email,
               websiteUrl: p.website_url,
             });
-            const phoneHref = contactVis.publicPhoneHref;
-            const canSms = contactVis.canSms;
-            const publicPhone = contactVis.publicPhone;
-            const publicEmail = contactVis.publicEmail;
-            const publicWebsite = contactVis.publicWebsite;
+            const bio = publicBio(p.bio, !!contact.publicPhone);
             const initials = getInitials(p.name);
             const services = Array.isArray(p.services_offered)
               ? p.services_offered
               : [];
-            const validInsurances = filterValidInsuranceBadges(p.insurances_held);
-            const experienceLabel = formatExperienceYearsLabel({
-              yearsInDistrict: p.years_in_district,
-              abn: p.abn,
-              name: p.name,
-            });
             const primaryListingHref =
               p.listing_kind && p.listing_slug
                 ? listingHref(p.listing_kind, p.listing_slug)
@@ -448,7 +439,9 @@ export default async function TrustedProfilesDirectoryPage({
                           {p.postcode
                             ? `${p.postcode}${p.state ? ` ${p.state}` : ""}`
                             : "Regional NSW"}
-                          {experienceLabel ? ` · ${experienceLabel}` : ""}
+                          {p.years_in_district
+                            ? ` · ${p.years_in_district}+ yrs`
+                            : ""}
                         </p>
                       </div>
                     </div>
@@ -462,25 +455,15 @@ export default async function TrustedProfilesDirectoryPage({
 
                   {/* Verification & Role Badges */}
                   <div className="mt-3 flex flex-wrap gap-1.5">
-                    {p.outback_verified && (
-                      <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-950">
-                        ★ Outback Verified
-                      </span>
-                    )}
                     <span
                       className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${avail.badgeClass}`}
                     >
                       <span className={`h-1.5 w-1.5 rounded-full ${avail.dotClass}`} />
                       {avail.shortLabel}
                     </span>
-                    {contactVis.isOwnerConfirmed && (
-                      <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-950">
-                        ✓ Claimed by the business
-                      </span>
-                    )}
-                    {p.abn_verified && (
+                    {p.abn_verified && formattedAbn && (
                       <span className="rounded-full border border-green-300 bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-900">
-                        ABN record matched{formattedAbn ? ` (${formattedAbn})` : ""}
+                        {p.abn_checked ? "ABN checked" : "ABN on file"} · {formattedAbn}
                       </span>
                     )}
                     {p.category_label && (
@@ -497,14 +480,15 @@ export default async function TrustedProfilesDirectoryPage({
                           {roleTagLabel(r)}
                         </span>
                       ))}
-                    {validInsurances.slice(0, 2).map((ins) => (
-                      <span
-                        key={ins}
-                        className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900"
-                      >
-                        🛡 {insuranceBadgeLabel(ins)} (Self-declared)
-                      </span>
-                    ))}
+                    {Array.isArray(p.insurances_held) &&
+                      p.insurances_held.slice(0, 2).map((ins) => (
+                        <span
+                          key={ins}
+                          className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900"
+                        >
+                          🛡 {insuranceBadgeLabel(ins)} (self-declared)
+                        </span>
+                      ))}
                   </div>
 
                   {/* Services / Specialties */}
@@ -522,9 +506,9 @@ export default async function TrustedProfilesDirectoryPage({
                   )}
 
                   {/* Bio snippet */}
-                  {p.bio && (
+                  {bio && (
                     <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-neutral-700">
-                      {p.bio}
+                      {bio}
                     </p>
                   )}
 
@@ -569,20 +553,20 @@ export default async function TrustedProfilesDirectoryPage({
                   )}
                 </div>
 
-                {/* Contact Footer Bar — only shows direct phone/email when owner-confirmed */}
+                {/* Contact buttons */}
                 <div className="mt-4 border-t border-neutral-100 pt-3">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {phoneHref && (
+                    {contact.publicPhoneHref && (
                       <a
-                        href={`tel:${phoneHref}`}
+                        href={`tel:${contact.publicPhoneHref}`}
                         className="inline-flex items-center gap-1 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-green-800"
                       >
-                        📞 {publicPhone}
+                        📞 {contact.publicPhone}
                       </a>
                     )}
-                    {phoneHref && canSms && (
+                    {contact.publicPhoneHref && contact.canSms && (
                       <a
-                        href={`sms:${phoneHref}?body=${encodeURIComponent(
+                        href={`sms:${contact.publicPhoneHref}?body=${encodeURIComponent(
                           `Hi ${p.name}, saw your profile on Outback Connections (${p.postcode ?? "NSW"}) — are you available?`
                         )}`}
                         className="inline-flex items-center rounded-lg border border-green-700 bg-green-50 px-2.5 py-1.5 text-xs font-bold text-green-900 hover:bg-green-100"
@@ -590,9 +574,9 @@ export default async function TrustedProfilesDirectoryPage({
                         💬 SMS
                       </a>
                     )}
-                    {publicEmail && (
+                    {contact.publicEmail && (
                       <a
-                        href={`mailto:${publicEmail}?subject=${encodeURIComponent(
+                        href={`mailto:${contact.publicEmail}?subject=${encodeURIComponent(
                           `Enquiry via Outback Connections: ${p.name}`
                         )}`}
                         className="inline-flex items-center rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:border-green-700"
@@ -600,20 +584,15 @@ export default async function TrustedProfilesDirectoryPage({
                         ✉️ Email
                       </a>
                     )}
-                    {publicWebsite && (
+                    {p.website_url && (
                       <a
-                        href={publicWebsite}
+                        href={p.website_url}
                         target="_blank"
                         rel="nofollow noopener noreferrer"
                         className="inline-flex items-center rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:border-green-700"
                       >
                         🌐 Web
                       </a>
-                    )}
-                    {!phoneHref && !publicEmail && !contactVis.isOwnerConfirmed && (
-                      <span className="text-[11px] text-neutral-500">
-                        Enquiries routed via Outback Connections
-                      </span>
                     )}
                   </div>
 
@@ -632,7 +611,7 @@ export default async function TrustedProfilesDirectoryPage({
                           {p.active_listings_count === 1 ? "" : "s"}
                         </span>
                       )}
-                      {!contactVis.isOwnerConfirmed && p.business_id && (
+                      {!p.is_claimed_business && p.business_id && (
                         <Link
                           href={`/claim/${p.business_id}`}
                           className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
@@ -657,3 +636,4 @@ export default async function TrustedProfilesDirectoryPage({
     </div>
   );
 }
+

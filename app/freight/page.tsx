@@ -61,9 +61,9 @@ export default async function FreightBrowsePage({
     .from("listings")
     .select(
       `
-      anonymised_id, slug, kind, title, description, postcode, state, created_at, data_source, contact_phone, contact_email,
+      anonymised_id, slug, kind, title, description, postcode, state, created_at, data_source,
       category:categories(slug, label),
-      business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb),
       freight_details!inner(direction, vehicle_type, origin_postcode, destination_postcode)
     `,
       { count: "exact" }
@@ -297,9 +297,6 @@ export default async function FreightBrowsePage({
                       created_at: l.created_at,
                       category: Array.isArray(l.category) ? l.category[0] ?? null : l.category,
                       data_source: l.data_source,
-                      contact_phone: l.contact_phone,
-                      contact_email: l.contact_email,
-                      business_claim_status: biz?.claim_status ?? null,
                       business: biz,
                     }}
                   />

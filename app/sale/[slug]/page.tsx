@@ -14,6 +14,7 @@ import JsonLd from "@/components/seo/JsonLd";
 import { relativeTime } from "@/lib/format";
 import { buildDescription, buildTitle, breadcrumbJsonLd } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
+import { publicBusinessContact } from "@/lib/trust";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
 import {
   CONDITION_LABELS,
@@ -94,7 +95,7 @@ export default async function SaleDetailPage({
       created_at, expires_at, user_id, status, category_id, business_id,
       contact_email, contact_phone, contact_best_time,
       category:categories(slug, label),
-      business:businesses(contact_phone, contact_email, website_url),
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url),
       sale_details(price_cents, price_type, quantity, unit, condition, delivery, sold_at, sub_category, harvest_season, proof_badges)
     `;
 
@@ -114,7 +115,7 @@ export default async function SaleDetailPage({
         created_at, expires_at, user_id, status, category_id, business_id,
         contact_email, contact_phone, contact_best_time,
         category:categories(slug, label),
-        business:businesses(contact_phone, contact_email, website_url),
+        business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url),
         sale_details(price_cents, price_type, quantity, unit, condition, delivery, sold_at)
       `
       )
@@ -360,15 +361,14 @@ export default async function SaleDetailPage({
         <>
           <section className="mt-8">
             {(() => {
-              const biz = Array.isArray((listing as { business?: unknown }).business)
-                ? ((listing as { business: Array<{ contact_phone?: string | null; contact_email?: string | null; website_url?: string | null }> }).business[0] ?? null)
-                : ((listing as { business?: { contact_phone?: string | null; contact_email?: string | null; website_url?: string | null } | null }).business ?? null);
-              const resolvedEmail = viewer
-                ? listing.contact_email || biz?.contact_email || null
-                : biz?.contact_email ?? null;
-              const resolvedPhone = viewer
-                ? listing.contact_phone || biz?.contact_phone || null
-                : biz?.contact_phone ?? null;
+              const biz = Array.isArray(listing.business)
+                ? listing.business[0] ?? null
+                : listing.business;
+              const publicContact = publicBusinessContact(biz);
+              const resolvedEmail =
+                (viewer ? listing.contact_email : null) || publicContact.email;
+              const resolvedPhone =
+                (viewer ? listing.contact_phone : null) || publicContact.phone;
               return (
                 <ContactBlock
                   signedIn={!!viewer}

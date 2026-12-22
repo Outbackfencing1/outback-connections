@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { listingHref, relativeTime } from "@/lib/format";
-import { contactFromRawPayload } from "@/lib/private-contact";
+import { contactFromRawPayloads, type PrivateContact } from "@/lib/private-contact";
 import EnquiryRowActions from "./EnquiryRowActions";
 
 export const metadata = {
@@ -41,7 +41,6 @@ type Row = {
   forwarded_via: string | null;
   notes: string | null;
   listing_id: string;
-  business_id: string | null;
   listing: ListingRef | ListingRef[] | null;
 };
 
@@ -80,7 +79,7 @@ export default async function EnquiriesPage({
     .from("listing_enquiries")
     .select(
       `id, anonymised_id, created_at, status, name, email, phone, postcode, region_state, message,
-       forwarded_at, forwarded_via, notes, listing_id, business_id,
+       forwarded_at, forwarded_via, notes, listing_id,
        listing:listings(id, title, slug, kind, business_id, business:businesses(trading_name, claim_status))`
     )
     .order("created_at", { ascending: false })
@@ -95,48 +94,52 @@ export default async function EnquiriesPage({
   // listing/business columns for owner-claimed ones.
   // Service role; admin/staff-only page.
   const admin = createAdminClient();
-  const privateContact = new Map<string, { phone: string | null; email: string | null }>();
+  const privateContact = new Map<string, PrivateContact>();
   if (admin && rows.length > 0) {
     const ids = Array.from(new Set(rows.map((r) => r.listing_id)));
-    const bizToListingIds = new Map<string, string[]>();
+    // A business can have more than one entry, and the contact may sit on
+    // another of them.
+    const bizByListing = new Map<string, string>();
     for (const r of rows) {
       const l = Array.isArray(r.listing) ? r.listing[0] ?? null : r.listing;
-      const bizId = r.business_id ?? l?.business_id ?? null;
-      if (bizId) {
-        const list = bizToListingIds.get(bizId) ?? [];
-        list.push(r.listing_id);
-        bizToListingIds.set(bizId, list);
-      }
+      if (l?.business_id) bizByListing.set(r.listing_id, l.business_id);
     }
-    const bizIds = Array.from(bizToListingIds.keys());
-
+    const { data: siblings } = await admin
+      .from("listings")
+      .select("id, business_id")
+      .in("business_id", Array.from(new Set(bizByListing.values())));
+    const siblingBiz = new Map((siblings ?? []).map((l) => [l.id as string, l.business_id as string]));
     const { data: sources } = await admin
       .from("listing_sources")
       .select("listing_id, raw_payload")
-      .in("listing_id", ids);
-    for (const s of sources ?? []) {
-      const { phone, email } = contactFromRawPayload(s.raw_payload);
-      const cur = privateContact.get(s.listing_id as string) ?? { phone: null, email: null };
-      privateContact.set(s.listing_id as string, {
-        phone: cur.phone ?? phone,
-        email: cur.email ?? email,
-      });
+      .in("listing_id", Array.from(new Set([...ids, ...siblingBiz.keys()])))
+      .order("first_seen_at", { ascending: true });
+    for (const id of ids) {
+      const biz = bizByListing.get(id);
+      const own = (sources ?? []).filter((s) => s.listing_id === id);
+      const others = (sources ?? []).filter(
+        (s) => s.listing_id !== id && !!biz && siblingBiz.get(s.listing_id as string) === biz
+      );
+      privateContact.set(id, contactFromRawPayloads([...own, ...others].map((s) => s.raw_payload)));
     }
 
+    const bizIds = Array.from(new Set(bizByListing.values()));
     if (bizIds.length > 0) {
       const { data: bizRows } = await admin
         .from("businesses")
         .select("id, contact_phone, contact_email")
         .in("id", bizIds);
-      for (const b of bizRows ?? []) {
-        const linkedIds = bizToListingIds.get(b.id as string) ?? [];
-        for (const lid of linkedIds) {
-          const cur = privateContact.get(lid) ?? { phone: null, email: null };
-          privateContact.set(lid, {
-            phone: (b.contact_phone as string | null) ?? cur.phone,
-            email: (b.contact_email as string | null) ?? cur.email,
-          });
-        }
+      const bizContact = new Map(
+        (bizRows ?? []).map((b) => [
+          b.id as string,
+          { phone: b.contact_phone as string | null, email: b.contact_email as string | null },
+        ])
+      );
+      for (const [lid, bizId] of bizByListing) {
+        const b = bizContact.get(bizId);
+        if (!b) continue;
+        const cur = privateContact.get(lid) ?? { phone: null, email: null };
+        privateContact.set(lid, { phone: b.phone ?? cur.phone, email: b.email ?? cur.email });
       }
     }
 
@@ -159,7 +162,8 @@ export default async function EnquiriesPage({
       <p className="mt-2 text-sm text-neutral-700">
         Farmers asking a listed business for a quote. <strong>New</strong> on an unclaimed
         listing means a person has to forward it (phone, SMS, email) and mark it. Claimed
-        listings are emailed automatically and arrive as <strong>forwarded</strong>.
+        listings are emailed automatically and arrive as <strong>forwarded</strong>. If a
+        claimed one is still <strong>new</strong>, that email didn&apos;t go: pass it on.
       </p>
 
       <nav className="mt-4 flex flex-wrap gap-2 text-xs">

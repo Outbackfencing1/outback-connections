@@ -13,7 +13,7 @@ const FAQ_SCHEMA_ITEMS = [
   {
     question: "How do I get a quote?",
     answer:
-      "Find a contractor near you by postcode or region, open their entry and call, SMS, or press Get a quote. No account needed. If the business has claimed its listing, your request goes straight to them; if not, our team passes it on.",
+      "Find a contractor near you by postcode or region, open their entry and press Get a quote. No account needed. If the business has claimed its listing, your request goes straight to them; if not, our team passes it on. Some owners also show a phone number or email you can use.",
   },
   {
     question: "Is it really free?",
@@ -33,7 +33,7 @@ const FAQ_SCHEMA_ITEMS = [
   {
     question: "I'm a contractor. How do I claim my business profile?",
     answer:
-      "Open your business profile and click Claim this profile. Verify using your matching business email domain, a 6-digit SMS code to the listed mobile number, or your 11-digit ABN for instant ownership, or request manual team review.",
+      "Open your business profile and click Claim this profile. If the email you sign in with is the business's email, or is on the business's own website domain, the profile links to your account straight away. Otherwise a person on our team checks with the business first. An ABN or phone number on its own doesn't unlock a profile.",
   },
 ];
 
@@ -84,10 +84,10 @@ export default function FaqPage() {
             the directory
           </Link>{" "}
           for your business. If you&apos;re there, press{" "}
-          <strong>Claim for free</strong> on your entry: verify with your
-          matching business email, SMS code, or 11-digit ABN to unlock instant
-          editing and photo uploads, or submit for our team to review. Want it
-          changed or taken down instead? Email{" "}
+          <strong>Claim for free</strong> on your entry. If you sign in with the
+          business&apos;s email, or an email on its own website domain, it links
+          to your account straight away. Otherwise a person on our team checks
+          with the business first. Want it changed or taken down instead? Email{" "}
           <a
             href="mailto:help@outbackconnections.com.au?subject=Fix%20or%20remove%20my%20business%20listing"
             className="underline"
@@ -121,16 +121,17 @@ export default function FaqPage() {
         </Q>
 
         <Q q="How do I contact someone directly?">
-          Where a business has public phone, SMS, email or website details,
-          one-click contact buttons appear directly on the listing card and
-          profile page. You can also send a direct quote or job enquiry on the
-          page with zero lead fees.
+          Where the owner has claimed the business and added a phone or email,
+          contact buttons appear on the listing card and profile page. Contact
+          details typed into a post are shown to signed-in users on that
+          listing. For an unclaimed business, use the quote form and we forward
+          it. There are no lead fees.
         </Q>
 
         <Q q="What do the badges mean?">
           <strong>Unclaimed Profile</strong>: we found the business online and
           the owner can claim it for free. <strong>Claimed</strong>: the
-          business owner manages the profile. <strong>ABN verified</strong>: we
+          business owner manages the profile. <strong>ABN checked</strong>: we
           matched its 11-digit ABN on the Australian Business Register. Always
           check ABNs at{" "}
           <a

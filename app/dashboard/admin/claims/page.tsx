@@ -6,7 +6,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { relativeTime } from "@/lib/format";
-import { contactFromRawPayload } from "@/lib/private-contact";
+import { contactFromRawPayloads, type PrivateContact } from "@/lib/private-contact";
+import { evaluateClaimAutoVerification, type ClaimVerificationDecision } from "@/lib/trust";
 import ClaimRowActions from "./ClaimRowActions";
 
 export const metadata = {
@@ -30,17 +31,12 @@ type Biz = {
   source_platform: string | null;
 };
 
-type ClaimEvidence = {
-  claimant_email?: string | null;
-  role?: string | null;
-  phone?: string | null;
-  abn?: string | null;
-  abr_entity_name?: string | null;
-  note?: string | null;
-  phone_matches_file?: boolean;
-  email_matches_file?: boolean;
-  domain_matches_file?: boolean;
-  verification_reason?: string | null;
+// The claimant can write this row themselves, so it is only what they SAY.
+// Never show a match or an email from it as if we had checked it.
+type ClaimEvidence = Record<string, unknown>;
+const said = (evidence: ClaimEvidence | null, key: string): string | null => {
+  const value = evidence?.[key];
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, 500) : null;
 };
 
 type Row = {
@@ -93,25 +89,20 @@ export default async function ClaimsPage() {
   // The number to ring before approving. For an unclaimed business it is not
   // in the public columns; it lives in private listing_sources.raw_payload
   // (rule 2). Service role, admin-only page.
-  const onFilePhone = new Map<string, string>();
+  const businessOf = (r: Row) => (Array.isArray(r.business) ? r.business[0] ?? null : r.business);
+  const onFile = new Map<string, PrivateContact>();
+  const checks = new Map<string, { email: string | null; confirmed: boolean; decision: ClaimVerificationDecision }>();
   const admin = createAdminClient();
-  const bizIdsWithoutPhone = Array.from(
-    new Set(
-      rows
-        .map((r) => (Array.isArray(r.business) ? r.business[0] ?? null : r.business))
-        .filter((b): b is Biz => !!b && !b.contact_phone)
-        .map((b) => b.id)
-    )
-  );
-  if (admin && bizIdsWithoutPhone.length > 0) {
+  if (admin && rows.length > 0) {
+    const bizIds = Array.from(new Set(rows.map((r) => businessOf(r)?.id).filter((id): id is string => !!id)));
     const { data: bizListings } = await admin
       .from("listings")
       .select("id, business_id")
-      .in("business_id", bizIdsWithoutPhone);
-    const listingToBiz = new Map<string, string>();
-    for (const l of bizListings ?? []) {
-      if (l.business_id) listingToBiz.set(l.id as string, l.business_id as string);
-    }
+      .in("business_id", bizIds);
+    const listingToBiz = new Map<string, string>(
+      (bizListings ?? []).map((l) => [l.id as string, l.business_id as string])
+    );
+    const payloads = new Map<string, unknown[]>();
     if (listingToBiz.size > 0) {
       const { data: sources } = await admin
         .from("listing_sources")
@@ -120,10 +111,43 @@ export default async function ClaimsPage() {
         .order("first_seen_at", { ascending: true });
       for (const s of sources ?? []) {
         const bizId = listingToBiz.get(s.listing_id as string);
-        const phone = contactFromRawPayload(s.raw_payload).phone;
-        if (bizId && phone && !onFilePhone.has(bizId)) onFilePhone.set(bizId, phone);
+        if (bizId) payloads.set(bizId, [...(payloads.get(bizId) ?? []), s.raw_payload]);
       }
     }
+    for (const r of rows) {
+      const b = businessOf(r);
+      if (!b) continue;
+      const stored = contactFromRawPayloads(payloads.get(b.id) ?? []);
+      onFile.set(b.id, {
+        phone: b.contact_phone ?? stored.phone,
+        email: b.contact_email ?? stored.email,
+      });
+    }
+    // Who is really asking comes from the sign-in system.
+    await Promise.all(
+      rows.map(async (r) => {
+        const { data: account, error } = await admin.auth.admin.getUserById(r.claimant_user_id);
+        if (error || !account?.user) return;
+        const b = businessOf(r);
+        const contact = b ? onFile.get(b.id) : null;
+        const email = account.user.email ?? null;
+        const confirmed = Boolean(account.user.email_confirmed_at);
+        checks.set(r.id, {
+          email,
+          confirmed,
+          decision: evaluateClaimAutoVerification({
+            claimantEmail: email,
+            claimantEmailVerified: confirmed,
+            businessEmail: contact?.email,
+            businessWebsite: b?.website_url,
+            businessPhone: contact?.phone,
+            businessAbn: null,
+            businessName: b?.trading_name || b?.legal_name,
+            submittedPhone: said(r.evidence, "phone"),
+          }),
+        });
+      })
+    );
   }
 
   return (
@@ -133,7 +157,7 @@ export default async function ClaimsPage() {
         <Link href="/dashboard/admin/flags" className="text-sm underline">← Admin</Link>
       </div>
       <p className="mt-2 text-sm text-neutral-700">
-        Pending claim-this-business requests. Only a claimant whose confirmed sign-in email is the business email, or is on the business&apos;s website domain, is auto-approved. Everything else lands here, including ABN and phone matches: both are public details, so ring the listed number before approving.
+        Pending claim-this-business requests. Only a claimant whose confirmed sign-in email is the business email, or is on the business&apos;s website domain, is auto-approved. Everything else lands here. A phone number or ABN they typed is public, so ring the number on file before approving.
       </p>
 
       {rows.length === 0 ? (
@@ -143,9 +167,13 @@ export default async function ClaimsPage() {
       ) : (
         <ul className="mt-6 space-y-3">
           {rows.map((r) => {
-            const b = Array.isArray(r.business) ? r.business[0] ?? null : r.business;
+            const b = businessOf(r);
+            const check = checks.get(r.id);
+            const typedPhone = said(r.evidence, "phone");
+            const role = said(r.evidence, "role");
+            const note = said(r.evidence, "note");
+            const typedAbn = (said(r.evidence, "abn") ?? said(r.evidence, "abn_unconfirmed") ?? "").replace(/\D/g, "");
             const name = b?.trading_name || b?.legal_name || "(unknown business)";
-            const ev = r.evidence ?? {};
             return (
               <li
                 key={r.id}
@@ -168,35 +196,38 @@ export default async function ClaimsPage() {
 
                 <div className="mt-2 rounded-lg border border-neutral-100 bg-neutral-50 p-3 text-xs text-neutral-700 space-y-1">
                   <p>
-                    <strong>Claimant:</strong> {ev.claimant_email || r.claimant_user_id}
-                    {ev.role ? ` (${ev.role})` : ""}
+                    <strong>Signed in as:</strong>{" "}
+                    {check
+                      ? `${check.email ?? "(no email)"} (${check.confirmed ? "confirmed" : "NOT confirmed"})`
+                      : "couldn't look up this account, don't approve yet"}
                   </p>
                   <p>
-                    <strong>Submitted Phone:</strong> {ev.phone || "—"}{" "}
-                    <span className="text-neutral-500">
-                      (On file: {b?.contact_phone || (b ? onFilePhone.get(b.id) : null) || "—"})
-                    </span>{" "}
-                    {ev.phone_matches_file && (
-                      <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-900">
-                        ✓ Matches phone on file
-                      </span>
-                    )}
+                    <strong>Number to ring (on file):</strong> {(b && onFile.get(b.id)?.phone) || "none on file"}
                   </p>
-                  {ev.abn && (
+                  <p>
+                    <strong>They typed:</strong> {typedPhone ?? "no phone"}
+                    {role ? `, ${role}` : ""}
+                    {check?.decision.phoneMatchesFile ? " (same as the number on file, which is public)" : ""}
+                  </p>
+                  {typedAbn && (
                     <p>
-                      <strong>Submitted ABN:</strong> {ev.abn}
-                      {ev.abr_entity_name ? ` — ${ev.abr_entity_name}` : ""}
+                      <strong>ABN they typed:</strong> {typedAbn}{" "}
+                      <a
+                        href={`https://abr.business.gov.au/ABN/View?abn=${typedAbn}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline"
+                      >
+                        Look it up
+                      </a>
                     </p>
                   )}
-                  {ev.note && (
+                  {note && (
                     <p>
-                      <strong>Note:</strong> &ldquo;{ev.note}&rdquo;
+                      <strong>Note:</strong> &ldquo;{note}&rdquo;
                     </p>
                   )}
-                  <p className="text-[11px] text-neutral-500">
-                    Method: {r.method}
-                    {ev.verification_reason ? ` · ${ev.verification_reason}` : ""}
-                  </p>
+                  {check && <p className="text-[11px] text-neutral-500">{check.decision.reason}</p>}
                 </div>
 
                 <div className="mt-3">
