@@ -66,7 +66,7 @@ export async function notifyProvidersOfRequest(args: {
     const reg = regionMap.get(r.postcode);
     return !!target && !!reg && reg.state === target.state && !sameRegion.includes(r);
   });
-  const chosen = [...sameRegion, ...sameState].slice(0, MAX_NOTIFY);
+  const nearestFirst = [...sameRegion, ...sameState];
   const seen = new Set<string>();
 
   const requestUrl = `${BASE_URL}/services/listing/${args.slug}`;
@@ -74,14 +74,19 @@ export async function notifyProvidersOfRequest(args: {
   const why = `Your business has a claimed ${args.categoryLabel.toLowerCase()} listing on Outback Connections, and a job request was posted in your area.`;
   const footer = { reference: args.reference, whyAreYouGettingThis: why };
 
+  let emailed = 0;
   let notified = 0;
-  for (const r of chosen) {
+  for (const r of nearestFirst) {
+    // The cap counts people emailed, not rows tried: an owner with no address,
+    // or one already told, mustn't take somebody else's place.
+    if (emailed >= MAX_NOTIFY) break;
     // One email each, even if their listings have different addresses.
     if (r.owner && seen.has(r.owner)) continue;
     const to = r.contact_email || (await ownerEmail(admin, r.owner));
     if (!to || seen.has(to.toLowerCase())) continue;
     seen.add(to.toLowerCase());
     if (r.owner) seen.add(r.owner);
+    emailed++;
     const text = [
       `G'day,`,
       ``,

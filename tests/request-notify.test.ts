@@ -117,6 +117,32 @@ describe("job-request emails", () => {
     expect(sent).toEqual([]);
   });
 
+  it("doesn't let owners it can't reach use up the places", async () => {
+    offerings = [
+      ...Array.from({ length: 25 }, (_, i) =>
+        offering({ id: `none-${i}`, business: { claim_status: "claimed", claimed_by: `no-email-${i}` } })
+      ),
+      offering({ id: "last", contact_email: "last@example.test" }),
+    ];
+    expect(await notify()).toEqual({ notified: 1 });
+    expect(sent).toEqual(["last@example.test"]);
+  });
+
+  it("stops at 20 people, not counting repeats", async () => {
+    offerings = [
+      ...Array.from({ length: 5 }, (_, i) => offering({ id: `same-${i}`, contact_email: "same@example.test" })),
+      ...Array.from({ length: 25 }, (_, i) =>
+        offering({
+          id: `b-${i}`,
+          contact_email: `b${i}@example.test`,
+          business: { claim_status: "claimed", claimed_by: `b-owner-${i}` },
+        })
+      ),
+    ];
+    expect(await notify()).toEqual({ notified: 20 });
+    expect(sent).toEqual(["same@example.test", ...Array.from({ length: 19 }, (_, i) => `b${i}@example.test`)]);
+  });
+
   it("still asks the database for claimed businesses only", async () => {
     await notify();
     expect(filters).toContainEqual(["neq", "business.claim_status", "unclaimed"]);
