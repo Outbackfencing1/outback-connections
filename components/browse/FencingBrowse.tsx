@@ -21,6 +21,7 @@ import { regionCounts } from "@/lib/regions";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
 import { breadcrumbJsonLd, humanCategory, itemListJsonLd } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
+import { publicBusinessContact } from "@/lib/trust";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
@@ -34,6 +35,7 @@ export type FencingArea =
   | { kind: "region"; name: string; state: string; postcodes: string[]; path?: string }
   | { kind: "prefix"; value: string };
 
+type RowBusiness = { claim_status: string | null; claimed_by: string | null; suburb: string | null };
 type Row = {
   id: string;
   slug: string;
@@ -42,14 +44,13 @@ type Row = {
   postcode: string;
   state: string | null;
   data_source: string | null;
-  business: { claim_status: string | null; suburb: string | null } | { claim_status: string | null; suburb: string | null }[] | null;
+  business: RowBusiness | RowBusiness[] | null;
 };
 
 const first = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 
 function runByOwner(r: Row): boolean {
-  const claim = first(r.business)?.claim_status;
-  return r.data_source === "manual" || r.data_source === "claimed" || (!!claim && claim !== "unclaimed");
+  return r.data_source === "manual" || r.data_source === "claimed" || publicBusinessContact(first(r.business)).ownerControlled;
 }
 
 export default async function FencingBrowse({
@@ -75,7 +76,7 @@ export default async function FencingBrowse({
     supabase
       .from("listings")
       .select(
-        "id, anonymised_id, slug, kind, title, postcode, state, data_source, created_at, business:businesses(claim_status, suburb)"
+        "id, anonymised_id, slug, kind, title, postcode, state, data_source, created_at, business:businesses(claim_status, claimed_by, suburb)"
       )
       .in("kind", ["service_offering", "service_request"])
       .eq("category_id", cat.id)
@@ -135,7 +136,7 @@ export default async function FencingBrowse({
   const from = (page - 1) * PAGE_SIZE;
   const shown = others.slice(from, from + PAGE_SIZE);
 
-  // Only owners' own listings carry contact details, so only they are fetched.
+  // Only owners' own listings get a full card, so only they are fetched.
   const ownerIds = page === 1 ? ownerRows.map((r) => r.row.id) : [];
   const { data: ownerFull } =
     ownerIds.length > 0
@@ -143,9 +144,9 @@ export default async function FencingBrowse({
           .from("listings")
           .select(
             `id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
-             data_source, source_platform, contact_phone, contact_email,
+             data_source, source_platform,
              category:categories(slug, label),
-             business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified)`
+             business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb)`
           )
           .in("id", ownerIds)
       : { data: [] };
@@ -264,21 +265,11 @@ export default async function FencingBrowse({
                 Listed by the owner
               </h2>
               <ul className="mt-3 space-y-4">
-                {ownerFull.map((l) => {
-                  const biz = first(l.business);
-                  return (
-                    <li key={l.anonymised_id}>
-                      <ListingCard
-                        listing={{
-                          ...l,
-                          category: first(l.category),
-                          business_claim_status: biz?.claim_status ?? null,
-                          business: biz,
-                        }}
-                      />
-                    </li>
-                  );
-                })}
+                {ownerFull.map((l) => (
+                  <li key={l.anonymised_id}>
+                    <ListingCard listing={{ ...l, category: first(l.category), business: first(l.business) }} />
+                  </li>
+                ))}
               </ul>
             </section>
           )}

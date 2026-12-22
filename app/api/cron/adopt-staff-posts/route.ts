@@ -10,7 +10,10 @@
 //            move any quote requests on it to the new row.
 //   hold  -> close it (not delete), move its phone/email into a private
 //            listing_sources row, and list it in the team email for a person
-//            to decide. A held row is never picked up again.
+//            to decide. A held row is never picked up again. A business marked
+//            do not contact, invalid or duplicate is always held, and so is one
+//            whose entry we took down. Those two come off the site altogether,
+//            because a closed post can still be opened at its own address.
 // Then sweep: any already-closed staff post still carrying phone/email has
 // them moved into listing_sources and cleared from the listing.
 // Every listing must keep a phone, an email or a source URL
@@ -142,29 +145,35 @@ export async function GET(req: NextRequest) {
 
   const now = new Date().toISOString();
   const outcomes: Outcome[] = [];
+  const hold = async (row: (typeof candidates)[number], reasons: string[], offSite = false): Promise<Outcome> => {
+    const archiveErr = await archiveContact(admin, row, now);
+    if (archiveErr) {
+      return { id: row.id, title: row.title, verdict: "error", message: `contact not archived: ${archiveErr}` };
+    }
+    const { error: e } = await admin
+      .from("listings")
+      .update({
+        // closed_at is only allowed with "closed".
+        status: offSite ? "deleted_by_admin" : "closed",
+        closed_at: offSite ? null : now,
+        contact_phone: null,
+        contact_email: null,
+        source_url: row.source_url ?? closedOriginalSourceUrl(row),
+        metadata: {
+          ...originalMeta.get(row.id),
+          // Why goes in the team email, not in a column the public can read.
+          held_from_staff_post: { at: now, reasons: offSite ? ["held for a person to check"] : reasons },
+        },
+      })
+      .eq("id", row.id);
+    return e
+      ? { id: row.id, title: row.title, verdict: "error", message: e.message }
+      : { id: row.id, title: row.title, verdict: "held", reasons };
+  };
+
   for (const { row, p } of plan) {
     if (p.verdict === "hold") {
-      const archiveErr = await archiveContact(admin, row, now);
-      if (archiveErr) {
-        outcomes.push({ id: row.id, title: row.title, verdict: "error", message: `contact not archived: ${archiveErr}` });
-        continue;
-      }
-      const { error: e } = await admin
-        .from("listings")
-        .update({
-          status: "closed",
-          closed_at: now,
-          contact_phone: null,
-          contact_email: null,
-          source_url: row.source_url ?? closedOriginalSourceUrl(row),
-          metadata: { ...originalMeta.get(row.id), held_from_staff_post: { at: now, reasons: p.reasons } },
-        })
-        .eq("id", row.id);
-      outcomes.push(
-        e
-          ? { id: row.id, title: row.title, verdict: "error", message: e.message }
-          : { id: row.id, title: row.title, verdict: "held", reasons: p.reasons }
-      );
+      outcomes.push(await hold(row, p.reasons));
       continue;
     }
 
@@ -185,15 +194,40 @@ export async function GET(req: NextRequest) {
       p_raw_payload: r.raw_payload,
       p_expiry_days: EXPIRY_DAYS,
     });
-    const ingested = data as { listing_id?: string; business_id?: string } | null;
+    const ingested = data as { listing_id?: string; business_id?: string; listing_action?: string } | null;
+    if (!ingErr && ingested?.listing_action === "preserved_outreach") {
+      outcomes.push(await hold(row, ["marked do not contact, invalid or duplicate, so don't add it again"], true));
+      continue;
+    }
     const newId = ingested?.listing_id;
     if (ingErr || !newId) {
       outcomes.push({ id: row.id, title: row.title, verdict: "error", message: ingErr?.message ?? "no listing id" });
       continue;
     }
 
-    const { data: fresh } = await admin.from("listings").select("slug, kind, metadata").eq("id", newId).maybeSingle();
-    const meta = fresh?.metadata && typeof fresh.metadata === "object" ? (fresh.metadata as Record<string, unknown>) : {};
+    const { data: fresh, error: freshErr } = await admin
+      .from("listings")
+      .select("slug, kind, metadata, status, under_review")
+      .eq("id", newId)
+      .maybeSingle();
+    // Everything below depends on this read. The post is untouched so far, so
+    // the next run picks it up again.
+    if (freshErr || !fresh) {
+      outcomes.push({
+        id: row.id,
+        title: row.title,
+        verdict: "error",
+        message: `entry not read back (${freshErr?.message ?? "not found"}); the post is unchanged and the next run tries again`,
+      });
+      continue;
+    }
+    // The import leaves a flagged or removed entry as it was. One that is still
+    // showing takes this post over as usual; otherwise a person decides.
+    if (ingested?.listing_action === "preserved_moderation" && (fresh.status !== "active" || fresh.under_review)) {
+      outcomes.push(await hold(row, ["the entry we already have isn't showing (taken down or under review), so don't add it again"], true));
+      continue;
+    }
+    const meta = fresh.metadata && typeof fresh.metadata === "object" ? (fresh.metadata as Record<string, unknown>) : {};
     const { error: metaErr } = await admin
       .from("listings")
       .update({ metadata: { ...meta, source_url_kind: p.urlKind } })
@@ -246,7 +280,7 @@ export async function GET(req: NextRequest) {
       id: row.id,
       title: row.title,
       verdict: "adopted",
-      href: fresh?.slug && fresh?.kind ? listingHref(fresh.kind, fresh.slug) : null,
+      href: fresh.slug && fresh.kind ? listingHref(fresh.kind, fresh.slug) : null,
     });
   }
 
@@ -276,7 +310,7 @@ export async function GET(req: NextRequest) {
       ``,
       ...(held.length
         ? [
-            `Held (closed, not deleted). To list one, add it at ${BASE_URL}/dashboard/directory/add; its phone/email were moved to a private source record (listing_sources, platform staff_post) an admin can look up.`,
+            `Held (nothing is deleted). To list one, add it at ${BASE_URL}/dashboard/directory/add; its phone/email were moved to a private source record (listing_sources, platform staff_post) an admin can look up.`,
             ...held.map((h) => `- ${h.title}: ${h.reasons.join(", ")}`),
             "",
           ]

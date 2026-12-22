@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupAbn } from "@/lib/abr";
+import { forgetFencers } from "@/lib/fencer-photos";
 import {
   isValidAvailabilityStatus,
   isValidInsuranceBadge,
@@ -25,6 +26,8 @@ export type DeleteResult =
  * - user_profiles cascades the same way.
  * - We use the admin client because supabase.auth.admin.deleteUser requires
  *   the service role key.
+ * - The clean-up runs first and stops on an error. Once the account is gone
+ *   nobody can sign in to try again, and anything left would stay public.
  */
 export async function deleteAccount(): Promise<DeleteResult> {
   const supabase = createClient();
@@ -39,11 +42,84 @@ export async function deleteAccount(): Promise<DeleteResult> {
     };
   }
 
+  const userId = userData.user.id;
+  const stop = (what: string, message: string): DeleteResult => {
+    console.error(`[deleteAccount] ${what}:`, userId, message);
+    return { ok: false, message: "Couldn't delete the account. Please try again or contact support." };
+  };
+
+  const { data: ownedBusinesses, error: ownedError } = await admin
+    .from("businesses")
+    .select("id")
+    .eq("claimed_by", userId);
+  if (ownedError) return stop("business read failed", ownedError.message);
+  const ownedIds = (ownedBusinesses ?? []).map((b) => b.id as string);
+
+  // Customers' reviews belong to the business and stay. They also name the
+  // owner, and the database deletes a review along with the account it names.
+  const { error: reviewError } = await admin
+    .from("vendor_reviews")
+    .update({ target_user_id: null, vendor_reply: null, vendor_replied_at: null })
+    .eq("target_user_id", userId)
+    .not("target_business_id", "is", null);
+  if (reviewError) return stop("reviews not kept", reviewError.message);
+  if (ownedIds.length > 0) {
+    // Reviews left before the claim name only the business.
+    const { error: replyError } = await admin
+      .from("vendor_reviews")
+      .update({ vendor_reply: null, vendor_replied_at: null })
+      .in("target_business_id", ownedIds)
+      .not("vendor_reply", "is", null);
+    if (replyError) return stop("review replies not cleared", replyError.message);
+  }
+
+  const photoError = await removeProfilePhotos(admin, userId);
+  if (photoError) return stop("photos not removed", photoError);
+
+  // What they told us as a fencer hangs off the listing, not the account.
+  const { data: theirListings, error: listingError } = await admin
+    .from("listings")
+    .select("id")
+    .or([`user_id.eq.${userId}`, ...(ownedIds.length > 0 ? [`business_id.in.(${ownedIds.join(",")})`] : [])].join(","));
+  if (listingError) return stop("listing read failed", listingError.message);
+  const fencerError = await forgetFencers(admin, (theirListings ?? []).map((l) => l.id as string));
+  if (fencerError) return stop("fencer details not removed", fencerError);
+
+  // The business row survives. Take back what the owner added and make it
+  // claimable again. The name and district stay. The website goes because the
+  // next claim is checked against it. Last, because a retry finds the
+  // businesses by their owner.
+  if (ownedIds.length > 0) {
+    const { error: releaseError } = await admin
+      .from("businesses")
+      .update({
+        claimed_by: null,
+        claim_status: "unclaimed",
+        claimed_at: null,
+        contact_phone: null,
+        contact_email: null,
+        bio: null,
+        photo_urls: [],
+        insurances_held: [],
+        years_in_district: null,
+        availability_status: "available",
+        website_url: null,
+        services_offered: [],
+        role_tags: [],
+        abn: null,
+        abr_status: null,
+        outback_verified: false,
+      })
+      .in("id", ownedIds)
+      .eq("claimed_by", userId);
+    if (releaseError) return stop("business release failed", releaseError.message);
+  }
+
   // Deletion record first (the legal-hardening table that was never wired).
   // Written with the service role so it survives the auth user's removal.
   const nowIso = new Date().toISOString();
   const { error: recordError } = await admin.from("account_deletions").insert({
-    user_id: userData.user.id,
+    user_id: userId,
     user_email_snapshot: userData.user.email ?? null,
     deletion_requested_at: nowIso,
     deletion_completed_at: nowIso,
@@ -55,15 +131,31 @@ export async function deleteAccount(): Promise<DeleteResult> {
     console.error("[deleteAccount] account_deletions insert failed:", recordError.message);
   }
 
-  const { error } = await admin.auth.admin.deleteUser(userData.user.id);
-  if (error) {
-    console.error("[deleteAccount] failed:", error.message);
-    return { ok: false, message: "Couldn't delete the account. Please try again or contact support." };
-  }
+  const { error } = await admin.auth.admin.deleteUser(userId);
+  if (error) return stop("failed", error.message);
 
   // Sign out the local session (cookie cleanup) and redirect home
   await supabase.auth.signOut();
   redirect("/?deleted=1");
+}
+
+/**
+ * The photo files sit in a public bucket, so clearing the links isn't enough.
+ * Returns what went wrong, or null once the folder is empty.
+ */
+async function removeProfilePhotos(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  userId: string
+): Promise<string | null> {
+  const bucket = admin.storage.from("profile-photos");
+  for (let page = 0; page < 50; page++) {
+    const { data: found, error } = await bucket.list(userId, { limit: 100 });
+    if (error) return error.message;
+    if (!found?.length) return null;
+    const { error: removeError } = await bucket.remove(found.map((f) => `${userId}/${f.name}`));
+    if (removeError) return removeError.message;
+  }
+  return "too many files for one go";
 }
 
 export type TrustProfileState = {
@@ -159,19 +251,21 @@ export async function updateTrustProfile(
   let cleanAbn: string | null = null;
   let abnVerifiedAt: string | null = null;
   let abnEntityName: string | null = null;
+  let abnCheckedNow = false;
 
   if (abnRaw) {
     cleanAbn = normaliseAbn(abnRaw);
     if (!cleanAbn) {
       fieldErrors.abn = "Enter a valid 11-digit Australian Business Number (ABN).";
     } else {
-      abnVerifiedAt = new Date().toISOString();
       const abr = await lookupAbn(cleanAbn);
       if (abr.ok) {
         if (!abr.isActive) {
           fieldErrors.abn = `ABN ${cleanAbn} is not currently active on the Australian Business Register.`;
         } else {
+          abnVerifiedAt = new Date().toISOString();
           abnEntityName = abr.entityName;
+          abnCheckedNow = true;
         }
       }
     }
@@ -180,6 +274,20 @@ export async function updateTrustProfile(
   const admin = createAdminClient();
   if (!admin) {
     return { error: "Server configuration error." };
+  }
+
+  // The register couldn't be reached: keep an earlier check of the same ABN,
+  // but never mark a new one as checked.
+  if (cleanAbn && !abnVerifiedAt && !fieldErrors.abn) {
+    const { data: previous } = await admin
+      .from("user_profiles")
+      .select("abn, abn_verified_at, abn_entity_name")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (previous?.abn_entity_name && normaliseAbn(previous.abn) === cleanAbn) {
+      abnVerifiedAt = previous.abn_verified_at;
+      abnEntityName = previous.abn_entity_name;
+    }
   }
 
   // Handle photo gallery (kept photos + new URL + uploaded files)
@@ -313,6 +421,10 @@ export async function updateTrustProfile(
   if (yearsInDistrict !== null) bizUpdate.years_in_district = yearsInDistrict;
   if (cleanAbn) {
     bizUpdate.abn = cleanAbn;
+    // "Active" is the register's word, so only its answer just now sets it. When
+    // an earlier check was kept, the status stays as it was.
+    if (abnCheckedNow) bizUpdate.abr_status = "Active";
+    else if (!abnVerifiedAt) bizUpdate.abr_status = null;
     // Keep claim_status = 'claimed' intact so owner confirmation is never overwritten
   }
 
@@ -337,7 +449,7 @@ export async function updateTrustProfile(
       .eq("claimed_by", user.id);
   }
 
-  // Also sync direct phone & email onto the user's active listings so 0-click cards stay in sync
+  // Also sync phone & email onto the user's active listings (shown to signed-in users there)
   if (contactPhone || contactEmail) {
     const listingContactUpdate: Record<string, unknown> = {};
     if (contactPhone) listingContactUpdate.contact_phone = contactPhone;

@@ -22,6 +22,7 @@ import {
   breadcrumbJsonLd,
 } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
+import { publicBusinessContact } from "@/lib/trust";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
 
 export const dynamic = "force-dynamic";
@@ -94,7 +95,7 @@ export default async function FreightDetailPage({
       data_source, source_platform, source_url, business_id,
       contact_email, contact_phone, contact_best_time,
       category:categories(slug, label),
-      business:businesses(claim_status, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb),
       freight_details(direction, origin_postcode, destination_postcode,
         vehicle_type, cargo_type, weight_kg,
         pickup_from_date, pickup_by_date, budget_bracket)
@@ -143,16 +144,15 @@ export default async function FreightDetailPage({
 
   const isScraped = listing.data_source === "scraped";
   const biz = Array.isArray(listing.business) ? listing.business[0] : listing.business;
-  const isUnclaimedScraped =
-    isScraped && (!biz || biz.claim_status === "unclaimed");
-  const publicBusinessPhone = biz?.contact_phone ?? null;
-  const publicBusinessEmail = biz?.contact_email ?? null;
-  const resolvedPhone = viewer
-    ? listing.contact_phone || publicBusinessPhone
-    : publicBusinessPhone;
-  const resolvedEmail = viewer
-    ? listing.contact_email || publicBusinessEmail
-    : publicBusinessEmail;
+  const publicContact = publicBusinessContact(biz);
+  const isUnclaimedScraped = isScraped && !publicContact.ownerControlled;
+  // Rule 2: a scraped contact is never shown, signed in or not. A contact the
+  // poster typed in is for signed-in users only.
+  const canSeePosterContact = !!viewer && !isUnclaimedScraped;
+  const resolvedPhone =
+    (canSeePosterContact ? listing.contact_phone : null) || publicContact.phone;
+  const resolvedEmail =
+    (canSeePosterContact ? listing.contact_email : null) || publicContact.email;
   const resolvedWebsite = biz?.website_url || null;
   const resolvedSuburb = biz?.suburb || null;
   const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
@@ -176,7 +176,7 @@ export default async function FreightDetailPage({
         postcode: listing.postcode,
         suburb: resolvedSuburb,
         state: listing.state,
-        telephone: !isExpiredOrFilled ? publicBusinessPhone : null,
+        telephone: !isExpiredOrFilled ? publicContact.phone : null,
         geoLat: biz?.geo_lat ?? null,
         geoLng: biz?.geo_lng ?? null,
         category: cat?.label ?? null,
@@ -222,15 +222,10 @@ export default async function FreightDetailPage({
 
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{listing.title}</h1>
-        <span className="flex shrink-0 flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           {isExpiredOrFilled && (
             <span className="rounded-full bg-amber-900 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-white">
               Archived / Expired
-            </span>
-          )}
-          {biz?.outback_verified && (
-            <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
-              ★ Outback Verified
             </span>
           )}
           <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-neutral-700">
@@ -407,7 +402,7 @@ export default async function FreightDetailPage({
       )}
 
       {isUnclaimedScraped && (
-        <IsThisYou title={listing.title} businessId={listing.business_id} signedIn={!!viewer} />
+        <IsThisYou title={listing.title} businessId={listing.business_id} />
       )}
     </div>
   );

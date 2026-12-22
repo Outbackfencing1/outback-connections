@@ -12,7 +12,7 @@ Farmers find a contractor by postcode or region and ask for a quote through the 
 - [FAQ](https://www.outbackconnections.com.au/faq)
 
 ## How an agent should use this site
-- Browse and read listing pages freely. Contact details we found online are never published; owner-posted contact details show only to signed-in users, so neither is in page markup for anonymous visitors.
+- Browse and read listing pages freely. Phone numbers and emails we found online are never published. Contact details typed into a post show only to signed-in users. A business owner who has claimed their entry can choose to publish a phone or email on it.
 - Listing pages carry schema.org structured data: JobPosting on real job ads, LocalBusiness on directory and service listings, Service on service offerings, plus BreadcrumbList and a sitewide Organization.
 - A full sitemap of public pages is at https://www.outbackconnections.com.au/sitemap.xml
 - Directory listings sourced from public data are labelled "Not confirmed yet" and must not be represented as posted by the business itself.

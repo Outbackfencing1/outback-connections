@@ -30,6 +30,7 @@ import {
   socialMeta,
 } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
+import { publicBusinessContact } from "@/lib/trust";
 import { responseLine } from "@/lib/enquiry-outcome";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
 import { confirmedFor } from "@/lib/fencer-store";
@@ -134,7 +135,7 @@ export default async function ServiceDetailPage({
       data_source, source_platform, source_url, business_id, metadata,
       contact_email, contact_phone, contact_best_time,
       category:categories(slug, label),
-      business:businesses(claim_status, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb),
       service_details(direction, rate_type, rate_amount, travel_willingness)
     `;
 
@@ -202,15 +203,10 @@ export default async function ServiceDetailPage({
   const business = Array.isArray(listing.business)
     ? listing.business[0]
     : listing.business;
+  const publicContact = publicBusinessContact(business);
   const isUnclaimedScraped =
-    listing.data_source === "scraped" &&
-    (!business || business.claim_status === "unclaimed");
-  const trustBadge =
-    business?.claim_status === "abn_verified" || business?.claim_status === "trusted"
-      ? "ABN verified"
-      : business?.claim_status === "claimed"
-        ? "Claimed by the owner"
-        : null;
+    listing.data_source === "scraped" && !publicContact.ownerControlled;
+  const trustBadge = publicContact.ownerControlled ? "Claimed by the owner" : null;
   // They answered a job from their own link, or added themselves (AGENTS.md rule 1).
   const confirmed =
     listing.kind === "service_offering" && !isExpiredOrFilled ? await confirmedFor(supabase, listing.id) : null;
@@ -219,18 +215,11 @@ export default async function ServiceDetailPage({
   // AGENTS.md rule #2 & #3: Unclaimed scraped rows never expose phone/email in
   // public HTML or JSON-LD; only owner-claimed businesses or signed-in viewers
   // on member-posted listings see direct phone/email.
-  const publicBusinessPhone = !isUnclaimedScraped ? (business?.contact_phone ?? null) : null;
-  const publicBusinessEmail = !isUnclaimedScraped ? (business?.contact_email ?? null) : null;
-  const resolvedPhone = isUnclaimedScraped
-    ? null
-    : viewer
-      ? listing.contact_phone || publicBusinessPhone
-      : publicBusinessPhone;
-  const resolvedEmail = isUnclaimedScraped
-    ? null
-    : viewer
-      ? listing.contact_email || publicBusinessEmail
-      : publicBusinessEmail;
+  const canSeePosterContact = !!viewer && !isUnclaimedScraped;
+  const resolvedPhone =
+    (canSeePosterContact ? listing.contact_phone : null) || publicContact.phone;
+  const resolvedEmail =
+    (canSeePosterContact ? listing.contact_email : null) || publicContact.email;
   const resolvedWebsite = business?.website_url || null;
   const resolvedSuburb = business?.suburb || null;
   const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
@@ -285,7 +274,7 @@ export default async function ServiceDetailPage({
         postcode: listing.postcode,
         suburb: resolvedSuburb,
         state: listing.state,
-        telephone: !isExpiredOrFilled && !isUnclaimedScraped ? publicBusinessPhone : null,
+        telephone: !isExpiredOrFilled ? publicContact.phone : null,
         geoLat: business?.geo_lat ?? null,
         geoLng: business?.geo_lng ?? null,
         category: cat?.label ?? null,
@@ -317,15 +306,10 @@ export default async function ServiceDetailPage({
 
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{listing.title}</h1>
-        <span className="flex shrink-0 flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           {isExpiredOrFilled && (
             <span className="rounded-full bg-amber-900 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-white">
               Archived / Expired
-            </span>
-          )}
-          {business?.outback_verified && (
-            <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
-              ★ Outback Verified
             </span>
           )}
           {trustBadge && (
@@ -514,7 +498,7 @@ export default async function ServiceDetailPage({
       )}
 
       {isUnclaimedScraped && (
-        <IsThisYou title={listing.title} businessId={listing.business_id} signedIn={!!viewer} confirmed={!!confirmed} />
+        <IsThisYou title={listing.title} businessId={listing.business_id} confirmed={!!confirmed} />
       )}
     </div>
   );

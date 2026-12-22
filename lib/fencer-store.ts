@@ -7,6 +7,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAuMobile, type AuMobile } from "@/lib/au-mobile";
+import { outreachMarks } from "@/lib/directory-checks";
+import { NEVER_RENEW_STATUSES } from "@/lib/directory-renewal";
 import {
   FENCING_CATEGORY,
   MATCHES_WANTED,
@@ -21,6 +23,7 @@ import { postcodesWithin } from "@/lib/postcode-coords";
 import { isPracticeMode } from "@/lib/practice-mode";
 import { mobileFromRawPayloads } from "@/lib/private-contact";
 import { SAMPLE_FENCERS } from "@/lib/sample-fencers";
+import { publicBusinessContact } from "@/lib/trust";
 
 type DbError = { code?: string; message: string } | null | undefined;
 
@@ -100,7 +103,7 @@ export type JobFencer = MatchCandidate & {
   own_phones: (string | null)[];
 };
 
-type Business = { suburb: string | null; claim_status: string | null; contact_phone: string | null };
+type Business = { suburb: string | null; claim_status: string | null; claimed_by: string | null; contact_phone: string | null };
 type ListingRow = {
   id: string;
   title: string;
@@ -126,7 +129,7 @@ async function loadFencers(admin: SupabaseClient, where: { near: string } | { id
   let listings = admin
     .from("listings")
     .select(
-      "id, title, slug, postcode, contact_phone, business_id, data_source, under_review, business:businesses(suburb, claim_status, contact_phone)"
+      "id, title, slug, postcode, contact_phone, business_id, data_source, under_review, business:businesses(suburb, claim_status, claimed_by, contact_phone)"
     )
     .eq("kind", "service_offering")
     .eq("status", "active")
@@ -146,11 +149,12 @@ async function loadFencers(admin: SupabaseClient, where: { near: string } | { id
     listings = listings.eq("category_id", category.id).in("postcode", postcodes);
   }
 
-  const [rows, confirmed, stopped, dontContact, quiet] = await Promise.all([
+  const [rows, confirmed, stopped, marks, quiet] = await Promise.all([
     listings,
     admin.from("confirmed_fencers").select(CONFIRMED_COLUMNS).limit(1000),
     admin.from("fencer_private").select("listing_id").not("stopped_at", "is", null).limit(1000),
-    admin.from("business_outreach").select("business_id").eq("outreach_status", "do_not_contact").limit(5000),
+    // Asked us to leave them alone (on any site we found them), or marked invalid.
+    outreachMarks(admin),
     admin
       .from("fencing_job_matches")
       .select("listing_id")
@@ -159,27 +163,25 @@ async function loadFencers(admin: SupabaseClient, where: { near: string } | { id
       .lt("text_tapped_at", daysAgo(DAYS_TO_ANSWER))
       .limit(5000),
   ]);
-  const failed = rows.error ?? confirmed.error ?? stopped.error ?? dontContact.error ?? quiet.error;
-  if (failed) {
-    console.error("[fencers] job lookup failed:", failed.message);
+  const failed = rows.error ?? confirmed.error ?? stopped.error ?? quiet.error;
+  if (failed || !marks) {
+    console.error("[fencers] job lookup failed:", failed?.message ?? "do-not-contact list");
     return null;
   }
 
   const details = new Map((confirmed.data ?? []).map((c) => [c.listing_id as string, c as unknown as ConfirmedFencer]));
   const leaveListing = new Set((stopped.data ?? []).map((s) => s.listing_id as string));
-  const leaveBusiness = new Set((dontContact.data ?? []).map((o) => o.business_id as string));
+  const leaveBusiness = (id: string | null) => !!id && NEVER_RENEW_STATUSES.includes(marks.get(id) ?? "");
   const unanswered = new Map<string, number>();
   for (const q of quiet.data ?? []) unanswered.set(q.listing_id, (unanswered.get(q.listing_id) ?? 0) + 1);
 
   return ((rows.data ?? []) as unknown as ListingRow[])
-    .filter((l) => !l.under_review && !leaveListing.has(l.id) && !(l.business_id && leaveBusiness.has(l.business_id)))
+    .filter((l) => !l.under_review && !leaveListing.has(l.id) && !leaveBusiness(l.business_id))
     .map((l) => {
       const d = details.get(l.id) ?? null;
       const business = first(l.business);
-      const byOwner =
-        l.data_source === "manual" ||
-        l.data_source === "claimed" ||
-        (!!business?.claim_status && business.claim_status !== "unclaimed");
+      const owner = publicBusinessContact(business);
+      const byOwner = l.data_source === "manual" || l.data_source === "claimed" || owner.ownerControlled;
       return {
         listing_id: l.id,
         title: l.title,
@@ -193,7 +195,7 @@ async function loadFencers(admin: SupabaseClient, where: { near: string } | { id
         jobs_done: d?.jobs_done ?? 0,
         last_active_on: d?.last_active_on ?? null,
         unanswered: unanswered.get(l.id) ?? 0,
-        own_phones: [d?.public_phone ?? null, ...(byOwner ? [l.contact_phone, business?.contact_phone ?? null] : [])],
+        own_phones: [d?.public_phone ?? null, byOwner ? l.contact_phone : null, owner.phone],
       };
     });
 }

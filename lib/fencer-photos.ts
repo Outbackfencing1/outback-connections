@@ -95,6 +95,26 @@ export async function showPhotos(admin: SupabaseClient, listingId: string): Prom
   return true;
 }
 
+/**
+ * Someone is deleting their account: their confirmation (skills, number) and
+ * every photo they sent go too. A "don't show me" stays. Returns what went
+ * wrong, or null.
+ */
+export async function forgetFencers(admin: SupabaseClient, listingIds: readonly string[]): Promise<string | null> {
+  if (listingIds.length === 0) return null;
+  const { data: photos, error } = await admin.from("fencer_photos").select("path").in("listing_id", listingIds);
+  if (error) return error.message;
+  if (photos?.length) {
+    // The files sit in a public bucket, so clearing the rows isn't enough.
+    const { error: fileError } = await admin.storage.from(BUCKET).remove(photos.map((p) => p.path as string));
+    if (fileError) return fileError.message;
+    const { error: rowError } = await admin.from("fencer_photos").delete().in("listing_id", listingIds);
+    if (rowError) return rowError.message;
+  }
+  const { error: confirmError } = await admin.from("confirmed_fencers").delete().in("listing_id", listingIds);
+  return confirmError?.message ?? null;
+}
+
 /** Deletes photos for good: the given one, or everything a fencer sent. */
 export async function removePhotos(admin: SupabaseClient, which: { id: string } | { listingId: string }): Promise<void> {
   const query = admin.from("fencer_photos").select("id, listing_id, path, url").neq("status", "removed");

@@ -7,6 +7,11 @@ import { randomUUID } from "node:crypto";
 const DAY = 86_400_000;
 const inDays = (n) => new Date(Date.now() + n * DAY).toISOString();
 
+// A contact the public must never see: it sits on a listing and business nobody
+// has claimed, the way the live database held them before the trust_4 draft.
+export const PRIVATE = { phone: "0499 111 222", email: "private-fixture@example.test" };
+const PRIVATE_CONTACT = { contact_phone: PRIVATE.phone, contact_email: PRIVATE.email };
+
 // Browse-card fixtures: long names and every claim state ListingCard draws.
 const card = (n, title, extra) => ({
   id: `c0000000-0000-4000-8000-00000000000${n}`,
@@ -57,18 +62,21 @@ const FENCERS = [
   fencer(3, "Test Fencing Three", "Bathurst", "2795"),
   fencer(4, "Test Fencing Four", "Cowra", "2794"),
   fencer(5, "Test Fencing Asked To Be Left Alone", "Orange", "2800"),
+  // The same business as number 5, found on another site and not marked itself.
+  fencer(6, "Test Fencing asked to be left alone", "Orange", "2800"),
 ];
-export const FENCER_MOBILES = ["0491570006", "0491570156", "0491570157", "0491570158", "0491570159"];
+export const FENCER_MOBILES = ["0491570006", "0491570156", "0491570157", "0491570158", "0491570159", "0491570110"];
 
 const LISTINGS = [
   card(1, "Northern Tablelands Rural Fencing, Yard Building & Livestock Handling Solutions Pty Ltd", {
     data_source: "scraped",
     source_platform: "yellow_pages",
-    business: { claim_status: "unclaimed" },
+    business: { claim_status: "unclaimed", claimed_by: null, ...PRIVATE_CONTACT },
+    ...PRIVATE_CONTACT,
   }),
   card(2, "Wooloomooloobarrabooliefencingcontractorsaustralia", { data_source: "scraped", source_platform: "adzuna", business: { claim_status: "claimed" } }),
   card(3, "Murrumbidgee Fencing & Steel Contracting Services (Riverina and Southern Tablelands)", { business: { claim_status: "abn_verified" } }),
-  card(4, "Short Fencing", { business: { claim_status: "claimed" } }),
+  card(4, "Short Fencing", { business: { claim_status: "claimed", claimed_by: "66666666-6666-4666-8666-666666666666" } }),
   card(5, "Owner Posted Fencing With A Fairly Long Business Name That Wraps", {}),
   ...FENCERS,
 ];
@@ -76,7 +84,7 @@ const LISTINGS = [
 const fresh = () => ({
   listings: structuredClone(LISTINGS),
   categories: [{ id: 1, slug: "fencing-contractor", label: "Fencing contractor", pillar: "services", country_code: "AU", active: true, sort_order: 1 }],
-  businesses: FENCERS.map((f) => ({ id: f.business_id, claim_status: "unclaimed", suburb: f.suburb, postcode: f.postcode, contact_phone: null, contact_email: null, website_url: null })),
+  businesses: FENCERS.map((f) => ({ id: f.business_id, trading_name: f.title, legal_name: null, canonical_business_id: null, claim_status: "unclaimed", claimed_by: null, status: "active", suburb: f.suburb, postcode: f.postcode, contact_phone: null, contact_email: null, website_url: null })),
   listing_sources: FENCERS.map((f, i) => ({ listing_id: f.id, raw_payload: { phone: FENCER_MOBILES[i], email: `fencer${i + 1}@example.test` } })),
   business_outreach: [{ business_id: FENCERS[4].business_id, outreach_status: "do_not_contact" }],
   regions: [
@@ -123,6 +131,7 @@ const KEYS = { confirmed_fencers: "listing_id", fencer_private: "listing_id" };
 /** alias: [table, my column, their column, many] */
 const LINKS = {
   listings: { business: ["businesses", "business_id", "id"], category: ["categories", "category_id", "id"] },
+  business_outreach: { businesses: ["businesses", "business_id", "id"] },
   confirmed_fencers: { listing: ["listings", "listing_id", "id"] },
   fencing_job_matches: { listing: ["listings", "listing_id", "id"] },
   fencer_private: { listing: ["listings", "listing_id", "id"] },

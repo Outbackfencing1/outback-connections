@@ -23,7 +23,7 @@ const ABOUT_FAQS = [
   {
     question: "Who sees enquiries sent through Outback Connections?",
     answer:
-      "Direct phone, SMS, and email links connect you straight to the contractor. Quote forms on claimed listings go directly to that business. On listings the owner hasn't claimed, our team in Orange passes your quote request to that business only. If you post a fencing job, you text the fencers yourself, so they only get your number when you do.",
+      "Phone, SMS, and email links show only where the owner has claimed the profile and added them, or a confirmed fencer chose to show their number, and go straight to that contractor. Quote forms on claimed listings go directly to that business. On listings the owner hasn't claimed, our team in Orange passes your quote request to that business only. If you post a fencing job, you text the fencers yourself, so they only get your number when you do.",
   },
   {
     question: "Why is Outback Connections free?",
@@ -76,9 +76,10 @@ export default function AboutPage() {
         </p>
         <ul className="list-disc space-y-2 pl-6 text-neutral-800">
           <li>
-            <strong>1-click Call, SMS &amp; Email buttons:</strong> Go straight
-            from your phone or computer to the contractor&apos;s published
-            business number or email.
+            <strong>Call, SMS &amp; Email buttons:</strong> Shown only where the
+            owner has claimed the business and put those details on their
+            profile. They go straight from your phone or computer to that
+            business.
           </li>
           <li>
             <strong>Quote form on an Owner-Confirmed (Claimed) listing:</strong>{" "}

@@ -4,7 +4,7 @@
 // counted. Steps share state, so they run in order. Nothing is ever sent: the
 // checks stop the messages app from opening.
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { sessionCookie } from "./server.mjs";
+import { sessionCookie, UNCLAIMED_BIZ, UNCLAIMED_BIZ_AFTER } from "./server.mjs";
 
 const FAKE = process.env.FAKE_SUPABASE_URL ?? "http://localhost:54421";
 const APP = process.env.LOCAL_APP_URL ?? "http://localhost:3300";
@@ -146,7 +146,8 @@ test("post a job: the best three, a Text button each, message already written", 
   await expect(page.getByRole("heading", { name: "The best three for this job" })).toBeVisible();
   farmerPage = new URL(page.url()).pathname;
   expect(farmerPage).toMatch(/^\/j\/[A-Za-z0-9]{12}$/);
-  // Nearest first. The one who asked to be left alone is next door, and isn't here.
+  // Nearest first. The one who asked to be left alone is next door, and isn't here,
+  // under either of the listings we found for them.
   expect(await names(page)).toEqual(["Test Fencing One", "Test Fencing Two", "Test Fencing Three"]);
 
   const tokens = (await state()).db.fencing_job_matches.map((m) => m.token as string);
@@ -214,10 +215,14 @@ test("the fencer's link: the job, one button, a price, and they're confirmed", a
   await expect(card).toContainText(/Confirmed by the fencer, \d+ \w+ 20\d\d/);
   await expect(card.getByRole("link", { name: "Ask for a quote" })).toBeVisible();
   await expect(page.getByText("Test Fencing One")).toHaveCount(1);
-  for (const path of [PAGE, "/services/listing/test-fencer-1"]) {
+  const profile = `/profile/${listing.business_id}`;
+  for (const path of [PAGE, "/services/listing/test-fencer-1", profile]) {
     await page.goto(path);
     expect(await page.content(), path).not.toMatch(/0491 ?570 ?006/);
   }
+  // Their profile page agrees, and no longer says it's only public information.
+  await expect(page.getByText(/Confirmed by the fencer, \d+ \w+ 20\d\d/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Is this you?", exact: true })).toBeVisible();
   await fencer.context().close();
 });
 
@@ -495,9 +500,9 @@ test("nobody reads the word unclaimed, on any page", async ({ page, context }) =
       expect(seen.length, path).toBeGreaterThan(0);
     }
   };
-  await look(["/", PAGE, `${PAGE}?postcode=2546`, "/services", "/services/listing/test-fencer-4", "/services/listing/test-fencer-3", "/post", "/post/fencer", "/about", "/faq", "/privacy", "/terms", farmerPage]);
+  await look(["/", PAGE, `${PAGE}?postcode=2546`, "/services", "/services/listing/test-fencer-4", "/services/listing/test-fencer-3", "/profiles", `/profile/${UNCLAIMED_BIZ}`, `/profile/${UNCLAIMED_BIZ_AFTER}`, "/post", "/post/fencer", "/about", "/faq", "/privacy", "/terms", farmerPage]);
   await as(context, "admin");
-  await look(["/dashboard", "/dashboard/admin/fencing-jobs", "/dashboard/admin/enquiries", "/dashboard/admin/contractor-outreach", "/dashboard/admin/analytics", "/dashboard/admin/claims", "/dashboard/admin/import", "/dashboard/directory/add", "/dashboard/admin/hub-queue"]);
+  await look(["/dashboard", "/dashboard/admin/fencing-jobs", "/dashboard/admin/enquiries", "/dashboard/admin/contractor-outreach", "/dashboard/admin/analytics", "/dashboard/admin/claims", "/dashboard/admin/expiring", "/dashboard/settings", "/dashboard/admin/import", "/dashboard/directory/add", "/dashboard/admin/hub-queue"]);
 });
 
 for (const width of [320, 360, 390]) {

@@ -65,7 +65,7 @@ export function isValidDealType(slug: string): slug is DealTypeSlug {
 }
 
 export function dealTypeLabel(slug: string): string {
-  return DEAL_TYPE_MAP.get(slug) ?? "Verified dealing";
+  return DEAL_TYPE_MAP.get(slug) ?? "Dealing";
 }
 
 export const INSURANCE_BADGES = [
@@ -83,6 +83,13 @@ const INSURANCE_MAP = new Map<string, string>(
 
 export function isValidInsuranceBadge(slug: string): slug is InsuranceBadgeSlug {
   return INSURANCE_MAP.has(slug);
+}
+
+export function filterValidInsuranceBadges(
+  slugs: string[] | null | undefined
+): InsuranceBadgeSlug[] {
+  if (!Array.isArray(slugs)) return [];
+  return slugs.filter(isValidInsuranceBadge);
 }
 
 export function insuranceBadgeLabel(slug: string): string {
@@ -380,7 +387,41 @@ export function normalisePhoneDigits(phone: string | null | undefined): string {
   return digits;
 }
 
+// Domains many unrelated people share: webmail, internet providers, and sites
+// that host other people's pages. Sharing one proves nothing about a business.
 const FREE_EMAIL_DOMAINS = new Set([
+  "aapt.net.au",
+  "activ8.net.au",
+  "adam.com.au",
+  "aol.com",
+  "aussiebroadband.com.au",
+  "bigpond.com.au",
+  "business.site",
+  "dodo.com.au",
+  "exemail.com.au",
+  "facebook.com",
+  "fastmail.com",
+  "gmx.com",
+  "google.com",
+  "iinet.net.au",
+  "iprimus.com.au",
+  "instagram.com",
+  "internode.on.net",
+  "linktr.ee",
+  "mac.com",
+  "mail.com",
+  "msn.com",
+  "netspace.net.au",
+  "on.net",
+  "optusnet.com",
+  "ozemail.com.au",
+  "primus.com.au",
+  "skymesh.com.au",
+  "tpg.com.au",
+  "truelocal.com.au",
+  "westnet.com.au",
+  "yellowpages.com.au",
+  "ymail.com",
   "gmail.com",
   "googlemail.com",
   "outlook.com",
@@ -435,17 +476,24 @@ export type ClaimVerificationDecision = {
 };
 
 /**
- * Evaluates whether a business claim can be auto-approved immediately based on
- * objective control proof (matching business email, matching website domain, or
- * active ABN combined with matching registered business phone on file).
+ * Evaluates whether a business claim can be auto-approved immediately.
  *
- * Scamwatch guidance: An ABN is a public number and does NOT by itself establish
- * that a claimant controls the business. Claims relying solely on an ABN match
- * from a generic webmail address without phone/email/domain corroboration are
- * recorded as `abnDetailsChecked: true` and routed to `admin_approval`.
+ * The only proof accepted without a person is control of an inbox: the
+ * claimant's CONFIRMED sign-in email is the business email on file, or sits on
+ * the domain of the business's own website. Sharing only the domain of the
+ * email on file is not proof: it may be an internet provider's, so anyone with
+ * an address there would match. That goes to a person.
+ *
+ * Nothing the claimant types is proof. An ABN is on the public register and
+ * the business phone is printed on their ute, so anyone can enter both; an
+ * approved claim receives farmers' quote requests, so a wrong approval is a
+ * privacy breach, not just a wrong badge. ABN and phone matches are recorded
+ * as evidence for the reviewer and the claim is routed to `admin_approval`.
  */
 export function evaluateClaimAutoVerification(params: {
   claimantEmail: string | null | undefined;
+  /** True only when the auth provider has confirmed the claimant owns that inbox. */
+  claimantEmailVerified?: boolean;
   businessEmail: string | null | undefined;
   businessWebsite: string | null | undefined;
   businessPhone: string | null | undefined;
@@ -464,8 +512,9 @@ export function evaluateClaimAutoVerification(params: {
   const userDomain = extractBusinessDomain(userEmail);
   const bizEmailDomain = extractBusinessDomain(bizEmail);
   const bizWebDomain = extractBusinessDomain(params.businessWebsite);
+  const websiteMatchesFile = Boolean(userDomain && userDomain === bizWebDomain);
   const domainMatchesFile = Boolean(
-    userDomain && (userDomain === bizEmailDomain || userDomain === bizWebDomain)
+    websiteMatchesFile || (userDomain && userDomain === bizEmailDomain)
   );
 
   const bizPhoneDigits = normalisePhoneDigits(params.businessPhone);
@@ -512,12 +561,29 @@ export function evaluateClaimAutoVerification(params: {
         params.abrIsActive)
   );
 
-  // 1. Exact business email or custom business domain match
-  if (emailMatchesFile) {
+  // 1. Confirmed sign-in email is the business email, or is on the business's
+  //    website domain. An unconfirmed address proves nothing, so it goes to review.
+  const emailVerified = params.claimantEmailVerified === true;
+  if (emailMatchesFile || domainMatchesFile) {
+    if (emailVerified && (emailMatchesFile || websiteMatchesFile)) {
+      return {
+        autoApprove: true,
+        method: "email_domain",
+        reason: emailMatchesFile
+          ? "Confirmed sign-in email matches the business email on file."
+          : `Confirmed sign-in email domain (@${userDomain}) matches the business website.`,
+        phoneMatchesFile,
+        emailMatchesFile,
+        domainMatchesFile,
+        abnDetailsChecked,
+      };
+    }
     return {
-      autoApprove: true,
-      method: "email_domain",
-      reason: "Signed-in email matches the business email on file.",
+      autoApprove: false,
+      method: "admin_approval",
+      reason: emailVerified
+        ? `Sign-in email shares a domain (@${userDomain}) with the email on file, but no website confirms the business owns it. Ring the listed number.`
+        : "Sign-in email matches the business on file but has not been confirmed. Queued for admin verification.",
       phoneMatchesFile,
       emailMatchesFile,
       domainMatchesFile,
@@ -525,25 +591,14 @@ export function evaluateClaimAutoVerification(params: {
     };
   }
 
-  if (domainMatchesFile) {
-    return {
-      autoApprove: true,
-      method: "email_domain",
-      reason: `Signed-in email domain (@${userDomain}) matches the business website/domain.`,
-      phoneMatchesFile,
-      emailMatchesFile,
-      domainMatchesFile,
-      abnDetailsChecked,
-    };
-  }
-
-  // 2. Submitted valid ABN + matching registered business phone number on file
+  // 2. ABN + a typed phone that matches the file: both are public details, so
+  //    this is evidence for the reviewer, never an automatic approval.
   if (cleanSubmittedAbn && phoneMatchesFile && params.abrIsActive !== false) {
     return {
-      autoApprove: true,
-      method: "abn_match",
+      autoApprove: false,
+      method: "admin_approval",
       reason:
-        "Valid 11-digit ABN combined with matching registered business phone number on file.",
+        "ABN is active and the phone entered matches the number on file, but both are public details. Queued for a call-back to the listed number.",
       phoneMatchesFile,
       emailMatchesFile,
       domainMatchesFile,
@@ -551,7 +606,7 @@ export function evaluateClaimAutoVerification(params: {
     };
   }
 
-  // 3. ABN matches ABR or file, but no email/domain/phone control proof yet -> manual owner confirmation
+  // 3. ABN matches ABR or file, but no email/domain control proof yet -> manual owner confirmation
   if (abnDetailsChecked) {
     return {
       autoApprove: false,
@@ -613,9 +668,11 @@ export function buildSpecificTrustChecks(params: {
   now?: Date;
 }): SpecificTrustCheck[] {
   const now = params.now ?? new Date();
+  // A member with no business record has nothing to "own": all we can say is
+  // that they confirmed the account's email or phone.
   const isOwnerConfirmed = params.hasBusinessRecord
-    ? params.claimStatus === "claimed"
-    : Boolean(params.claimStatus === "claimed" || params.emailVerified || params.phoneVerified);
+    ? params.claimStatus === "claimed" || params.claimStatus === "trusted"
+    : Boolean(params.emailVerified || params.phoneVerified);
 
   const claimedDate = formatAustralianShortDate(params.claimedAt);
   const abnDate = formatAustralianShortDate(params.abnVerifiedAt);
@@ -654,12 +711,19 @@ export function buildSpecificTrustChecks(params: {
   return [
     {
       key: "owner_confirmed",
-      label: "Owner confirmed",
+      label: params.hasBusinessRecord ? "Owner confirmed" : "Account confirmed",
       status: isOwnerConfirmed ? "verified" : "unverified",
-      detail: isOwnerConfirmed
-        ? "Account holder confirmed via business contact or staff check"
-        : "The owner hasn't confirmed this page yet",
-      dateText: isOwnerConfirmed && claimedDate ? `Confirmed ${claimedDate}` : null,
+      detail: params.hasBusinessRecord
+        ? isOwnerConfirmed
+          ? "Account holder confirmed via business contact or staff check"
+          : "The owner hasn't confirmed this page yet"
+        : isOwnerConfirmed
+          ? "This member confirmed the email or phone on their account"
+          : "This member has not confirmed an email or phone yet",
+      dateText:
+        params.hasBusinessRecord && isOwnerConfirmed && claimedDate
+          ? `Confirmed ${claimedDate}`
+          : null,
     },
     {
       key: "abn_details_checked",
@@ -811,5 +875,251 @@ export type VendorTrustSummary = {
   recent_reviews: VendorReviewRow[];
 };
 
+/**
+ * Determines whether a business or listing is genuinely claimed/controlled by its owner
+ * vs an unclaimed public directory listing (even if an ABN record was matched on ABR).
+ */
+export function isBusinessOwnerClaimed(params: {
+  claimStatus?: string | null;
+  isClaimedBusiness?: boolean | null;
+  userId?: string | null;
+  claimedBy?: string | null;
+  dataSource?: string | null;
+}): boolean {
+  if (params.isClaimedBusiness === true) return true;
+  if (params.isClaimedBusiness === false && !params.userId && !params.claimedBy) {
+    return false;
+  }
+  const status = (params.claimStatus ?? "").trim().toLowerCase();
+  if (status === "claimed") return true;
+  if (status === "trusted" && Boolean(params.userId || params.claimedBy)) return true;
+  if (params.dataSource === "claimed" || params.dataSource === "first_party") {
+    return true;
+  }
+  if (Boolean(params.userId || params.claimedBy) && params.dataSource !== "scraped") {
+    return true;
+  }
+  return false;
+}
 
+/**
+ * Imported descriptions end by telling people to phone, which is wrong
+ * wherever we don't show a number.
+ */
+export function publicBio(bio: string | null | undefined, phoneShown: boolean): string | null {
+  if (!bio) return null;
+  if (phoneShown) return bio;
+  return bio.replace(/\s*Contact direct by phone or request a quote below\.?/gi, "").trim() || null;
+}
 
+/**
+ * The only phone/email a page may show to someone who isn't signed in: the
+ * business's own, once its owner controls the record. A contact typed into a
+ * posting form is NOT public (the form promises signed-in users only), and a
+ * scraped contact is never shown at all (AGENTS.md rule 2).
+ */
+export function publicBusinessContact(
+  business:
+    | {
+        claim_status?: string | null;
+        claimed_by?: string | null;
+        contact_phone?: string | null;
+        contact_email?: string | null;
+      }
+    | null
+    | undefined
+): { ownerControlled: boolean; phone: string | null; email: string | null } {
+  // A status alone isn't enough: when an owner deletes their account the
+  // business keeps its row but has nobody behind it.
+  const ownerControlled =
+    !!business && !!business.claimed_by && business.claim_status !== "unclaimed";
+  return {
+    ownerControlled,
+    phone: ownerControlled ? business?.contact_phone || null : null,
+    email: ownerControlled ? business?.contact_email || null : null,
+  };
+}
+
+export type PublicContactVisibility = {
+  isOwnerConfirmed: boolean;
+  isUnclaimedDirectoryListing: boolean;
+  ownershipBadgeLabel:
+    | "Claimed by the business"
+    | "Not confirmed yet · ABN record matched"
+    | "Not confirmed yet";
+  contactStatusLabel:
+    | "Contact details confirmed by the owner"
+    | "Enquiries routed via Outback Connections until owner confirms contact details";
+  publicPhone: string | null;
+  publicPhoneHref: string | null;
+  canSms: boolean;
+  publicEmail: string | null;
+  publicWebsite: string | null;
+};
+
+/**
+ * What a /profiles card says about contact details. The caller must already have
+ * checked there is an actual owner. Listing cards, detail pages and JSON-LD use
+ * publicBusinessContact() above, and so should anything new.
+ */
+export function resolvePublicContactVisibility(params: {
+  dataSource?: string | null;
+  sourcePlatform?: string | null;
+  claimStatus?: string | null;
+  isClaimedBusiness?: boolean | null;
+  userId?: string | null;
+  claimedBy?: string | null;
+  abnVerified?: boolean | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  websiteUrl?: string | null;
+}): PublicContactVisibility {
+  const isSyndicated =
+    params.dataSource === "scraped" && params.sourcePlatform === "adzuna";
+  const ownerConfirmed = isBusinessOwnerClaimed({
+    claimStatus: params.claimStatus,
+    isClaimedBusiness: params.isClaimedBusiness,
+    userId: params.userId,
+    claimedBy: params.claimedBy,
+    dataSource: params.dataSource,
+  });
+
+  const isUnclaimedDirectoryListing = !isSyndicated && !ownerConfirmed;
+  const abnMatched =
+    Boolean(params.abnVerified) ||
+    params.claimStatus === "abn_verified" ||
+    params.claimStatus === "trusted";
+
+  const ownershipBadgeLabel: PublicContactVisibility["ownershipBadgeLabel"] =
+    ownerConfirmed
+      ? "Claimed by the business"
+      : abnMatched
+        ? "Not confirmed yet · ABN record matched"
+        : "Not confirmed yet";
+
+  const publicPhone = ownerConfirmed ? params.contactPhone || null : null;
+  const publicPhoneHref = formatPhoneHref(publicPhone);
+  const canSms = isAustralianMobile(publicPhone);
+  const publicEmail = ownerConfirmed ? params.contactEmail || null : null;
+  const publicWebsite = params.websiteUrl || null;
+
+  return {
+    isOwnerConfirmed: ownerConfirmed,
+    isUnclaimedDirectoryListing,
+    ownershipBadgeLabel,
+    contactStatusLabel: ownerConfirmed
+      ? "Contact details confirmed by the owner"
+      : "Enquiries routed via Outback Connections until owner confirms contact details",
+    publicPhone,
+    publicPhoneHref,
+    canSms,
+    publicEmail,
+    publicWebsite,
+  };
+}
+
+/**
+ * Returns an honest badge for /profiles cards so unclaimed directory records
+ * NEVER display "Available now".
+ */
+export function profileCardAvailabilityBadge(params: {
+  isClaimedBusiness?: boolean | null;
+  userId?: string | null;
+  claimStatus?: string | null;
+  availabilityStatus?: string | null;
+  availabilityUpdatedAt?: string | null;
+  now?: Date;
+}): {
+  shortLabel: string;
+  dotClass: string;
+  badgeClass: string;
+  isLiveAvailability: boolean;
+} {
+  const ownerConfirmed = isBusinessOwnerClaimed({
+    isClaimedBusiness: params.isClaimedBusiness,
+    userId: params.userId,
+    claimStatus: params.claimStatus,
+  });
+
+  if (!ownerConfirmed) {
+    return {
+      shortLabel: "Public directory listing",
+      dotClass: "bg-neutral-400",
+      badgeClass: "border-neutral-300 bg-neutral-100 text-neutral-700",
+      isLiveAvailability: false,
+    };
+  }
+
+  if (params.availabilityUpdatedAt) {
+    const now = params.now ?? new Date();
+    const ageDays =
+      (now.getTime() - new Date(params.availabilityUpdatedAt).getTime()) /
+      (1000 * 60 * 60 * 24);
+    if (ageDays > AVAILABILITY_STALE_DAYS) {
+      return {
+        shortLabel: "Availability not confirmed",
+        dotClass: "bg-neutral-400",
+        badgeClass: "border-neutral-300 bg-neutral-100 text-neutral-700",
+        isLiveAvailability: false,
+      };
+    }
+  }
+
+  if (params.availabilityStatus === "booked_out") {
+    return {
+      shortLabel: "Booked out",
+      dotClass: "bg-neutral-400",
+      badgeClass: "border-neutral-300 bg-neutral-100 text-neutral-700",
+      isLiveAvailability: true,
+    };
+  }
+
+  if (params.availabilityStatus === "available_soon") {
+    return {
+      shortLabel: "Available soon",
+      dotClass: "bg-amber-500",
+      badgeClass: "border-amber-300 bg-amber-50 text-amber-950",
+      isLiveAvailability: true,
+    };
+  }
+
+  if (params.availabilityUpdatedAt) {
+    return {
+      shortLabel: "Taking bookings",
+      dotClass: "bg-emerald-500",
+      badgeClass: "border-emerald-300 bg-emerald-50 text-emerald-950",
+      isLiveAvailability: true,
+    };
+  }
+
+  return {
+    shortLabel:
+      params.isClaimedBusiness === false ? "Member profile" : "Claimed by the business",
+    dotClass: "bg-emerald-500",
+    badgeClass: "border-emerald-300 bg-emerald-50 text-emerald-950",
+    isLiveAvailability: false,
+  };
+}
+
+/**
+ * Formats years of experience so Outback Fencing & Steel Supplies (registered 2024,
+ * ABN 94 678 791 736) clearly states combined team rural experience rather than
+ * implying a 10-year company registration age.
+ */
+export function formatExperienceYearsLabel(params: {
+  yearsInDistrict?: number | null;
+  abn?: string | null;
+  name?: string | null;
+}): string | null {
+  const yrs = params.yearsInDistrict;
+  if (!yrs || yrs <= 0) return null;
+  const cleanAbn = normaliseAbn(params.abn);
+  const nameLower = (params.name ?? "").toLowerCase();
+  if (
+    cleanAbn === "94678791736" ||
+    nameLower.includes("outback fencing")
+  ) {
+    return `${yrs}+ yrs team rural experience (company reg. 2024)`;
+  }
+  return `${yrs}+ yrs in district`;
+}

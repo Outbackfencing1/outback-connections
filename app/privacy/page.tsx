@@ -214,8 +214,8 @@ export default function PrivacyPage() {
         </h2>
         <p className="text-neutral-800">
           We don&apos;t collect Tax File Numbers, Medicare numbers, or
-          drivers&apos; licence numbers. ABN is optional for the future
-          Verified badge — voluntary, you can leave it blank.
+          drivers&apos; licence numbers. ABN is optional. If you add one, we
+          check it on the Australian Business Register.
         </p>
       </section>
 
@@ -297,6 +297,13 @@ export default function PrivacyPage() {
           , click &ldquo;Delete my account&rdquo; and confirm. This deletes
           your account, all your listings, all flags you submitted, and
           your profile, immediately and permanently. It cannot be undone.
+        </p>
+        <p className="text-neutral-800">
+          If you had claimed a business, everything you added to it is removed
+          too, including fencing photos and a number you chose to show. Its
+          name and district stay in the directory, marked as not confirmed.
+          Email help@outbackconnections.com.au if you want that taken down as
+          well.
         </p>
         <p className="text-neutral-800">
           You can also delete a single listing without closing your

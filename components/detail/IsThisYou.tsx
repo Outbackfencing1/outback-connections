@@ -13,24 +13,20 @@ function mail(subject: string, body: string): string {
 export default function IsThisYou({
   title,
   businessId = null,
-  signedIn = false,
   confirmed = false,
 }: {
   title: string;
   businessId?: string | null;
-  signedIn?: boolean;
   /** They've answered a job here, so the page isn't only public information. */
   confirmed?: boolean;
 }) {
   const claimPath = businessId ? `/claim/${businessId}` : null;
-  const claimHref = claimPath
-    ? signedIn
-      ? claimPath
-      : `/signin?next=${encodeURIComponent(claimPath)}`
-    : mail(
-        `Claim listing: ${title}`,
-        `I'd like to claim this listing: ${title}.\n\nMy name:\nMy role at the business:\nBest contact number:\n`
-      );
+  const claimHref =
+    claimPath ??
+    mail(
+      `Claim listing: ${title}`,
+      `I'd like to claim this listing: ${title}.\n\nMy name:\nMy role at the business:\nBest contact number:\n`
+    );
   const quiet =
     "inline-flex min-h-11 items-center rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-semibold text-neutral-800 hover:border-green-700";
   return (

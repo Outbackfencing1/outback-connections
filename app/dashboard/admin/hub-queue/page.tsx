@@ -10,6 +10,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isDirectoryCheckNote } from "@/lib/directory-renewal";
 import {
   ALI_DAILY_SCHEDULE,
   ALI_FALLBACK_LADDER,
@@ -69,7 +70,7 @@ export default async function HubGrowthQueuePage() {
       .gt("expires_at", nowIso),
     svc
       .from("business_outreach_events")
-      .select("id, action, created_at")
+      .select("id, action, note, created_at")
       .gte("created_at", iso7dAgo),
     svc
       .from("listing_enquiries")
@@ -117,7 +118,9 @@ export default async function HubGrowthQueuePage() {
     (r) => getCatSlug(r) !== "fencing-contractor"
   ).length;
 
-  const outreachEvents7d = (outreach7dRes.data ?? []) as { id: string; created_at: string }[];
+  const outreachEvents7d = (
+    (outreach7dRes.data ?? []) as { id: string; note: string | null; created_at: string }[]
+  ).filter((e) => !isDirectoryCheckNote(e.note));
   const outreachEventsLast7d = outreachEvents7d.length;
   const outreachEventsLast24h = outreachEvents7d.filter(
     (e) => e.created_at && e.created_at >= iso24hAgo

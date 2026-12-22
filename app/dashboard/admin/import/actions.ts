@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { doNotPublishKeys, keepDirectoryChecks } from "@/lib/directory-checks";
+import { sourceKey } from "@/lib/directory-renewal";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
@@ -98,7 +100,7 @@ export async function previewImport(jsonText: string): Promise<PreviewResult> {
 }
 
 export type CommitResult =
-  | { ok: true; created: number; updated: number; failed: number; skipped: number; total: number }
+  | { ok: true; created: number; updated: number; failed: number; skipped: number; blocked: number; total: number }
   | { ok: false; message: string };
 
 // Writes the batch via ingest_scraped_business (idempotent). Only valid rows are
@@ -113,10 +115,17 @@ export async function commitImport(jsonText: string): Promise<CommitResult> {
   const admin = createAdminClient();
   if (!admin) return { ok: false, message: "Import isn't configured on this environment." };
 
+  const doNotPublish = await doNotPublishKeys(admin);
+  if (!doNotPublish) {
+    return { ok: false, message: "Couldn't read the do-not-contact list, so nothing was imported. Please try again." };
+  }
+
   let created = 0,
     updated = 0,
     failed = 0,
-    skipped = 0;
+    skipped = 0,
+    blocked = 0;
+  const refreshed: string[] = [];
 
   for (const r of parsed.records) {
     const vertical = r.vertical as string | undefined;
@@ -131,6 +140,10 @@ export async function commitImport(jsonText: string): Promise<CommitResult> {
       !isRuralPostcode(postcode, state)
     ) {
       skipped++;
+      continue;
+    }
+    if (doNotPublish.has(sourceKey(r.source_platform, r.source_external_id))) {
+      blocked++;
       continue;
     }
     const { data, error } = await admin.rpc("ingest_scraped_business", {
@@ -154,8 +167,15 @@ export async function commitImport(jsonText: string): Promise<CommitResult> {
       continue;
     }
     const out = (data ?? {}) as { listing_action?: string; listing_id?: string };
+    if (out.listing_action === "preserved_outreach") {
+      blocked++;
+      continue;
+    }
     if (out.listing_action === "created") created++;
     else updated++;
+    if (out.listing_id && ["updated", "reclassified"].includes(out.listing_action ?? "")) {
+      refreshed.push(out.listing_id);
+    }
     // Staff-sourced rows carry source_url_kind (site vs search) so the detail
     // page can word the source link honestly. Scraper rows don't set it.
     const kind = (r.raw_payload as { source_url_kind?: string } | undefined)?.source_url_kind;
@@ -166,9 +186,11 @@ export async function commitImport(jsonText: string): Promise<CommitResult> {
     }
   }
 
+  await keepDirectoryChecks(admin, refreshed);
+
   revalidatePath("/jobs");
   revalidatePath("/freight");
   revalidatePath("/services");
 
-  return { ok: true, created, updated, failed, skipped, total: parsed.records.length };
+  return { ok: true, created, updated, failed, skipped, blocked, total: parsed.records.length };
 }

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requestTimestamp } from "@/lib/request-time";
+import { isDirectoryCheckNote } from "@/lib/directory-renewal";
 import {
   ALI_DAILY_SCHEDULE,
   ALI_HYPERGROWTH_KPI_TARGETS,
@@ -71,7 +72,7 @@ export default async function DashboardPage() {
         .gt("expires_at", nowIso),
       svc
         .from("business_outreach_events")
-        .select("id, created_at")
+        .select("id, note, created_at")
         .gte("created_at", iso7dAgo),
       svc
         .from("listing_enquiries")
@@ -101,7 +102,9 @@ export default async function DashboardPage() {
     const totalFreight = rows.filter((r) => r.kind === "freight_offering").length;
     activeJobsCount = rows.filter((r) => r.kind === "job").length;
 
-    const outreachRows = (outreachRes.data ?? []) as { id: string; created_at: string }[];
+    const outreachRows = (
+      (outreachRes.data ?? []) as { id: string; note: string | null; created_at: string }[]
+    ).filter((e) => !isDirectoryCheckNote(e.note));
     outreach7d = outreachRows.length;
     outreach24h = outreachRows.filter((e) => e.created_at && e.created_at >= iso24hAgo).length;
 

@@ -25,6 +25,7 @@ import {
   breadcrumbJsonLd,
 } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
+import { publicBusinessContact } from "@/lib/trust";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
 import { jobDirectionBadge, ticketLabel, travelRadiusLabel } from "@/lib/work-board";
 
@@ -116,7 +117,7 @@ export default async function JobDetailPage({
       data_source, source_platform, source_url, business_id, metadata,
       contact_email, contact_phone, contact_best_time,
       category:categories(slug, label),
-      business:businesses(claim_status, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb),
       job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
     `;
 
@@ -137,7 +138,7 @@ export default async function JobDetailPage({
         data_source, source_platform, source_url, business_id, metadata,
         contact_email, contact_phone, contact_best_time,
         category:categories(slug, label),
-        business:businesses(claim_status, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb, outback_verified),
+        business:businesses(claim_status, claimed_by, geo_lat, geo_lng, contact_phone, contact_email, website_url, suburb),
         job_details(work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided)
       `
       )
@@ -181,23 +182,23 @@ export default async function JobDetailPage({
     : listing.job_details) as JobDetail | null;
   const cat = Array.isArray(listing.category) ? listing.category[0] : listing.category;
   const biz = Array.isArray(listing.business) ? listing.business[0] : listing.business;
-  const publicBusinessPhone = biz?.contact_phone ?? null;
-  const publicBusinessEmail = biz?.contact_email ?? null;
-  const resolvedPhone = viewer
-    ? listing.contact_phone || publicBusinessPhone
-    : publicBusinessPhone;
-  const resolvedEmail = viewer
-    ? listing.contact_email || publicBusinessEmail
-    : publicBusinessEmail;
+  const publicContact = publicBusinessContact(biz);
+  const isScraped = listing.data_source === "scraped";
+  const isSyndicated = isScraped && listing.source_platform === "adzuna";
+  const isUnclaimedScraped =
+    isScraped && !isSyndicated && !publicContact.ownerControlled;
+  // Rule 2: a scraped contact is never shown, signed in or not. A contact the
+  // poster typed in is for signed-in users only.
+  const canSeePosterContact = !!viewer && !isUnclaimedScraped && !isSyndicated;
+  const resolvedPhone =
+    (canSeePosterContact ? listing.contact_phone : null) || publicContact.phone;
+  const resolvedEmail =
+    (canSeePosterContact ? listing.contact_email : null) || publicContact.email;
   const resolvedWebsite = biz?.website_url || null;
   const resolvedSuburb = biz?.suburb || null;
   const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
 
-  const isScraped = listing.data_source === "scraped";
-  const isSyndicated = isScraped && listing.source_platform === "adzuna";
   const isWorkerProfile = detail?.direction === "available_for_work";
-  const isUnclaimedScraped =
-    isScraped && !isSyndicated && (!biz || biz.claim_status === "unclaimed");
 
   const displayDescription = formatListingDescription({
     description: listing.description,
@@ -245,7 +246,7 @@ export default async function JobDetailPage({
         postcode: listing.postcode,
         suburb: resolvedSuburb,
         state: listing.state,
-        telephone: !isExpiredOrFilled ? publicBusinessPhone : null,
+        telephone: !isExpiredOrFilled ? publicContact.phone : null,
         geoLat: biz?.geo_lat ?? null,
         geoLng: biz?.geo_lng ?? null,
         category: cat?.label ?? null,
@@ -294,15 +295,10 @@ export default async function JobDetailPage({
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
           {listing.title}
         </h1>
-        <span className="flex shrink-0 flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           {isExpiredOrFilled && (
             <span className="rounded-full bg-amber-900 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-white">
               Archived / Expired
-            </span>
-          )}
-          {biz?.outback_verified && (
-            <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
-              ★ Outback Verified
             </span>
           )}
           {badge ? (
@@ -524,7 +520,7 @@ export default async function JobDetailPage({
       )}
 
       {isUnclaimedScraped && (
-        <IsThisYou title={listing.title} businessId={listing.business_id} signedIn={!!viewer} />
+        <IsThisYou title={listing.title} businessId={listing.business_id} />
       )}
     </div>
   );
