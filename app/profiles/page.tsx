@@ -38,7 +38,7 @@ type TrustedProfileItem = {
   member_since: string | null;
   email_verified: boolean;
   abn_verified: boolean;
-  /** Only sent once trust_5 is applied: the register confirmed this ABN. */
+  /** The register confirmed this ABN. Missing on databases without trust_5. */
   abn_checked?: boolean;
   abn: string | null;
   is_claimed_business: boolean;
