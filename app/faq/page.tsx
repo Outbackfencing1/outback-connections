@@ -23,7 +23,7 @@ const FAQ_SCHEMA_ITEMS = [
   {
     question: "Where do the listings come from?",
     answer:
-      "Entries are either posted directly by business owners and farmers, or compiled from public online business profiles (Facebook, TrueLocal, Google Maps, or the business's own website). Each one says where we found it, and the owner can claim it, fix it or take it down for free from the bottom of its page. Fencers marked Confirmed by phone have been rung by our team.",
+      "Entries are either posted directly by business owners and farmers, or compiled from public online business profiles (Facebook, TrueLocal, Google Maps, or the business's own website). Each one says where we found it, and the owner can claim it, fix it or take it down for free from the bottom of its page. Fencers marked Confirmed have answered a farmer's job here or added themselves.",
   },
   {
     question: "How do I post a listing? Do I have to wait 7 days?",
@@ -125,10 +125,10 @@ export default function FaqPage() {
         </Q>
 
         <Q q="What do the badges mean?">
-          <strong>Confirmed by phone</strong>: we rang the fencer on the date
-          shown and they told us what they do and how far they travel.{" "}
-          <strong>Not confirmed yet</strong>: we found the business online and
-          haven&apos;t spoken to them. <strong>Claimed</strong>: the
+          <strong>Confirmed by the fencer</strong>: on the date shown they
+          answered a farmer&apos;s job here, or added themselves. What they do and
+          how far they travel comes from them.{" "}
+          <strong>Not confirmed yet</strong>: listed from public information. <strong>Claimed</strong>: the
           business owner manages the profile. <strong>ABN verified</strong>: we
           matched its 11-digit ABN on the Australian Business Register. Always
           check ABNs at{" "}

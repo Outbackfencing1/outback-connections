@@ -67,7 +67,7 @@ export function buildUnclaimedFencerDescription(candidate: {
     leadSentence = `${bName} is listed by ${sourceLabel} as providing ${servicesList} in ${areaLabel}.`;
   }
 
-  return `${leadSentence} Unclaimed directory listing — not posted by the business.`;
+  return `${leadSentence} Listed from public information, not posted by the business.`;
 }
 
 export function isDescriptionCompliant(
@@ -86,10 +86,10 @@ export function isDescriptionCompliant(
       reason: 'Description uses "based in" when base_location_established is false.',
     };
   }
-  if (!/\bunclaimed\b/i.test(description)) {
+  if (!/not posted by the business/i.test(description)) {
     return {
       valid: false,
-      reason: "Description is missing the unclaimed listing disclosure.",
+      reason: "Description doesn't say it wasn't posted by the business.",
     };
   }
   return { valid: true, reason: null };

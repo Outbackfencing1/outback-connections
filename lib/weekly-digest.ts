@@ -140,7 +140,7 @@ export function formatWeeklyDigest(d: DigestData): { subject: string; text: stri
   lines.push(``);
 
   lines.push(`DIRECTORY`);
-  lines.push(`   Live listings: ${d.directory.active}. Businesses: ${d.directory.claimed} claimed, ${d.directory.unclaimed} unclaimed.`);
+  lines.push(`   Live listings: ${d.directory.active}. Businesses: ${d.directory.claimed} claimed, ${d.directory.unclaimed} not claimed.`);
   if (d.directory.pendingClaims > 0) lines.push(`   Claims waiting for approval: ${d.directory.pendingClaims}  ${d.baseUrl}/dashboard/admin/claims`);
   if (d.directory.expiring14d > 0) lines.push(`   Directory rows expiring in the next 14 days: ${d.directory.expiring14d} (re-add or get them claimed)`);
   lines.push(``);

@@ -13,7 +13,7 @@ export default function Footer() {
             We disclose this upfront, on every page.
           </p>
           <p className="text-xs text-neutral-600">
-            <strong>Who sees enquiries:</strong> Direct phone, SMS, and email buttons connect you straight to the business. Quote requests on claimed profiles go directly to that business; quote requests on unclaimed entries are forwarded by our Orange team to that specific business only (never sold or broadcast to competitors).{" "}
+            <strong>Who sees enquiries:</strong> Direct phone, SMS, and email buttons connect you straight to the business. Quote requests on claimed profiles go directly to that business; if the owner hasn&apos;t claimed the listing, our Orange team passes your request to that business only (never sold or broadcast to competitors).{" "}
             <Link href="/about" className="underline hover:text-neutral-900">
               How it works →
             </Link>

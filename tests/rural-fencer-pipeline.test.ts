@@ -562,6 +562,6 @@ describe("Rural Fencing Contractor Pipeline — Section 9 Verification Suite", (
     expect(check.valid).toBe(true);
     expect(desc).toContain("Goodlet Rural Fencing is based in Coolah, NSW 2843");
     expect(desc).toContain("exclusion fencing, high tensile & plain/barbed wire fencing");
-    expect(desc).toContain("Unclaimed directory listing — not posted by the business.");
+    expect(desc).toContain("Listed from public information, not posted by the business.");
   });
 });

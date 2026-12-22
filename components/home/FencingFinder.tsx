@@ -5,7 +5,7 @@
 // category is empty (never advertise an empty shelf).
 import Link from "next/link";
 import { createAnonClient } from "@/lib/supabase/anon";
-import { jobFormState, postFencingJobHref } from "@/lib/job-form";
+import { ADD_FENCER_PATH, postFencingJobHref } from "@/lib/job-form";
 import { regionCounts } from "@/lib/regions";
 
 const CATEGORY = "fencing-contractor";
@@ -85,9 +85,14 @@ export default async function FencingFinder() {
           >
             Post the fencing job
           </Link>{" "}
-          {jobFormState() === "practice"
-            ? "and we'll text the best three."
-            : "and the contractors listed in your region are told."}
+          in four quick answers and text the best three. No sign-in.
+        </p>
+        <p className="mt-2 text-sm text-neutral-800">
+          Do you build fences?{" "}
+          <Link href={ADD_FENCER_PATH} className="font-semibold text-green-800 underline">
+            Add yourself
+          </Link>{" "}
+          in two minutes.
         </p>
         <p className="mt-3 text-xs text-neutral-600">
           Free to use. Ask any contractor for a quote straight from their listing, no account

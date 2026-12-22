@@ -2,9 +2,8 @@
 import type { MetadataRoute } from "next";
 
 // Private areas no crawler should index (auth, dashboard, API), /go/, the
-// tracked redirects to the operator's store, and /j/ and /s/, the personal
-// links in our texts.
-const DISALLOW = ["/api/", "/auth/", "/dashboard/", "/go/", "/j/", "/s/", "/signin", "/signup", "/verify/"];
+// tracked redirects to the operator's store, and /j/, the private job links.
+const DISALLOW = ["/api/", "/auth/", "/dashboard/", "/go/", "/j/", "/signin", "/signup", "/verify/"];
 
 // AI-answer + search engines we explicitly welcome. Listing them by name makes
 // the allow intent unambiguous (some default to not-crawling unless named).

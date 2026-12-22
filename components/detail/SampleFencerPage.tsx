@@ -23,15 +23,19 @@ export default function SampleFencerPage({ fencer }: { fencer: FencerCard }) {
         {fencer.suburb}, {fencer.postcode} {fencer.state}
       </p>
       <ConfirmedDetails fencer={fencer} />
-      <section id="get-a-quote" className="mt-6">
-        <ScrapedNotice
-          title={fencer.title}
-          sourcePlatform={null}
-          sourceUrl={null}
-          confirmedOn={fencer.confirmed_on}
-        />
-      </section>
-      <IsThisYou title={fencer.title} />
+      {fencer.confirmed_how === "job_reply" && (
+        <>
+          <section id="get-a-quote" className="mt-6">
+            <ScrapedNotice
+              title={fencer.title}
+              sourcePlatform={null}
+              sourceUrl={null}
+              confirmedOn={fencer.confirmed_on}
+            />
+          </section>
+          <IsThisYou title={fencer.title} confirmed />
+        </>
+      )}
     </div>
   );
 }

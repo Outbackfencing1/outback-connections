@@ -145,6 +145,14 @@ export function roadKm(a: string | null | undefined, b: string | null | undefine
   return Math.round(2 * 6371 * Math.asin(Math.sqrt(h)) * ROAD_FACTOR);
 }
 
+/** Every postcode in the table within `km` by road, or none when we don't know this one. */
+export function postcodesWithin(postcode: string, km: number): string[] {
+  return Object.keys(PLACES).filter((p) => {
+    const d = roadKm(postcode, p);
+    return d !== null && d <= km;
+  });
+}
+
 /** "about 55 km away", "close by", or null when we don't know. */
 export function distanceLabel(km: number | null): string | null {
   if (km === null) return null;

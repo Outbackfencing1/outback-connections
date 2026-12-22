@@ -173,7 +173,7 @@ export default async function HubGrowthQueuePage() {
             Outback Connections is being built like a high-velocity rural marketplace utility: conquer
             Australia corridor by corridor across all <strong>24 service categories</strong>,{" "}
             <strong>8 freight categories</strong>, and the <strong>Work &amp; Skills Board</strong>,
-            convert unclaimed listings into owner-confirmed profiles with live availability, and route
+            turn public listings into owner-confirmed profiles with live availability, and route
             warm fencing material enquiries straight to Daryl.
           </p>
         </div>

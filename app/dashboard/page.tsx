@@ -140,17 +140,9 @@ export default async function DashboardPage() {
         ) : null}
       </p>
 
-      {/* Ali's Embedded Live Velocity Score, Coaching Feedback & 5-Year Hyper-Growth Engine */}
-      {isStaff && (
-        <Link
-          href="/dashboard/fencers"
-          className="mt-6 flex min-h-14 items-center justify-between rounded-2xl bg-green-700 px-5 py-4 text-lg font-bold text-white shadow-sm hover:bg-green-800"
-        >
-          Ring fencers near Orange <span aria-hidden="true">›</span>
-        </Link>
-      )}
-      {isAdmin && <FencingJobsPanel list={await fencingJobs()} />}
+      {isStaff && <FencingJobsPanel list={await fencingJobs()} />}
 
+      {/* Ali's Embedded Live Velocity Score, Coaching Feedback & 5-Year Hyper-Growth Engine */}
       {(isStaff || canAddDirectory) && (
         <section className="mt-8 rounded-2xl border-2 border-green-700 bg-green-50/70 p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -442,7 +434,7 @@ export default async function DashboardPage() {
             <h2 className="mt-1 text-lg font-bold text-neutral-900">Add a directory entry</h2>
             <p className="mt-2 text-sm text-neutral-700">
               Found a business online that isn&apos;t yours? Add it here, not through
-              &quot;Post a listing&quot;. It goes in as unclaimed, says where you found it,
+              &quot;Post a listing&quot;. It says where you found it,
               and the owner can claim it.
             </p>
           </Link>

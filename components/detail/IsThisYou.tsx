@@ -1,6 +1,6 @@
 // components/detail/IsThisYou.tsx — server component.
-// The last thing on an unclaimed business's own page: claim it, fix it or take
-// it down. It lives here, not on the cards, so farmers aren't asked a question
+// The last thing on the page of a business that doesn't run it yet: take it
+// over, fix it or take it down. It lives here, not on the cards, so farmers aren't asked a question
 // that is only for the owner.
 import Link from "next/link";
 
@@ -14,10 +14,13 @@ export default function IsThisYou({
   title,
   businessId = null,
   signedIn = false,
+  confirmed = false,
 }: {
   title: string;
   businessId?: string | null;
   signedIn?: boolean;
+  /** They've answered a job here, so the page isn't only public information. */
+  confirmed?: boolean;
 }) {
   const claimPath = businessId ? `/claim/${businessId}` : null;
   const claimHref = claimPath
@@ -33,7 +36,7 @@ export default function IsThisYou({
   return (
     <section aria-labelledby="is-this-you" className="mt-10 border-t border-neutral-200 pt-6">
       <h2 id="is-this-you" className="text-lg font-bold text-neutral-900">
-        Is this you?
+        {confirmed ? "Is this you?" : "Listed from public information. Is this you?"}
       </h2>
       <p className="mt-1 text-sm text-neutral-700">
         It&apos;s free to take over this page, fix a detail, or have it taken down.

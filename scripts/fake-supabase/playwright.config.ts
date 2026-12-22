@@ -1,6 +1,6 @@
 // LOCAL ONLY: checks built pages against scripts/fake-supabase/server.mjs.
 // Starts and stops the fake and the site itself. Recordings are off.
-//   3300  the site as it runs for real, texts in test mode
+//   3300  the site as it runs for real
 //   3301  the same build in practice mode, as a draft preview shows it
 import { defineConfig } from "@playwright/test";
 import { FAKE_PORT, settings } from "./settings.mjs";
@@ -32,6 +32,6 @@ export default defineConfig({
     : [
         { command: "node run.mjs", url: `http://localhost:${FAKE_PORT}/__state`, reuseExistingServer: false },
         site(3300),
-        site(3301, { SAMPLE_FENCERS: "1", SMS_MODE: "" }),
+        site(3301, { SAMPLE_FENCERS: "1" }),
       ],
 });

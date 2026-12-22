@@ -197,7 +197,7 @@ export default async function AnalyticsPage() {
           <Section title="Trust ladder (active businesses)">
             <Table
               cols={["Claim status", "Count"]}
-              rows={summary.businesses_by_claim.map((r) => [r.claim_status, String(r.n)])}
+              rows={summary.businesses_by_claim.map((r) => [r.claim_status === "unclaimed" ? "not claimed" : r.claim_status, String(r.n)])}
             />
           </Section>
         </div>

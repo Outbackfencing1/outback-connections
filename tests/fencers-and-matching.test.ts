@@ -2,36 +2,36 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { FENCE_TYPE_OPTIONS } from "@/lib/fencing-job";
 import {
-  availabilityLine,
+  confirmedLine,
+  headStartKm,
+  jobsDoneLine,
   orderCards,
-  pickFencers,
   plainDate,
+  rankFencers,
   SKILL_OPTIONS,
   sydneyDate,
   type FencerCard,
   type MatchCandidate,
 } from "@/lib/fencers";
-import { distanceLabel, knownPostcode, roadKm, townFor } from "@/lib/postcode-coords";
+import { distanceLabel, knownPostcode, postcodesWithin, roadKm, townFor } from "@/lib/postcode-coords";
 import { SAMPLE_FENCERS } from "@/lib/sample-fencers";
 
 const TODAY = "2026-12-22";
 let n = 0;
 const fencer = (over: Partial<MatchCandidate> = {}): MatchCandidate => ({
   listing_id: `f${String(++n).padStart(3, "0")}`,
-  title: `Fencer ${n}`,
-  confirmed_on: "2026-12-01",
+  confirmed: true,
   skills: ["hinge_joint"],
   base_postcode: "2800",
   travel_km: 100,
-  taking_work: true,
-  booked_until: null,
-  public_phone: null,
-  photo_urls: [],
-  live: true,
-  agreed_to_texts: true,
-  recent_jobs: 0,
+  jobs_done: 0,
+  last_active_on: null,
+  unanswered: 0,
   ...over,
 });
+/** Someone we only know from public information. */
+const unknown = (over: Partial<MatchCandidate> = {}) => fencer({ confirmed: false, skills: [], travel_km: null, ...over });
+const ids = (fs: { listing_id: string }[]) => fs.map((f) => f.listing_id);
 
 describe("distances", () => {
   // Real road distances, near enough. The estimate only has to be fair.
@@ -74,6 +74,12 @@ describe("distances", () => {
     expect(distanceLabel(0)).toBe("close by");
     expect(distanceLabel(57)).toBe("about 55 km away");
   });
+
+  it("lists the postcodes near a job, and none for one it doesn't know", () => {
+    expect(postcodesWithin("2800", 60)).toEqual(expect.arrayContaining(["2800", "2795", "2866"]));
+    expect(postcodesWithin("2800", 60)).not.toContain("2830");
+    expect(postcodesWithin("4870", 300)).toEqual([]);
+  });
 });
 
 describe("words and dates", () => {
@@ -81,8 +87,8 @@ describe("words and dates", () => {
     expect(SKILL_OPTIONS.map((s) => s.slug)).toEqual(FENCE_TYPE_OPTIONS.map((s) => s.slug));
     expect(SKILL_OPTIONS.every((s) => s.label.length > 3 && s.label.length < 32)).toBe(true);
   });
-  it("uses the same skills as the database draft", () => {
-    for (const f of ["confirmed_fencers", "fencing_jobs_and_texts"]) {
+  it("uses the same skills as the database drafts", () => {
+    for (const f of ["confirmed_fencers", "fencing_jobs"]) {
       const sql = readFileSync(`supabase/migrations/_drafts/${f}.sql`, "utf8");
       for (const s of SKILL_OPTIONS) expect(sql, `${f} ${s.slug}`).toContain(`'${s.slug}'`);
     }
@@ -91,69 +97,71 @@ describe("words and dates", () => {
     expect(sydneyDate(new Date("2026-12-21T14:00:00Z"))).toBe("2026-12-22");
     expect(plainDate("2026-12-03")).toBe("3 December 2026");
   });
-  it("is honest about availability", () => {
-    expect(availabilityLine({ taking_work: true, booked_until: null }, TODAY).ok).toBe(true);
-    expect(availabilityLine({ taking_work: true, booked_until: "2027-02-01" }, TODAY)).toEqual({ ok: false, text: "Booked up until 1 February 2027" });
-    expect(availabilityLine({ taking_work: true, booked_until: "2026-12-01" }, TODAY).ok).toBe(true);
-    expect(availabilityLine({ taking_work: false, booked_until: null }, TODAY).ok).toBe(false);
+  it("says who confirmed what", () => {
+    expect(confirmedLine({ confirmed_on: TODAY })).toBe("✓ Confirmed by the fencer, 22 December 2026");
+    expect(jobsDoneLine(0)).toBeNull();
+    expect(jobsDoneLine(1)).toBe("1 finished job, confirmed by the farmer");
+    expect(jobsDoneLine(4)).toBe("4 finished jobs, confirmed by the farmers");
   });
 });
 
-describe("picking three fencers", () => {
+describe("who's best for a job", () => {
   const job = { skill: "hinge_joint", postcode: "2800" };
+  const order = (cs: MatchCandidate[], j: { skill: string | null; postcode: string } = job) => ids(rankFencers(j, cs, TODAY).map((m) => m.fencer));
 
-  it("picks the nearest three, never more", () => {
+  it("nearest first when nothing else is known", () => {
     const cowra = fencer({ base_postcode: "2794" });
     const orange = fencer();
     const bathurst = fencer({ base_postcode: "2795" });
     const molong = fencer({ base_postcode: "2866" });
-    const r = pickFencers(job, [cowra, bathurst, orange, molong], TODAY);
-    expect(r.enough).toBe(true);
-    expect(r.fits).toBe(4);
-    expect(r.chosen.map((c) => c.fencer.listing_id)).toEqual([orange, molong, bathurst].map((f) => f.listing_id));
+    expect(order([cowra, bathurst, orange, molong])).toEqual(ids([orange, molong, bathurst, cowra]));
   });
 
-  it("chooses nobody when only two fit", () => {
-    expect(pickFencers(job, [fencer(), fencer()], TODAY)).toEqual({ enough: false, chosen: [], fits: 2 });
+  it("someone who told us they do this fence comes before a closer unknown", () => {
+    const near = unknown();
+    const far = fencer({ base_postcode: "2795" });
+    expect(order([near, far])).toEqual(ids([far, near]));
+  });
+
+  it("unknowns still fill the three, and nobody's skills are guessed", () => {
+    expect(rankFencers(job, [unknown(), unknown(), fencer()], TODAY)).toHaveLength(3);
   });
 
   it.each([
-    ["wrong skill", { skills: ["cattle_sheep_yards"] }],
-    ["too far", { base_postcode: "2830", travel_km: 50 }],
+    ["told us their skills and this isn't one", { skills: ["cattle_sheep_yards"] }],
+    ["too far for them", { base_postcode: "2830", travel_km: 50 }],
     ["unknown base postcode", { base_postcode: "4870" }],
-    ["not taking work", { taking_work: false }],
-    ["booked up", { booked_until: "2027-01-10" }],
-    ["no yes to texts, or said stop", { agreed_to_texts: false }],
-    ["listing is down", { live: false }],
+    ["hasn't said how far, and it's over two hours", { base_postcode: "2880", travel_km: null }],
   ])("leaves out: %s", (_why, over) => {
     const out = fencer(over);
-    const r = pickFencers(job, [fencer(), fencer(), fencer(), out], TODAY);
-    expect(r.fits).toBe(3);
-    expect(r.chosen.some((c) => c.fencer.listing_id === out.listing_id)).toBe(false);
+    expect(order([fencer(), out])).not.toContain(out.listing_id);
   });
 
-  it("not sure matches any skill", () => {
-    const r = pickFencers({ skill: null, postcode: "2800" }, [fencer(), fencer({ skills: ["boundary_repairs"] }), fencer({ skills: ["electric_subdivision"] })], TODAY);
-    expect(r.enough).toBe(true);
+  it("not sure matches any skill; a postcode with no distance matches nobody", () => {
+    expect(order([fencer(), fencer({ skills: ["boundary_repairs"] })], { skill: null, postcode: "2800" })).toHaveLength(2);
+    expect(order([fencer()], { skill: null, postcode: "4870" })).toEqual([]);
   });
 
-  it("can't match a postcode we have no distance for", () => {
-    expect(pickFencers({ skill: null, postcode: "4870" }, [fencer(), fencer(), fencer()], TODAY).enough).toBe(false);
+  it("finished jobs and being active move someone up; ignoring farmers moves them down", () => {
+    const orange = fencer();
+    const molong = fencer({ base_postcode: "2866", jobs_done: 4 });
+    expect(order([orange, molong])).toEqual(ids([molong, orange]));
+    const quiet = fencer({ unanswered: 3 });
+    const next = fencer({ base_postcode: "2866" });
+    expect(order([quiet, next])).toEqual(ids([next, quiet]));
   });
 
-  it("shares the work between fencers who are about as close", () => {
-    const busy = fencer({ recent_jobs: 5 });
-    const quiet = [fencer({ recent_jobs: 0 }), fencer({ recent_jobs: 1 }), fencer({ recent_jobs: 1 })];
-    const r = pickFencers(job, [busy, ...quiet], TODAY);
-    expect(r.chosen.map((c) => c.fencer.listing_id)).toEqual(quiet.map((f) => f.listing_id));
+  it("activity has a limit, so a far-off fencer can't take over a district", () => {
+    expect(headStartKm({ jobs_done: 500, last_active_on: TODAY }, TODAY)).toBe(60);
+    expect(headStartKm({ jobs_done: 0, last_active_on: "2026-06-01", unanswered: 50 }, TODAY)).toBe(-45);
   });
 });
 
 describe("ordering the cards", () => {
   const cards = [...SAMPLE_FENCERS] as FencerCard[];
-  it("nearest first, booked-up ones last", () => {
+  it("four finished jobs put Molong ahead of Orange, then nearest first", () => {
     const r = orderCards(cards, "2800", TODAY, false);
-    expect(r.cards.map((c) => c.suburb)).toEqual(["Orange", "Molong", "Bathurst", "Cowra"]);
+    expect(r.cards.map((c) => c.suburb)).toEqual(["Molong", "Orange", "Bathurst", "Cowra"]);
     expect(r.tooFar).toBe(0);
   });
   it("with a postcode typed in, shows only fencers who go that far and counts the rest", () => {

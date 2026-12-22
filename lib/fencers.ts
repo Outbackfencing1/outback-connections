@@ -1,7 +1,6 @@
 // lib/fencers.ts
-// Confirmed fencers: the shared words, the "can they do this job" rules, and
-// the pick-three matching. Pure, so the same rules run on the listings page,
-// the staff screen, the job form and in tests.
+// Fencers: the shared words, who suits a job, and the order of the list. Pure,
+// so the same rules run on the listings page, the job page and in tests.
 import { FENCE_TYPE_OPTIONS, type FenceTypeSlug } from "@/lib/fencing-job";
 import { roadKm } from "@/lib/postcode-coords";
 
@@ -30,22 +29,26 @@ export function skillLabel(slug: string | null | undefined): string {
   return isSkill(slug) ? SKILL_LABELS[slug] : "Fencing";
 }
 
-/** What Ali can pick on the call. */
+/** How far a fencer can say they travel. */
 export const TRAVEL_OPTIONS = [50, 100, 150, 200, 300] as const;
 
 export type ConfirmedFencer = {
   listing_id: string;
-  /** YYYY-MM-DD, the day our staff rang them. */
+  /** YYYY-MM-DD, the day they first answered a job here or were added. */
   confirmed_on: string;
+  confirmed_how: "job_reply" | "self_added";
+  /** Empty when they haven't told us. */
   skills: string[];
   base_postcode: string;
-  travel_km: number;
-  taking_work: boolean;
-  /** YYYY-MM-DD or null. */
-  booked_until: string | null;
-  /** Only set when they said yes to showing it. */
+  /** Null when they haven't told us. */
+  travel_km: number | null;
+  /** Only set when they ticked to show it. */
   public_phone: string | null;
   photo_urls: string[];
+  /** Jobs a farmer told us they finished. */
+  jobs_done: number;
+  /** YYYY-MM-DD, the last time they did something here. */
+  last_active_on: string;
 };
 
 /** A confirmed fencer with the listing fields a card needs. */
@@ -81,75 +84,95 @@ export function plainDate(ymd: string): string {
   }).format(d);
 }
 
-export function isAvailable(f: Pick<ConfirmedFencer, "taking_work" | "booked_until">, today: string): boolean {
-  if (!f.taking_work) return false;
-  return !f.booked_until || f.booked_until <= today;
+export const confirmedLine = (f: Pick<ConfirmedFencer, "confirmed_on">): string =>
+  `✓ Confirmed by the fencer, ${plainDate(f.confirmed_on)}`;
+
+/** "3 finished jobs, confirmed by the farmers", or null when there are none. */
+export function jobsDoneLine(n: number): string | null {
+  if (n < 1) return null;
+  return n === 1 ? "1 finished job, confirmed by the farmer" : `${n} finished jobs, confirmed by the farmers`;
 }
 
-/** One honest line about when they can start. */
-export function availabilityLine(
-  f: Pick<ConfirmedFencer, "taking_work" | "booked_until">,
+// ------------------------------------------------------------------ who's first
+
+/** If a fencer hasn't said how far they go, assume about two hours' drive. */
+export const USUAL_TRAVEL_KM = 150;
+const JOB_KM = 10;
+const MOST_JOBS_COUNTED = 5;
+const ACTIVE_DAYS = 60;
+const ACTIVE_KM = 10;
+const QUIET_KM = 15;
+const MOST_QUIET_COUNTED = 3;
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+}
+
+/**
+ * Being active moves a fencer up, as if they were closer: 10 km for each
+ * finished job (five at most) and 10 km for doing anything here in the last 60
+ * days. Each farmer's text left unanswered lately counts 15 km against them
+ * (three at most).
+ */
+export function headStartKm(
+  f: { jobs_done: number; last_active_on: string | null; unanswered?: number },
   today: string
-): { ok: boolean; text: string } {
-  if (!f.taking_work) return { ok: false, text: "Not taking new jobs right now" };
-  if (f.booked_until && f.booked_until > today) {
-    return { ok: false, text: `Booked up until ${plainDate(f.booked_until)}` };
-  }
-  return { ok: true, text: "Taking new jobs" };
+): number {
+  const jobs = Math.min(Math.max(f.jobs_done, 0), MOST_JOBS_COUNTED) * JOB_KM;
+  const active = f.last_active_on && daysBetween(f.last_active_on, today) <= ACTIVE_DAYS ? ACTIVE_KM : 0;
+  return jobs + active - Math.min(f.unanswered ?? 0, MOST_QUIET_COUNTED) * QUIET_KM;
 }
 
-export type MatchCandidate = ConfirmedFencer & {
-  title: string;
-  /** Listing is up and not past its date. */
-  live: boolean;
-  /** Said yes to job texts, has a mobile for them, and hasn't said stop. */
-  agreed_to_texts: boolean;
-  /** Jobs we have texted them in the last 30 days. */
-  recent_jobs: number;
+export type MatchCandidate = {
+  listing_id: string;
+  confirmed: boolean;
+  /** Empty when we don't know. Never guessed. */
+  skills: string[];
+  base_postcode: string;
+  travel_km: number | null;
+  jobs_done: number;
+  last_active_on: string | null;
+  /** Farmers' texts in the last 60 days with no answer. */
+  unanswered: number;
 };
 
 export type Match<T extends MatchCandidate> = { fencer: T; distance_km: number };
 
 export const MATCHES_WANTED = 3;
-const DISTANCE_BAND_KM = 25;
 
 /**
- * The best fencers for a job: right skill, job inside how far they travel,
- * taking work now, and agreed to texts. Nearest first, in 25 km bands; inside
- * a band the one we've sent the least work to goes first, so the same three
- * don't get everything.
- *
- * `enough` is false when fewer than three fit. The caller must then text
- * nobody and alert our team.
+ * Everyone who could do a job, best first: fencers who told us they do this
+ * kind of work, then the ones we don't know about yet; inside each group by
+ * distance and activity (headStartKm). Left out: anyone who told us their
+ * skills and this isn't one, and anyone the job is too far for.
  */
-export function pickFencers<T extends MatchCandidate>(
+export function rankFencers<T extends MatchCandidate>(
   job: { skill: string | null; postcode: string },
   candidates: readonly T[],
   today: string
-): { enough: boolean; chosen: Match<T>[]; fits: number } {
-  const fits: Match<T>[] = [];
+): Match<T>[] {
+  const fits: (Match<T> & { group: number; score: number })[] = [];
   for (const f of candidates) {
-    if (!f.live || !f.agreed_to_texts || !isAvailable(f, today)) continue;
-    if (job.skill && !f.skills.includes(job.skill)) continue;
+    if (job.skill && f.skills.length > 0 && !f.skills.includes(job.skill)) continue;
     const km = roadKm(f.base_postcode, job.postcode);
-    if (km === null || km > f.travel_km) continue;
-    fits.push({ fencer: f, distance_km: km });
+    if (km === null || km > (f.travel_km ?? USUAL_TRAVEL_KM)) continue;
+    const known = f.confirmed && (!job.skill || f.skills.includes(job.skill));
+    fits.push({ fencer: f, distance_km: km, group: known ? 0 : 1, score: km - headStartKm(f, today) });
   }
   fits.sort(
     (a, b) =>
-      Math.floor(a.distance_km / DISTANCE_BAND_KM) - Math.floor(b.distance_km / DISTANCE_BAND_KM) ||
-      a.fencer.recent_jobs - b.fencer.recent_jobs ||
+      a.group - b.group ||
+      a.score - b.score ||
       a.distance_km - b.distance_km ||
-      b.fencer.confirmed_on.localeCompare(a.fencer.confirmed_on) ||
       a.fencer.listing_id.localeCompare(b.fencer.listing_id)
   );
-  const enough = fits.length >= MATCHES_WANTED;
-  return { enough, chosen: enough ? fits.slice(0, MATCHES_WANTED) : [], fits: fits.length };
+  return fits.map(({ fencer, distance_km }) => ({ fencer, distance_km }));
 }
 
 /**
- * Order the confirmed cards for a postcode. With `mustReach`, only fencers who
- * say they travel that far are shown; `tooFar` is how many were left out.
+ * Order the confirmed cards for a postcode: closest first, with finished jobs
+ * and recent activity moving people up (headStartKm). With `mustReach`, only
+ * fencers who travel that far are shown; `tooFar` is how many were left out.
  */
 export function orderCards<T extends FencerCard>(
   cards: readonly T[],
@@ -159,13 +182,9 @@ export function orderCards<T extends FencerCard>(
 ): { cards: (T & { distance_km: number | null })[]; tooFar: number } {
   const withKm = cards.map((c) => ({ ...c, distance_km: roadKm(c.base_postcode, postcode) }));
   const shown = mustReach
-    ? withKm.filter((c) => c.distance_km !== null && c.distance_km <= c.travel_km)
+    ? withKm.filter((c) => c.distance_km !== null && c.distance_km <= (c.travel_km ?? USUAL_TRAVEL_KM))
     : withKm;
-  shown.sort(
-    (a, b) =>
-      Number(isAvailable(b, today)) - Number(isAvailable(a, today)) ||
-      (a.distance_km ?? 9999) - (b.distance_km ?? 9999) ||
-      a.title.localeCompare(b.title, "en-AU")
-  );
+  const score = (c: FencerCard & { distance_km: number | null }) => (c.distance_km ?? 9999) - headStartKm(c, today);
+  shown.sort((a, b) => score(a) - score(b) || a.title.localeCompare(b.title, "en-AU"));
   return { cards: shown, tooFar: withKm.length - shown.length };
 }

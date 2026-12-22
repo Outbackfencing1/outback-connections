@@ -59,7 +59,7 @@ export default function ImportPreviewForm() {
   async function doCommit() {
     if (!preview) return;
     const ok = window.confirm(
-      `Import ${preview.summary.valid} valid row(s) now?\n\nThis writes scraped, UNCLAIMED listings to the LIVE marketplace. Invalid rows are skipped.`
+      `Import ${preview.summary.valid} valid row(s) now?\n\nThis writes listings found online to the LIVE site, marked not confirmed. Invalid rows are skipped.`
     );
     if (!ok) return;
     setCommitting(true);
@@ -176,7 +176,7 @@ export default function ImportPreviewForm() {
           </div>
           <p className="mt-3 text-xs text-neutral-500">
             Nothing has been written. Review the table, then commit the valid rows.
-            Every imported listing is <strong>scraped / unclaimed</strong> and shown
+            Every imported listing is <strong>marked not confirmed</strong> and shown
             that way publicly.
           </p>
         </div>

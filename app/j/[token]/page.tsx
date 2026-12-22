@@ -1,63 +1,82 @@
-// /j/<token> — the link in the two-week text: did the job get done, how many
-// metres, what did it cost. Opening the link changes nothing.
-import { notFound } from "next/navigation";
-import { skillLabel } from "@/lib/fencers";
-import { townFor } from "@/lib/postcode-coords";
-import { isPracticeMode, PRACTICE_TOKEN } from "@/lib/practice-mode";
-import { isShortToken } from "@/lib/short-token";
+// /j/<token>: a private job link. Two kinds share the address: the farmer's own
+// page, and the link inside the text each fencer gets. If the farmer opens the
+// link in a text they sent, the cookie on their phone takes them to their page.
+// Opening a link changes nothing.
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
+import { sydneyDate } from "@/lib/fencers";
+import { callDays, checkJobPost } from "@/lib/fencing-job-intake";
+import { farmerView, fencerView, jobByFarmerToken, jobUrl, matchByToken, type FarmerView, type FencerView } from "@/lib/fencing-job-server";
+import { myJobTokens } from "@/lib/job-cookie";
+import { capital, jobWork, placeOf } from "@/lib/job-messages";
+import { isPracticeMode, PRACTICE_FARMER, PRACTICE_FENCER } from "@/lib/practice-mode";
+import { practiceFarmerView, practiceFencerView } from "@/lib/sample-fencers";
 import { createAdminClient } from "@/lib/supabase/admin";
-import OutcomeForm from "./OutcomeForm";
+import FarmerJob from "./FarmerJob";
+import FencerJob from "./FencerJob";
 
-export const metadata = {
-  title: "Did your fencing job get done? — Outback Connections",
-  robots: { index: false, follow: false },
-  referrer: "no-referrer" as const,
-};
 export const dynamic = "force-dynamic";
 
-type Job = {
-  skill: string | null;
-  postcode: string;
-  followup_sent_at: string | null;
-  outcome: string | null;
-  outcome_metres: number | null;
-  outcome_cost: number | string | null;
-};
+type Props = { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-async function load(token: string): Promise<Job | null> {
-  if (isPracticeMode() && token === PRACTICE_TOKEN) {
-    return { skill: "hinge_joint", postcode: "2800", followup_sent_at: "2026-12-15", outcome: null, outcome_metres: null, outcome_cost: null };
-  }
-  const admin = isShortToken(token) ? createAdminClient() : null;
+const find = cache(async (token: string) => {
+  const admin = createAdminClient();
   if (!admin) return null;
-  const { data } = await admin
-    .from("fencing_jobs")
-    .select("skill, postcode, followup_sent_at, outcome, outcome_metres, outcome_cost")
-    .eq("followup_token", token)
-    .maybeSingle();
-  // The link only exists for the farmer once we've sent it.
-  return data?.followup_sent_at ? data : null;
+  const mine = await jobByFarmerToken(admin, token);
+  if (mine) return { admin, job: mine, match: null };
+  const theirs = await matchByToken(admin, token);
+  return theirs && { admin, ...theirs };
+});
+
+/** What a messages app shows under the link. Says what it is, not who sent it. */
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { token } = await params;
+  const found = isPracticeMode() ? null : await find(token);
+  const title = found ? `Fencing job near ${placeOf(found.job.postcode)}` : "Fencing job — Outback Connections";
+  return {
+    title,
+    description: "A fencing job on Outback Connections.",
+    openGraph: { title, description: found ? capital(jobWork(found.job)) : "A fencing job on Outback Connections." },
+    robots: { index: false, follow: false },
+    referrer: "no-referrer",
+  };
 }
 
-export default async function OutcomePage({ params }: { params: Promise<{ token: string }> }) {
+async function practice(token: string, query: Record<string, string | string[] | undefined>): Promise<FarmerView | FencerView | null> {
+  const checked = checkJobPost({ skill: query.skill, postcode: query.postcode, metres: query.metres, timing: query.timing });
+  const job = checked.ok ? checked.value : { skill: "hinge_joint" as const, postcode: "2800", metres: 800, timing: "within_1_month" as const };
+  if (token === PRACTICE_FENCER) return practiceFencerView(job, token);
+  if (token !== PRACTICE_FARMER) return null;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost";
+  const origin = `${host.startsWith("localhost") ? "http" : "https"}://${host}`;
+  const same = new URLSearchParams({ skill: job.skill ?? "not_sure", postcode: job.postcode, metres: String(job.metres ?? ""), timing: job.timing });
+  return practiceFarmerView(job, token, `${jobUrl(PRACTICE_FENCER, origin)}?${same}`, sydneyDate());
+}
+
+export default async function JobLinkPage({ params, searchParams }: Props) {
   const { token } = await params;
-  const job = await load(token);
-  if (!job) notFound();
-  const place = [townFor(job.postcode), job.postcode].filter(Boolean).join(" ");
+  const draft = isPracticeMode();
+  let view: FarmerView | FencerView | null = null;
+  if (draft) {
+    view = await practice(token, await searchParams);
+  } else {
+    const found = await find(token);
+    if (!found) notFound();
+    if (found.match && (await myJobTokens()).includes(found.job.farmer_token)) redirect(`/j/${found.job.farmer_token}`);
+    view = found.match ? await fencerView(found.admin, found.job, found.match) : await farmerView(found.admin, found.job);
+  }
+  if (!view) notFound();
   return (
     <div className="mx-auto max-w-xl px-4 py-6 sm:py-10">
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Did your fencing job get done?</h1>
-      <p className="mt-1 text-lg text-neutral-700">
-        {job.skill ? skillLabel(job.skill) : "Fencing"} near {place}
-      </p>
-      <OutcomeForm
-        token={token}
-        before={{
-          outcome: job.outcome,
-          metres: job.outcome_metres,
-          cost: job.outcome_cost === null ? null : Number(job.outcome_cost),
-        }}
-      />
+      {draft && (
+        <p className="mb-4 rounded-lg bg-neutral-900 px-3 py-2 text-base font-semibold text-white">
+          Draft: made-up fencers, and their numbers ring nobody. Nothing is saved.
+        </p>
+      )}
+      {view.role === "farmer" ? <FarmerJob view={view} /> : <FencerJob view={view} url={draft ? "" : jobUrl(view.token)} days={callDays(sydneyDate())} />}
     </div>
   );
 }

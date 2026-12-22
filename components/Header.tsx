@@ -102,6 +102,7 @@ export default async function Header() {
             <MobileMenu
               links={[
                 { href: "/services/fencing-contractor", label: "Find a fencer" },
+                { href: "/post/fencer", label: "Fencer? Add yourself" },
                 ...links,
                 { href: "/post", label: "Post a listing" },
                 { href: "/post/job?direction=available_for_work", label: "List your skills" },

@@ -76,7 +76,7 @@ export async function verifyBusinessAbn(
     .maybeSingle();
   if (!biz) return { ok: false, message: "Business not found." };
   if (biz.claim_status !== "claimed" && biz.claim_status !== "abn_verified") {
-    return { ok: false, message: `Business must be claimed first (currently ${biz.claim_status}).` };
+    return { ok: false, message: `Business must be claimed first (currently ${biz.claim_status === "unclaimed" ? "not claimed" : biz.claim_status}).` };
   }
 
   const abn = (abnInput || biz.abn || "").replace(/\s/g, "");

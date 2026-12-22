@@ -3,7 +3,7 @@
 // Persona tokens are "persona:<name>" inside an unsigned JWT; /auth/v1/user
 // answers for them, /rest/v1 answers from the fixtures below.
 import http from "node:http";
-import { checkCode, db, reset, rest } from "./store.mjs";
+import { db, reset, rest } from "./store.mjs";
 
 export const PERSONAS = {
   member: { id: "11111111-1111-4111-8111-111111111111", is_admin: false, is_staff: false },
@@ -71,7 +71,6 @@ const send = (res, code, body, headers = {}) => {
 
 /** The key that skips row security. Pass it as SUPABASE_SERVICE_ROLE_KEY. */
 export const SERVICE_KEY = "fake-service";
-const texts = [];
 const writes = [];
 const files = new Map();
 
@@ -88,13 +87,12 @@ const asJson = (buf) => {
   }
 };
 
-/** Things the checks ask for directly: /__state, /__reset, /__patch, a pretend Twilio and photo storage. */
+/** Things the checks ask for directly: /__state, /__reset, /__patch and photo storage. */
 function extras(req, res, url, buf) {
   const p = url.pathname;
-  if (p === "/__state") return send(res, 200, { db, texts, writes, files: [...files.keys()] });
+  if (p === "/__state") return send(res, 200, { db, writes, files: [...files.keys()] });
   if (p === "/__reset") {
     reset();
-    texts.length = 0;
     writes.length = 0;
     files.clear();
     return send(res, 200, { ok: true });
@@ -104,11 +102,6 @@ function extras(req, res, url, buf) {
     const hit = db[table].filter((r) => Object.entries(match).every(([k, v]) => r[k] === v));
     for (const r of hit) Object.assign(r, values);
     return send(res, 200, { changed: hit.length });
-  }
-  if (/^\/twilio\/.*\/Messages\.json$/.test(p)) {
-    const f = new URLSearchParams(buf.toString());
-    texts.push({ to: f.get("To"), from: f.get("From"), body: f.get("Body") });
-    return send(res, 201, { sid: `SM${texts.length}` });
   }
   const store = /^\/storage\/v1\/object\/(public\/)?listing-photos\/?(.*)$/.exec(p);
   if (!store) return false;
@@ -152,9 +145,6 @@ export function start(port) {
     }
     if (url.pathname === "/rest/v1/rpc/admin_contractor_outreach_counts") {
       return send(res, 200, staffish ? [{ outreach_status: "follow_up", count: 1 }] : []);
-    }
-    if (url.pathname === "/rest/v1/rpc/check_fencing_job_code") {
-      return isService ? send(res, 200, checkCode(json)) : send(res, 401, { code: "42501", message: "permission denied" });
     }
     if (url.pathname === "/rest/v1/rpc/get_vendor_trust_summary") {
       const l = db.listings.find((x) => x.id === json?.p_listing_id);

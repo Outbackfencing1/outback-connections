@@ -8,7 +8,7 @@ export const metadata = {
 };
 
 const POLICY_VERSION = "v3-2026-04-25-marketplace-draft";
-const LAST_UPDATED = "25 April 2026";
+const LAST_UPDATED = "22 December 2026";
 
 export default function CookiesPage() {
   return (
@@ -25,9 +25,9 @@ export default function CookiesPage() {
       <section className="mt-8 space-y-3">
         <h2 className="text-xl font-bold">What we set today</h2>
         <p className="text-neutral-800">
-          We currently set two kinds of cookie. Both are{" "}
+          We currently set three kinds of cookie. All are{" "}
           <strong>strictly necessary</strong> for the site to work, so
-          neither requires opt-in consent under Australian or EU
+          none requires opt-in consent under Australian or EU
           guidelines.
         </p>
 
@@ -46,6 +46,13 @@ export default function CookiesPage() {
             we set to display a one-shot success message after you post
             a listing or perform a similar action. They expire within
             60 seconds.
+          </li>
+          <li>
+            <strong>Your fencing jobs</strong> (
+            <span className="font-mono text-xs">oc_jobs</span>) — set when you
+            post a fencing job, so this phone can take you back to it without an
+            account. It holds the private links to your last five jobs and lasts
+            a year.
           </li>
         </ol>
       </section>

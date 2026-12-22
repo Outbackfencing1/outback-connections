@@ -19,27 +19,31 @@ Architecture source of truth: `SPINE-BUILD.md`. Current state: `HANDOFF.md`.
 1. **Honesty.** A row we found online is `data_source='scraped'`, listed as
    "not confirmed yet" and shown with ScrapedNotice on its own page, says where
    we found it, and is never presented as posted by the business. "Is this
-   you?" sits at the foot of that page, not on cards (Josh, 22 Dec 2026).
-   "Confirmed by phone" needs a `confirmed_fencers` row: our staff rang that
-   fencer on that date. Never set it from a scrape or an import. Never write a third party's business
+   you?" sits at the foot of that page, not on cards, and the word "unclaimed"
+   is never shown to anyone (Josh, 22 Dec 2026). "Confirmed by the fencer" needs
+   a `confirmed_fencers` row: they answered a farmer's job from their own link,
+   or added themselves and our team said OK. Never set it from a scrape or an
+   import, and never guess skills. Never write a third party's business
    through the public post form (that marks it owner-posted). Staff use
    `/dashboard/directory/add`; bulk goes through `/dashboard/admin/import`.
    Both call `ingest_scraped_business()`.
 2. **Privacy.** Scraped phone/email live ONLY in private
    `listing_sources.raw_payload`. Never in `listings`/`businesses` contact
-   columns (those are readable by signed-in users). The one exception is
-   `confirmed_fencers.public_phone`: a number the fencer told our staff on the
-   phone we could show. Their mobile for job texts and their yes live in
-   `fencer_private` (service role only).
+   columns (those are readable by signed-in users). Two exceptions:
+   `confirmed_fencers.public_phone` (the fencer ticked to show it), and a
+   farmer who posts a fencing job sees the mobile of the three fencers picked for
+   it, on their private `/j/` page, for 90 days. That mobile is looked up each
+   time, never copied, and never shown for a fencer who tapped "Don't show me" or
+   is marked do-not-contact.
 3. **Farmer data.** Quote requests (`listing_enquiries`) are a farmer's
    personal details given under consent for ONE business. Staff/admin-only,
    never public, never bulk-exported, purged after 12 months. The only
    public read is `business_response_stats()`: three counts for a live
    service offering, by design. The business's private contact (from
-   `listing_sources.raw_payload`) is never sent to the farmer; a person
-   forwards unclaimed enquiries. Jobs from `/post/fencing-job`
-   (`fencing_jobs`) follow the same rules, except the farmer agrees to their
-   mobile going to up to three matched fencers.
+   `listing_sources.raw_payload`) is never sent to the farmer, except as rule 2
+   says for a fencing job; a person forwards the other enquiries. Jobs from
+   `/post/fencing-job` (`fencing_jobs`) are service-role only. We never text
+   anyone: the farmer and the fencer text each other from their own phones.
 4. **Structured data.** `JobPosting` JSON-LD only on first-party job ads.
    Nothing on scraped or syndicated rows. `LocalBusiness` is fine on
    directory rows.

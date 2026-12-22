@@ -15,7 +15,7 @@ import {
 import { logSearch } from "@/lib/analytics";
 import { confirmedCards } from "@/lib/fencer-store";
 import { FENCING_CATEGORY, orderCards, sydneyDate } from "@/lib/fencers";
-import { postFencingJobHref } from "@/lib/job-form";
+import { ADD_FENCER_PATH, postFencingJobHref } from "@/lib/job-form";
 import { HOME_POSTCODE, HOME_TOWN, roadKm, townFor } from "@/lib/postcode-coords";
 import { regionCounts } from "@/lib/regions";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
@@ -232,24 +232,26 @@ export default async function FencingBrowse({
               Confirmed fencers
             </h2>
             <p className="mt-1 text-sm text-neutral-700">
-              We rang each one and asked what they do and how far they travel.
+              They&apos;ve answered a farmer here or added themselves. Finished jobs move them up.
             </p>
             <div className="mt-4 space-y-5">
               {cards.length === 0 ? (
                 <NobodyConfirmed place={place} allHref={basePath} elsewhere={allConfirmed.length} />
               ) : (
                 cards.map((c) => (
-                  <ConfirmedFencerCard key={c.listing_id} fencer={c} distanceKm={c.distance_km} today={today} />
+                  <ConfirmedFencerCard key={c.listing_id} fencer={c} distanceKm={c.distance_km} />
                 ))
               )}
             </div>
           </section>
 
           <aside className="mt-6 rounded-2xl bg-neutral-900 p-5 text-white">
-            <p className="text-lg font-bold">Don&apos;t want to ring around?</p>
-            <p className="mt-1 text-base text-neutral-200">Post the job once and let fencers come to you. It&apos;s free.</p>
+            <p className="text-lg font-bold">Know what you need?</p>
+            <p className="mt-1 text-base text-neutral-200">
+              Four quick answers, then text the best three. The message is written for you. Free, no sign-in.
+            </p>
             <Link
-              href={postFencingJobHref()}
+              href={postFencingJobHref(area.kind === "near" && area.typed ? area.postcode : null)}
               className="mt-3 inline-flex min-h-12 items-center rounded-xl bg-white px-5 text-base font-bold text-neutral-900 hover:bg-neutral-100"
             >
               Post a fencing job
@@ -290,7 +292,7 @@ export default async function FencingBrowse({
         {shown.length > 0 ? (
           <>
             <p className="mt-1 text-sm text-neutral-700">
-              We found these online. They didn&apos;t post here themselves and we haven&apos;t spoken to them yet.
+              Listed from public information. They didn&apos;t post here themselves.
             </p>
             <OtherFencerList rows={shown} />
             <Pagination page={page} total={others.length} pageSize={PAGE_SIZE} baseHref={pageHref} />
@@ -329,10 +331,10 @@ export default async function FencingBrowse({
 
       <p className="mt-8 text-sm text-neutral-700">
         Do you do fencing?{" "}
-        <Link href="/post/service/offering" className="font-semibold text-green-800 underline">
-          Add your business, free
+        <Link href={ADD_FENCER_PATH} className="font-semibold text-green-800 underline">
+          Add yourself, free
         </Link>
-        .
+        . It takes two minutes.
       </p>
     </div>
   );

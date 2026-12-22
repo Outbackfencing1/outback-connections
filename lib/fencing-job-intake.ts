@@ -1,77 +1,21 @@
 // lib/fencing-job-intake.ts
-// The rules for a farmer's fencing job post and for their "did it get done?"
-// answer. Pure: no server imports, so tests run the real thing.
+// The rules for every form in the fencing job flow: the farmer's job, the
+// fencer's answer, how it went, the materials price, and adding yourself.
+// Pure: no server imports, so tests run the real thing.
 import { AU_MOBILE_ERROR, parseAuMobile, type AuMobile } from "@/lib/au-mobile";
-import { isSkill } from "@/lib/fencers";
-import type { FenceTypeSlug } from "@/lib/fencing-job";
+import { isSkill, TRAVEL_OPTIONS } from "@/lib/fencers";
+import type { FenceTimingSlug, FenceTypeSlug } from "@/lib/fencing-job";
 
 export const NOT_SURE = "not_sure";
-export const DETAILS_MAX = 300;
-export const CODE_MINUTES = 10;
-export const MAX_CODE_SENDS = 3;
+
+type Errors = Record<string, string>;
+type Checked<T> = { ok: true; value: T } | { ok: false; errors: Errors };
 
 const t = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
-export type JobPost = {
-  skill: FenceTypeSlug | null;
-  details: string | null;
-  postcode: string;
-  mobile: AuMobile;
-};
-
-export type JobPostCheck =
-  | { ok: true; value: JobPost; honeypot: boolean }
-  | { ok: false; errors: Record<string, string> };
-
-// The farmer's words go into a text to three fencers under our name, so a link
-// in there would be a gift to scammers.
+// Anything typed here can end up in front of a stranger under our name, so a
+// link would be a gift to scammers.
 const LINK = /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|au|io|co|info|biz|xyz|top|link|ly|me|app)\b)/i;
-
-export function checkJobPost(input: {
-  skill?: unknown;
-  details?: unknown;
-  postcode?: unknown;
-  mobile?: unknown;
-  consent?: unknown;
-  website?: unknown;
-}): JobPostCheck {
-  const errors: Record<string, string> = {};
-  const skill = t(input.skill);
-  const details = t(input.details);
-  const postcode = t(input.postcode);
-  const mobile = parseAuMobile(input.mobile);
-
-  if (skill !== NOT_SURE && !isSkill(skill)) errors.skill = "Pick what you need. Not sure is fine.";
-  if (!/^[0-9]{4}$/.test(postcode)) errors.postcode = "Enter the 4-digit postcode where the fence is.";
-  if (!mobile) errors.mobile = AU_MOBILE_ERROR;
-  if (details.length > DETAILS_MAX) errors.details = `Keep it under ${DETAILS_MAX} characters.`;
-  else if (LINK.test(details)) errors.details = "Leave out web links. Just say what needs doing.";
-  if (t(input.consent) !== "yes") errors.consent = "Tick the box so we can pass your number to the fencers.";
-  if (Object.keys(errors).length > 0 || !mobile) return { ok: false, errors };
-
-  return {
-    ok: true,
-    honeypot: t(input.website) !== "",
-    value: { skill: isSkill(skill) ? skill : null, details: details || null, postcode, mobile },
-  };
-}
-
-/** The six digits, however they were typed. Null if it isn't six digits. */
-export function cleanCode(input: unknown): string | null {
-  const d = t(input).replace(/[\s-]/g, "");
-  return /^\d{6}$/.test(d) ? d : null;
-}
-
-// ---------------------------------------------------------------- the answer
-
-export const JOB_OUTCOMES = ["done", "not_yet", "not_going_ahead"] as const;
-export type JobOutcome = (typeof JOB_OUTCOMES)[number];
-
-export const JOB_OUTCOME_LABELS: Record<JobOutcome, string> = {
-  done: "Yes, it's done",
-  not_yet: "Not yet",
-  not_going_ahead: "No, it's not going ahead",
-};
 
 /** "800", "800m", "1,200 metres", "1.2 km" → whole metres. Null if unreadable. */
 export function parseMetres(input: unknown): number | null {
@@ -90,29 +34,234 @@ export function parseCost(input: unknown): number | null {
   return Number.isFinite(n) && n >= 1 && n <= 20_000_000 ? n : null;
 }
 
-export type OutcomeCheck =
-  | { ok: true; value: { outcome: JobOutcome; metres: number | null; cost: number | null } }
-  | { ok: false; errors: Record<string, string> };
+export const dollars = (n: number, cents = false): string =>
+  `$${n.toLocaleString("en-AU", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`;
 
-/** Metres and cost only count on a finished job, and leaving one out is fine. */
-export function checkOutcome(input: { outcome?: unknown; metres?: unknown; cost?: unknown }): OutcomeCheck {
-  const outcome = t(input.outcome) as JobOutcome;
-  if (!JOB_OUTCOMES.includes(outcome)) return { ok: false, errors: { outcome: "Pick one." } };
-  if (outcome !== "done") return { ok: true, value: { outcome, metres: null, cost: null } };
-  const errors: Record<string, string> = {};
+/** "$9,600", or "$12.50" when there are cents. */
+export const price = (n: number): string => dollars(n, !Number.isInteger(n));
+
+const METRES_ERROR = "Just the number, like 800 or 1.2 km.";
+
+// ------------------------------------------------------------- the farmer's job
+
+export const TIMING_CHOICES: { slug: FenceTimingSlug; label: string; phrase: string }[] = [
+  { slug: "urgent_2_weeks", label: "In the next 2 weeks", phrase: "in the next two weeks" },
+  { slug: "within_1_month", label: "In the next month", phrase: "in the next month" },
+  { slug: "within_3_months", label: "In the next 3 months", phrase: "in the next three months" },
+  { slug: "flexible_planning", label: "No rush", phrase: "no rush" },
+];
+
+export const timingPhrase = (slug: string): string =>
+  TIMING_CHOICES.find((c) => c.slug === slug)?.phrase ?? "no rush";
+
+export type JobPost = {
+  skill: FenceTypeSlug | null;
+  postcode: string;
+  /** Null when they aren't sure. */
+  metres: number | null;
+  timing: FenceTimingSlug;
+};
+
+export type JobPostCheck =
+  | { ok: true; value: JobPost; honeypot: boolean }
+  | { ok: false; errors: Errors };
+
+export function checkJobPost(input: {
+  skill?: unknown;
+  postcode?: unknown;
+  metres?: unknown;
+  timing?: unknown;
+  website?: unknown;
+}): JobPostCheck {
+  const errors: Errors = {};
+  const skill = t(input.skill);
+  const postcode = t(input.postcode);
   const metres = t(input.metres) ? parseMetres(input.metres) : null;
-  const cost = t(input.cost) ? parseCost(input.cost) : null;
-  if (t(input.metres) && metres === null) errors.metres = "Just the number, like 800 or 1.2 km.";
-  if (t(input.cost) && cost === null) errors.cost = "Just the dollars, like 12500.";
-  if (Object.keys(errors).length > 0) return { ok: false, errors };
-  return { ok: true, value: { outcome, metres, cost } };
+  const timing = TIMING_CHOICES.find((c) => c.slug === t(input.timing))?.slug;
+
+  if (skill !== NOT_SURE && !isSkill(skill)) errors.skill = "Pick what you need. Not sure is fine.";
+  if (!/^[0-9]{4}$/.test(postcode)) errors.postcode = "Enter the 4-digit postcode where the fence is.";
+  if (t(input.metres) && metres === null) errors.metres = METRES_ERROR;
+  if (!timing) errors.timing = "Pick when you'd like it done.";
+  if (Object.keys(errors).length > 0 || !timing) return { ok: false, errors };
+  return {
+    ok: true,
+    honeypot: t(input.website) !== "",
+    value: { skill: isSkill(skill) ? skill : null, postcode, metres, timing },
+  };
 }
 
-// ---------------------------------------------------------------- the totals
+// ------------------------------------------------------------ the fencer's answer
+
+export const CALL_PARTS = [
+  { slug: "morning", label: "Morning", phrase: "in the morning" },
+  { slug: "midday", label: "Middle of the day", phrase: "around the middle of the day" },
+  { slug: "afternoon", label: "Afternoon", phrase: "in the afternoon" },
+  { slug: "evening", label: "Evening", phrase: "in the evening" },
+] as const;
+export type CallPart = (typeof CALL_PARTS)[number]["slug"];
+
+export type JobReply =
+  | { kind: "price"; price: number; per: "job" | "metre" }
+  | { kind: "call"; on: string; part: CallPart };
+
+/** How many days ahead a fencer can offer to ring. */
+export const CALL_DAYS = 7;
+
+const addDays = (ymd: string, n: number): string =>
+  new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** The days a fencer can pick to ring, today first. */
+export const callDays = (today: string): string[] => Array.from({ length: CALL_DAYS }, (_, i) => addDays(today, i));
+
+export function checkReply(
+  input: { kind?: unknown; price?: unknown; per?: unknown; call_on?: unknown; call_part?: unknown },
+  today: string
+): Checked<JobReply> {
+  const errors: Errors = {};
+  if (t(input.kind) === "price") {
+    const amount = parseCost(input.price);
+    const per = t(input.per);
+    if (amount === null) errors.price = "Just the dollars, like 9600.";
+    if (per !== "job" && per !== "metre") errors.per = "Pick one.";
+    if (amount === null || (per !== "job" && per !== "metre")) return { ok: false, errors };
+    return { ok: true, value: { kind: "price", price: amount, per } };
+  }
+  if (t(input.kind) === "call") {
+    const on = t(input.call_on);
+    const part = CALL_PARTS.find((p) => p.slug === t(input.call_part))?.slug;
+    // A page left open overnight can still offer yesterday's list of days.
+    if (!callDays(today).includes(on)) errors.call_on = "Pick a day.";
+    if (!part) errors.call_part = "Pick a time of day.";
+    if (Object.keys(errors).length > 0 || !part) return { ok: false, errors };
+    return { ok: true, value: { kind: "call", on, part } };
+  }
+  return { ok: false, errors: { kind: "Give a price, or a time you'll ring." } };
+}
+
+// ------------------------------------------------------------- how the job went
+
+export const JOB_OUTCOMES = ["done", "not_yet", "not_going_ahead"] as const;
+export type JobOutcome = (typeof JOB_OUTCOMES)[number];
+
+export const JOB_OUTCOME_LABELS: Record<JobOutcome, string> = {
+  done: "Yes, it's done",
+  not_yet: "Not yet",
+  not_going_ahead: "It's not going ahead",
+};
+
+export const SOMEONE_ELSE = "someone_else";
+
+export type OutcomeAnswer = {
+  outcome: JobOutcome;
+  /** Which of the three did it; null for someone else, or not done. */
+  rank: number | null;
+  metres: number | null;
+  cost: number | null;
+};
+
+/** Metres and cost only count on a finished job, and leaving one out is fine. */
+export function checkOutcome(input: {
+  outcome?: unknown;
+  who?: unknown;
+  metres?: unknown;
+  cost?: unknown;
+}): Checked<OutcomeAnswer> {
+  const outcome = t(input.outcome) as JobOutcome;
+  if (!JOB_OUTCOMES.includes(outcome)) return { ok: false, errors: { outcome: "Pick one." } };
+  if (outcome !== "done") return { ok: true, value: { outcome, rank: null, metres: null, cost: null } };
+  const errors: Errors = {};
+  const who = t(input.who);
+  if (who !== SOMEONE_ELSE && !/^[123]$/.test(who)) errors.who = "Pick who did it.";
+  const metres = t(input.metres) ? parseMetres(input.metres) : null;
+  const cost = t(input.cost) ? parseCost(input.cost) : null;
+  if (t(input.metres) && metres === null) errors.metres = METRES_ERROR;
+  if (t(input.cost) && cost === null) errors.cost = "Just the dollars, like 12500.";
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, value: { outcome, rank: who === SOMEONE_ELSE ? null : Number(who), metres, cost } };
+}
+
+// --------------------------------------------------- mesh and pickets, to Daryl
+
+const NAME_MAX = 80;
+
+function nameProblem(name: string, empty: string): string | null {
+  if (name.length < 2) return empty;
+  if (name.length > NAME_MAX) return `Keep it under ${NAME_MAX} letters.`;
+  if (LINK.test(name)) return "Leave out web links.";
+  return null;
+}
+
+export type MaterialsAsk = { name: string; mobile: AuMobile; metres: number };
+
+export function checkMaterials(input: {
+  name?: unknown;
+  mobile?: unknown;
+  metres?: unknown;
+  consent?: unknown;
+}): Checked<MaterialsAsk> {
+  const errors: Errors = {};
+  const name = t(input.name);
+  const mobile = parseAuMobile(input.mobile);
+  const metres = parseMetres(input.metres);
+  const badName = nameProblem(name, "Tell Daryl who to ask for.");
+  if (badName) errors.name = badName;
+  if (!mobile) errors.mobile = AU_MOBILE_ERROR;
+  if (metres === null) errors.metres = t(input.metres) ? METRES_ERROR : "About how many metres? A guess is fine.";
+  if (t(input.consent) !== "yes") errors.consent = "Tick the box so we can pass your number to Daryl.";
+  if (Object.keys(errors).length > 0 || !mobile || metres === null) return { ok: false, errors };
+  return { ok: true, value: { name, mobile, metres } };
+}
+
+// ----------------------------------------------------- what a fencer tells us
+
+export const MAX_FENCER_PHOTOS = 6;
+
+export type FencerDetails = { skills: FenceTypeSlug[]; travel_km: number };
+
+export function checkDetails(input: { skills?: unknown[]; travel_km?: unknown }): Checked<FencerDetails> {
+  const errors: Errors = {};
+  const skills = [...new Set((input.skills ?? []).filter(isSkill))];
+  const travel = Number(t(input.travel_km));
+  if (skills.length === 0) errors.skills = "Tick at least one.";
+  if (!(TRAVEL_OPTIONS as readonly number[]).includes(travel)) errors.travel_km = "Pick how far you'll go.";
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, value: { skills, travel_km: travel } };
+}
+
+export type NewFencer = FencerDetails & { name: string; postcode: string; mobile: AuMobile };
+
+export type NewFencerCheck = { ok: true; value: NewFencer; honeypot: boolean } | { ok: false; errors: Errors };
+
+export function checkNewFencer(input: {
+  name?: unknown;
+  skills?: unknown[];
+  postcode?: unknown;
+  travel_km?: unknown;
+  mobile?: unknown;
+  consent?: unknown;
+  website?: unknown;
+}): NewFencerCheck {
+  const details = checkDetails(input);
+  const errors: Errors = details.ok ? {} : { ...details.errors };
+  const name = t(input.name);
+  const postcode = t(input.postcode);
+  const mobile = parseAuMobile(input.mobile);
+  const badName = nameProblem(name, "Your name, or your business name.");
+  if (badName) errors.name = badName;
+  if (!/^[0-9]{4}$/.test(postcode)) errors.postcode = "Enter the 4-digit postcode you work from.";
+  if (!mobile) errors.mobile = AU_MOBILE_ERROR;
+  if (t(input.consent) !== "yes") errors.consent = "Tick the box so we can show farmers your number.";
+  if (!details.ok || !mobile || Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, honeypot: t(input.website) !== "", value: { ...details.value, name, postcode, mobile } };
+}
+
+// ------------------------------------------------------------------ the numbers
 
 export type JobRow = {
-  status: string;
-  followup_sent_at: string | null;
+  /** A Text button was tapped. We can't see whether it was sent. */
+  texted: boolean;
+  replied: boolean;
   outcome: string | null;
   outcome_metres: number | null;
   outcome_cost: number | string | null;
@@ -120,10 +269,8 @@ export type JobRow = {
 
 export type JobTotals = {
   posted: number;
-  matched: number;
-  needsHelp: number;
-  asked: number;
-  answered: number;
+  texted: number;
+  replied: number;
   done: number;
   metres: number;
   cost: number;
@@ -132,17 +279,12 @@ export type JobTotals = {
 };
 
 export function totalJobs(rows: readonly JobRow[]): JobTotals {
-  const out: JobTotals = { posted: 0, matched: 0, needsHelp: 0, asked: 0, answered: 0, done: 0, metres: 0, cost: 0, perMetre: null };
+  const out: JobTotals = { posted: rows.length, texted: 0, replied: 0, done: 0, metres: 0, cost: 0, perMetre: null };
   let bothMetres = 0;
   let bothCost = 0;
   for (const r of rows) {
-    // A job whose code was never entered isn't a job yet.
-    if (r.status === "awaiting_code") continue;
-    out.posted += 1;
-    if (r.status === "matched") out.matched += 1;
-    if (r.status === "needs_help" || r.status === "verified") out.needsHelp += 1;
-    if (r.followup_sent_at) out.asked += 1;
-    if (r.outcome) out.answered += 1;
+    if (r.texted) out.texted += 1;
+    if (r.replied) out.replied += 1;
     if (r.outcome !== "done") continue;
     out.done += 1;
     const metres = r.outcome_metres ?? 0;
@@ -157,6 +299,3 @@ export function totalJobs(rows: readonly JobRow[]): JobTotals {
   if (bothMetres > 0) out.perMetre = Math.round((bothCost / bothMetres) * 100) / 100;
   return out;
 }
-
-export const dollars = (n: number, cents = false): string =>
-  `$${n.toLocaleString("en-AU", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`;

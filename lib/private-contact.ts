@@ -1,7 +1,10 @@
 // Scraped phone/email live ONLY in listing_sources.raw_payload (AGENTS.md
 // rule 2). These helpers read them back out for staff-only and server-only
 // uses: forwarding an enquiry, and comparing a claimant's details to what we
-// hold. Never pass the result to a public page or to a farmer.
+// hold. Never pass the result to a public page or to a farmer, with one
+// exception written into rule 2: a farmer who has posted a fencing job gets the
+// mobile of the three fencers picked for it (lib/fencer-store.ts).
+import { parseAuMobile, type AuMobile } from "@/lib/au-mobile";
 
 const PHONE_KEYS = [
   "phone",
@@ -36,6 +39,18 @@ export function contactFromRawPayload(payload: unknown): PrivateContact {
     phone: firstText(record, PHONE_KEYS),
     email: firstText(record, EMAIL_KEYS),
   };
+}
+
+/** The first Australian mobile in any of the payloads. Landlines can't get a text. */
+export function mobileFromRawPayloads(payloads: readonly unknown[]): AuMobile | null {
+  for (const payload of payloads) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) continue;
+    for (const key of PHONE_KEYS) {
+      const mobile = parseAuMobile((payload as Record<string, unknown>)[key]);
+      if (mobile) return mobile;
+    }
+  }
+  return null;
 }
 
 /** Folds several payloads into one contact; the first non-empty value wins. */

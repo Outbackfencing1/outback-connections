@@ -1,7 +1,6 @@
 // components/detail/ScrapedNotice.tsx — server component.
-// Shows the honest disclosure for unclaimed directory listings.
-// Per AGENTS.md rule #2 & #3, discovered phone/email on unclaimed scraped rows
-// are kept private in listing_sources.raw_payload until the owner claims and
+// Shows the honest disclosure for directory listings the business didn't post.
+// Per AGENTS.md rule #2 & #3, discovered phone/email on those rows are kept private in listing_sources.raw_payload until the owner claims and
 // confirms them. Public visitors can visit the business's public website, view
 // the original source listing, or send an enquiry via the form below.
 // Claiming, fixing and removing live in IsThisYou, at the foot of the page.
@@ -25,7 +24,7 @@ export default function ScrapedNotice({
    *  named platform (we know where we saw it, not the exact page). */
   sourceUrlKind?: "site" | "search" | null;
   websiteUrl?: string | null;
-  /** The day our staff rang them and they confirmed their details. */
+  /** The day they answered a farmer's job from their own link. */
   confirmedOn?: string | null;
 }) {
   const platform = prettyPlatform(sourcePlatform);
@@ -64,10 +63,13 @@ export default function ScrapedNotice({
           This wasn&apos;t posted by the business. We found <strong>{title}</strong>
           {platform ? <> listed on {platform}</> : null} and added it to the directory so people can find it.{" "}
           {confirmedOn ? (
-            <>We rang them on {plainDate(confirmedOn)} and they confirmed what&apos;s shown here.</>
+            <>
+              On {plainDate(confirmedOn)} they answered a farmer&apos;s job here. The kinds of fencing, travel
+              and photos shown came from them.
+            </>
           ) : (
             <>
-              We haven&apos;t confirmed the details with them yet, so their phone and email stay private.
+              We haven&apos;t confirmed the details with them yet, so their phone and email aren&apos;t shown here.
             </>
           )}
         </p>

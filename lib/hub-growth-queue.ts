@@ -423,9 +423,9 @@ export const ALI_STARTER_QUEUE: readonly StarterQueueTask[] = [
     sourceReference: "Approved Source Register (Official Business Websites + ABR ABN Lookup)",
     title: "Hyper-Growth Supply Blitz: Add 25–40 Verified Non-Fencing Services & Carriers in Central West NSW",
     description:
-      "Research and add 25–40 genuine, rural-serving businesses in thin categories: mobile diesel mechanics (currently 3), rural electricians (2), rural plumbers (2), bore/pump/water specialists (5), mobile welders (6), earthmovers (8), and livestock/hay/machinery carriers (13). Use /dashboard/directory/add so every entry is created as unclaimed with source_url recorded and phone/email kept private.",
+      "Research and add 25–40 genuine, rural-serving businesses in thin categories: mobile diesel mechanics (currently 3), rural electricians (2), rural plumbers (2), bore/pump/water specialists (5), mobile welders (6), earthmovers (8), and livestock/hay/machinery carriers (13). Use /dashboard/directory/add so every entry records its source_url and phone/email kept private.",
     expectedResult:
-      "25–40 new verified unclaimed listings added via /dashboard/directory/add with official website URL, accurate base suburb/postcode, service area notes, and 0 public phone/email leaks.",
+      "25–40 new checked listings added via /dashboard/directory/add with official website URL, accurate base suburb/postcode, service area notes, and 0 public phone/email leaks.",
     defaultStatus: "Ready",
     nextAction:
       "Open /dashboard/directory/add and add 15–20 verified Central West businesses per shift from their official websites.",
@@ -515,9 +515,9 @@ export const ALI_DAILY_SCHEDULE: readonly DailyScheduleBlock[] = [
   {
     blockNumber: "01",
     timeAllocation: "45 mins (Start of shift)",
-    title: "Enquiries, Flags & Unclaimed Quote Forwarding (SLA <4h)",
+    title: "Enquiries, Flags & Quote Forwarding (SLA <4h)",
     description:
-      "Check /dashboard/admin/daily-report and /dashboard/admin/enquiries. Forward any genuine farmer quote request on an unclaimed listing to that specific business and mark forwarded. Flag spam. Check if any contractor asked for Outback Fencing materials and hand those to Daryl.",
+      "Check /dashboard/admin/daily-report and /dashboard/admin/enquiries. Forward any genuine farmer quote request on a listing the owner hasn't claimed to that specific business and mark forwarded. Flag spam. Check if any contractor asked for Outback Fencing materials and hand those to Daryl.",
     primaryRoute: "/dashboard/admin/daily-report",
     completionStandard: "0 real farmer enquiries waiting >24h; 0 unreviewed public flags.",
   },

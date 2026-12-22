@@ -211,7 +211,7 @@ export default async function ServiceDetailPage({
       : business?.claim_status === "claimed"
         ? "Claimed by the owner"
         : null;
-  // Our staff rang them and they said yes to what's shown (AGENTS.md rule 1).
+  // They answered a job from their own link, or added themselves (AGENTS.md rule 1).
   const confirmed =
     listing.kind === "service_offering" && !isExpiredOrFilled ? await confirmedFor(supabase, listing.id) : null;
   const responded = responseLine(responseStats as { answered?: number; responded?: number } | null);
@@ -450,7 +450,7 @@ export default async function ServiceDetailPage({
                 websiteUrl={resolvedWebsite}
                 confirmedOn={confirmed?.confirmed_on ?? null}
               />
-            ) : (
+            ) : confirmed?.public_phone && !listing.user_id ? null : (
               <ContactBlock
                 signedIn={!!viewer}
                 contactEmail={resolvedEmail}
@@ -496,7 +496,7 @@ export default async function ServiceDetailPage({
         returnPath={`/services/listing/${listing.slug}`}
         defaultDealType="fencing_service"
         viewerId={viewer?.id ?? null}
-        confirmedByPhoneOn={confirmed?.confirmed_on ?? null}
+        confirmedOn={confirmed?.confirmed_on ?? null}
         showClaimPrompt={false}
       />
 
@@ -514,7 +514,7 @@ export default async function ServiceDetailPage({
       )}
 
       {isUnclaimedScraped && (
-        <IsThisYou title={listing.title} businessId={listing.business_id} signedIn={!!viewer} />
+        <IsThisYou title={listing.title} businessId={listing.business_id} signedIn={!!viewer} confirmed={!!confirmed} />
       )}
     </div>
   );

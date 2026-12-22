@@ -50,7 +50,7 @@ export default async function ImportPage() {
       <p className="mt-2 text-sm text-neutral-700">
         Paste a normalised import batch and preview exactly what would be written.
         Nothing is saved until you commit. Every imported listing is created{" "}
-        <strong>scraped / unclaimed</strong> with honest source attribution.
+        <strong>marked not confirmed</strong>, with where it was found.
       </p>
 
       <details className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm">

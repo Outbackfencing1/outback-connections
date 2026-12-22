@@ -45,7 +45,7 @@ type Props = {
   viewerId?: string | null;
   showProfileLink?: boolean;
   /** The day our staff rang and confirmed them, if they have. */
-  confirmedByPhoneOn?: string | null;
+  confirmedOn?: string | null;
   /** False on listing pages, which end with their own "Is this you?" block. */
   showClaimPrompt?: boolean;
 };
@@ -73,7 +73,7 @@ export default async function VendorTrustSection({
   defaultDealType = "fencing_service",
   viewerId,
   showProfileLink = true,
-  confirmedByPhoneOn = null,
+  confirmedOn = null,
   showClaimPrompt = true,
 }: Props) {
   const supabase = createClient();
@@ -264,9 +264,9 @@ export default async function VendorTrustSection({
                   <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-950">
                     ✓ Owner Confirmed
                   </span>
-                ) : confirmedByPhoneOn ? (
+                ) : confirmedOn ? (
                   <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-950">
-                    ✓ Confirmed by phone, {plainDate(confirmedByPhoneOn)}
+                    ✓ Confirmed by the fencer, {plainDate(confirmedOn)}
                   </span>
                 ) : (
                   <span className="rounded-full border border-neutral-300 bg-neutral-50 px-2.5 py-0.5 text-xs font-semibold text-neutral-700">
@@ -514,7 +514,7 @@ export default async function VendorTrustSection({
           </div>
         </div>
 
-        {/* Owner Claim Callout for Unclaimed Profiles */}
+        {/* Claim callout for pages the owner doesn't run yet */}
         {showClaimPrompt && summary.claim_status === "unclaimed" && resolvedBusinessId && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
             <div>

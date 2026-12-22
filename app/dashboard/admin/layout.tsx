@@ -9,7 +9,6 @@ export const dynamic = "force-dynamic";
 
 // staff: true = visible to staff as well as admins.
 const ADMIN_LINKS: { href: string; label: string; staff: boolean }[] = [
-  { href: "/dashboard/fencers", label: "Ring fencers", staff: true },
   { href: "/dashboard/admin/fencing-jobs", label: "Fencing jobs", staff: true },
   { href: "/dashboard/admin/hub-queue", label: "Hub queue (Ali)", staff: true },
   { href: "/dashboard/admin/daily-report", label: "Daily report", staff: true },

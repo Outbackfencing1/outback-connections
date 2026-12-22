@@ -142,7 +142,7 @@ async function sendDirectoryExpiryDigest(
   const text = [
     `${rows.length} directory entr${rows.length === 1 ? "y" : "ies"} expire${rows.length === 1 ? "s" : ""} in 7 days (${when}).`,
     ``,
-    `Unclaimed rows drop off unless they're re-sighted. To keep them: re-run the import for their source, or re-add them via ${BASE_URL}/dashboard/directory/add (same name + postcode refreshes the clock). Better still: get them claimed.`,
+    `Rows the owner hasn't claimed drop off unless they're re-sighted. To keep them: re-run the import for their source, or re-add them via ${BASE_URL}/dashboard/directory/add (same name + postcode refreshes the clock). Better still: get them claimed.`,
     ``,
     ...lines,
     ``,

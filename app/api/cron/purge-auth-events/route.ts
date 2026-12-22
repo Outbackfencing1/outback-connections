@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   else console.info("[cron] purged", enq, "listing_enquiries rows older than 12 months");
 
   // Fencing jobs hold a farmer's mobile under the same promise. The function
-  // arrives with fencing_jobs_and_texts.sql; until then there's nothing to purge.
+  // arrives with fencing_jobs.sql; until then there's nothing to purge.
   const { data: jobs, error: jobsError } = await admin.rpc("purge_old_fencing_jobs");
   if (jobsError && jobsError.code !== "PGRST202") {
     console.error("[cron] purge_old_fencing_jobs failed:", jobsError.message);

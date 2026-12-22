@@ -8,7 +8,7 @@ export const metadata = {
 };
 
 const POLICY_VERSION = "v3-2026-04-25-app-compliant-draft";
-const LAST_UPDATED = "25 April 2026";
+const LAST_UPDATED = "22 December 2026";
 
 export default function PrivacyPage() {
   return (
@@ -61,7 +61,8 @@ export default function PrivacyPage() {
         <h2 className="text-xl font-bold">Anonymity and pseudonyms (APP 2)</h2>
         <p className="text-neutral-800">
           You can browse listings without giving us any personal
-          information. To post or contact a listing you must sign up with
+          information. You can also post a fencing job without an account or your
+          name. To post any other listing you must sign up with
           an email address; we don&apos;t require your real name on the
           public listing (a display name is fine).
         </p>
@@ -92,8 +93,8 @@ export default function PrivacyPage() {
           on a listing, your name, the phone number and/or email you give,
           the job postcode, your message, and the time, IP address and
           browser used to record your consent. We pass these details to that
-          one business only, so they can quote you. If the listing is
-          unclaimed, our team forwards them by phone or email. No account is
+          one business only, so they can quote you. If the owner
+          hasn&apos;t claimed the listing, our team forwards them by phone or email. No account is
           needed and we don&apos;t add you to any list. About a week later we
           may email you once to ask whether the business got back to you; your
           answer is stored against that request and shown on the business&apos;s
@@ -101,12 +102,38 @@ export default function PrivacyPage() {
           quote requests&rdquo;), never with your name.
         </p>
         <p className="text-neutral-800">
+          <strong>Fencing jobs:</strong> if you post one, the kind of fence,
+          postcode, metres and timing you give, with your IP address and
+          browser to stop misuse. We pick up to three fencers and you text them
+          from your own phone, so they get your number from you, not from us.
+          We record that you tapped the Text button, what the fencer answered,
+          and the metres and cost if you tell us. If you ask for materials to
+          be priced, your name, mobile and job go to Outback Fencing &amp; Steel
+          Supplies, the business that runs this site.
+        </p>
+        <p className="text-neutral-800">
+          <strong>Fencers:</strong> if you answer a job or add yourself, we show
+          what you tell us: the kinds of fencing, where you work, how far you
+          travel, photos once we&apos;ve looked at them, and your mobile only if
+          you tick to show it.
+        </p>
+        <p className="text-neutral-800">
+          <strong>Businesses listed from public information:</strong> we list
+          rural businesses we find online. Phone numbers and emails we found
+          aren&apos;t shown on the site. If a farmer posts a fencing job and
+          you&apos;re one of the three picked, they can see your mobile on their
+          private job page so they can text you about it. To stop that, tap
+          &ldquo;Don&apos;t show me to farmers posting jobs&rdquo; on the link in
+          their text, or email us and we&apos;ll do it or take you off
+          completely.
+        </p>
+        <p className="text-neutral-800">
           <strong>Server logs:</strong> IP address, browser user agent,
           request timestamps. Standard infrastructure logging from Vercel.
         </p>
         <p className="text-neutral-800">
-          <strong>Cookies:</strong> see <Link href="/cookies" className="underline">our cookies notice</Link> for the full list. Today: auth session
-          cookies only — no analytics, no tracking pixels.
+          <strong>Cookies:</strong> see <Link href="/cookies" className="underline">our cookies notice</Link> for the full list. Only ones the
+          site needs to work: no analytics cookies, no tracking pixels.
         </p>
         <p className="text-neutral-800">
           We use this information to run the marketplace, prevent abuse,
@@ -292,6 +319,11 @@ export default function PrivacyPage() {
             with the listing or the flagger&apos;s account.
           </li>
           <li>Quote requests: deleted 12 months after you send them.</li>
+          <li>
+            Fencing jobs: after 12 months we delete the IP address, browser,
+            name, mobile and private links, and keep the postcode, metres and
+            cost.
+          </li>
           <li>
             Defamation complaints: kept for 7 years (limitation period
             under the Defamation Act 2005).

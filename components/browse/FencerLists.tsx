@@ -1,14 +1,9 @@
 // components/browse/FencerLists.tsx — server components for the fencing page.
-// Confirmed fencers (our staff rang them) as big cards with a call button.
-// Everyone else as a plain list: name, town, how far. No phone numbers on the
-// plain list: those were found online and stay private until the owner says so.
+// Confirmed fencers (they answered a job here, or added themselves) as big
+// cards. Everyone else as a plain list: name, town, how far. No phone numbers on
+// the plain list: those came from public listings and stay private.
 import Link from "next/link";
-import {
-  availabilityLine,
-  plainDate,
-  skillLabel,
-  type FencerCard,
-} from "@/lib/fencers";
+import { confirmedLine, jobsDoneLine, skillLabel, type FencerCard } from "@/lib/fencers";
 import { distanceLabel, townFor } from "@/lib/postcode-coords";
 import { formatPhoneHref } from "@/lib/trust";
 
@@ -51,19 +46,36 @@ export function FencerPhotos({ photos, name }: { photos: string[]; name: string 
   );
 }
 
-export function ConfirmedFencerCard({
-  fencer,
-  distanceKm,
-  today,
-}: {
-  fencer: FencerCard;
-  distanceKm: number | null;
-  today: string;
-}) {
+/** What they told us, and what farmers told us. Same on the card and their page. */
+export function FencerFacts({ fencer, from }: { fencer: FencerCard; from?: string }) {
+  const jobs = jobsDoneLine(fencer.jobs_done);
+  return (
+    <>
+      <p className="mt-2 text-sm font-semibold text-green-800">{confirmedLine(fencer)}</p>
+      {jobs && <p className="mt-1 text-base font-bold text-neutral-900">{jobs}</p>}
+      {fencer.skills.length > 0 && (
+        <ul aria-label="Kinds of fencing" className="mt-3 flex flex-wrap gap-2">
+          {fencer.skills.map((s) => (
+            <li key={s} className="rounded-full bg-green-50 px-3 py-1 text-sm text-green-950 ring-1 ring-green-200">
+              {skillLabel(s)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {fencer.travel_km && (
+        <p className="mt-3 text-base text-neutral-900">
+          Travels up to <strong>{fencer.travel_km} km</strong>
+          {from ? ` from ${from}` : ""}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function ConfirmedFencerCard({ fencer, distanceKm }: { fencer: FencerCard; distanceKm: number | null }) {
   const href = `/services/listing/${fencer.slug}`;
   const town = fencer.suburb ?? townFor(fencer.base_postcode) ?? fencer.base_postcode;
   const away = distanceLabel(distanceKm);
-  const available = availabilityLine(fencer, today);
   const tel = formatPhoneHref(fencer.public_phone);
   return (
     <article className="overflow-hidden rounded-2xl border-2 border-green-700 bg-white shadow-sm">
@@ -83,22 +95,7 @@ export function ConfirmedFencerCard({
           {town}
           {away ? `, ${away}` : ""}
         </p>
-        <p className="mt-2 text-sm font-semibold text-green-800">
-          ✓ Confirmed by phone, {plainDate(fencer.confirmed_on)}
-        </p>
-        <ul aria-label="Kinds of fencing" className="mt-3 flex flex-wrap gap-2">
-          {fencer.skills.map((s) => (
-            <li key={s} className="rounded-full bg-green-50 px-3 py-1 text-sm text-green-950 ring-1 ring-green-200">
-              {skillLabel(s)}
-            </li>
-          ))}
-        </ul>
-        <p className="mt-3 text-base text-neutral-900">
-          Travels up to <strong>{fencer.travel_km} km</strong>
-        </p>
-        <p className={`text-base ${available.ok ? "text-neutral-900" : "font-semibold text-amber-900"}`}>
-          {available.text}
-        </p>
+        <FencerFacts fencer={fencer} />
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
           {tel ? (
             <a
@@ -163,16 +160,16 @@ export function NobodyConfirmed({ place, allHref, elsewhere }: { place: string; 
     <div className="rounded-2xl border border-green-200 bg-green-50 p-5 text-base text-neutral-900">
       {elsewhere > 0 ? (
         <p>
-          None of the fencers we&apos;ve rung travel as far as {place} yet.{" "}
+          None of the confirmed fencers travel as far as {place} yet.{" "}
           <Link href={allHref} className="font-semibold text-green-800 underline">
-            See the {elsewhere} we&apos;ve confirmed
+            {elsewhere === 1 ? "See the one we have" : `See all ${elsewhere}`}
           </Link>
           .
         </p>
       ) : (
         <p>
-          Nobody around {place} is confirmed yet. Once we&apos;ve rung a fencer and they&apos;ve told us what
-          they do and how far they travel, they show here first.
+          Nobody around {place} is confirmed yet. When a fencer answers a farmer&apos;s job, or adds themselves,
+          they show here first.
         </p>
       )}
     </div>

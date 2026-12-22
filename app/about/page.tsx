@@ -13,7 +13,7 @@ const ABOUT_FAQS = [
   {
     question: "Where do the listings on Outback Connections come from?",
     answer:
-      "Some entries were gathered from public contractor directories and business websites. Each one says where we found it and is marked not confirmed until we ring the business or the owner claims it for free. Other listings are posted or claimed directly by their owners.",
+      "Some entries were gathered from public contractor directories and business websites. Each one says where we found it and is marked not confirmed until the business answers a farmer's job here or claims it for free. Other listings are posted or claimed directly by their owners.",
   },
   {
     question: "Who runs Outback Connections?",
@@ -23,7 +23,7 @@ const ABOUT_FAQS = [
   {
     question: "Who sees enquiries sent through Outback Connections?",
     answer:
-      "Direct phone, SMS, and email links connect you straight to the contractor. Quote forms on claimed listings go directly to that business. Quote forms on unclaimed listings are forwarded by our team in Orange to that specific business only — never sold or broadcast to competing contractors.",
+      "Direct phone, SMS, and email links connect you straight to the contractor. Quote forms on claimed listings go directly to that business. On listings the owner hasn't claimed, our team in Orange passes your quote request to that business only. If you post a fencing job, you text the fencers yourself, so they only get your number when you do.",
   },
   {
     question: "Why is Outback Connections free?",
@@ -86,11 +86,16 @@ export default function AboutPage() {
             logged so our team can flag failed deliveries or unanswered requests.
           </li>
           <li>
-            <strong>Quote form on an Unclaimed directory listing:</strong> Read
+            <strong>Quote form on a listing the owner hasn&apos;t claimed:</strong> Read
             by our small team in Orange and forwarded to{" "}
             <strong>that specific business only</strong>. We never broadcast
             your quote request to rival contractors or sell your details as a
             lead.
+          </li>
+          <li>
+            <strong>Fencing jobs:</strong> You see the best three fencers and text
+            them from your own phone. They see the job and your number only when you
+            press send.
           </li>
           <li>
             <strong>Private farm addresses:</strong> Public fencing requests and
@@ -106,12 +111,12 @@ export default function AboutPage() {
           Some entries were compiled from public rural directories and the
           business&apos;s own website, and were not posted by the business. Each
           one states where we found it and is marked{" "}
-          <strong>Not confirmed yet</strong> until we ring the business or the
-          owner claims it.
+          <strong>Not confirmed yet</strong> until the business answers a
+          farmer&apos;s job here or claims it.
         </p>
         <p className="text-neutral-800">
-          Is one of them yours? Every unclaimed page ends with{" "}
-          <strong>Is this you?</strong> and three buttons:{" "}
+          Is one of them yours? Its page ends with{" "}
+          <strong>Listed from public information. Is this you?</strong> and three buttons:{" "}
           <strong>Claim this page</strong>, <strong>Fix a detail</strong> and{" "}
           <strong>Take it down</strong>. Or you can email{" "}
           <a

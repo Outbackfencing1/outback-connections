@@ -243,7 +243,7 @@ export function formatBelievableAvailability(params: {
       statusKind: "unconfirmed",
       updatedText:
         params.ownerConfirmed === false
-          ? "Unclaimed listing — call directly to check current schedule"
+          ? "Ask them when they're free"
           : "Availability date not yet confirmed by owner",
       isStale: true,
       dotClass: "bg-neutral-400",
@@ -658,7 +658,7 @@ export function buildSpecificTrustChecks(params: {
       status: isOwnerConfirmed ? "verified" : "unverified",
       detail: isOwnerConfirmed
         ? "Account holder confirmed via business contact or staff check"
-        : "Unclaimed directory profile — owner has not yet confirmed control",
+        : "The owner hasn't confirmed this page yet",
       dateText: isOwnerConfirmed && claimedDate ? `Confirmed ${claimedDate}` : null,
     },
     {

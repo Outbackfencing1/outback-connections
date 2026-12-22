@@ -8,50 +8,56 @@ Pushing to `main` deploys production.
 
 ---
 
-## 22 Dec 2026: confirmed fencers, post a job by text, one-row phone menu (branch `feat/orange-fencers`, NOT merged)
+## 22 Dec 2026: post a fencing job, text the best three, one-row phone menu (branch `feat/orange-fencers`, draft PR 33, NOT merged)
 
 Josh's brief: something a farmer trusts and can use on a phone in two minutes.
-Fencing around Orange first. Free for everyone.
+Fencing around Orange first. Free for everyone. Changed the same day: nobody
+rings fencers, and we send no texts. (The first draft had a calling screen and
+an SMS service; both are gone from this branch.)
 
 **What changed**
-- **Fencing page** (`components/browse/FencingBrowse.tsx`, `FencerLists.tsx`): fencers our
-  team has rung come first as big cards (photos, skills, travel distance, call button). Everyone
-  else is a plain list, "Other fencers in the area, not confirmed yet". No "Unclaimed profile"
-  badge on cards. "Is this you?" sits at the bottom of each business's own page.
-- **Ring fencers** (`/dashboard/fencers`, staff): Ali rings, ticks what they say, adds photos they
-  sent, saves "Confirmed by phone" with the date. The fencer needs no account. Businesses marked
-  do-not-contact can't be confirmed. Photos lose their location data. Saving keeps the listing up
-  for at least 90 more days.
-- **Post a fencing job** (`/post/fencing-job`): need, postcode, mobile, texted code. Matches on
-  skill, distance and availability, and texts the best three confirmed fencers who agreed to texts.
-  Fewer than three: nobody is texted and our inbox gets an email.
-- **Two weeks later** (`/api/cron/fencing-job-followups`, `/j/<token>`): one text asking if it got
-  done, metres and cost. Totals show on Josh's dashboard and `/dashboard/admin/fencing-jobs`.
+- **Fencing page** (`components/browse/FencingBrowse.tsx`, `FencerLists.tsx`): confirmed fencers
+  first as big cards (photos, skills, travel distance, finished jobs, call button). Everyone else
+  is a plain list, "Other fencers in the area, not confirmed yet". Finished jobs move a card up.
+- **Post a fencing job** (`/post/fencing-job`): need, postcode, metres, when. No sign-in. Shows the
+  best three by skill, distance and activity (`rankFencers` in `lib/fencers.ts`). Each has a Text
+  button that opens the farmer's own messages app with the job and a private link written.
+- **Fencer's link** (`/j/<token>`): "I can do it", then a price or a time to ring. That confirms
+  their profile. They can also add skills, distance, number and photos, say a job is finished, or
+  ask not to be shown. An answer from the farmer's own phone or connection waits for our OK.
+- **Afterwards:** the farmer's page (same address style, a different token) asks who did it, metres
+  and cost. Only the farmer's word counts as a finished job.
+- **Add yourself** (`/post/fencer`): skills, area, photos, phone. No account. Waits for our OK. A
+  mobile we already list updates that listing.
+- **Get the mesh and pickets priced:** emails Daryl the metres, place, name and number, with consent.
+- **Five counts** on the dashboard and `/dashboard/admin/fencing-jobs`: started, posted, tapped
+  Text, fencer replied, job done. We can see a tap, not whether the text was sent.
+- **"Unclaimed"** is gone from everything people read. The stored value `unclaimed` stays.
+  Unconfirmed profiles end with "Listed from public information. Is this you?"
 - **Phone menu** is one row (`components/MobileMenu.tsx`) and works without JavaScript.
 
-**Texts are OFF.** `lib/sms-policy.ts`: only `SMS_MODE=test` sends, and only to numbers in
-`SMS_TEST_NUMBERS`. There is no live setting; going live is a separate change Josh signs off.
-While off, `/post/fencing-job` sends people to the existing request form, so merging this does not
-open the new form.
+**Private numbers, a rule change to know about:** a listed fencer's mobile (kept only in
+`listing_sources.raw_payload`) is now shown to a farmer who posts a job, for that job's three
+fencers, for 90 days. Never on public pages. Five jobs an hour per connection. AGENTS.md and the
+privacy page say so.
 
-**Previews run in practice mode** (`lib/practice-mode.ts`): made-up fencers labelled as samples, a
-code shown on screen, and the new screens save, text and email nothing. Ali's two screens and the
-jobs screen open without signing in there, with made-up data only.
+**Previews run in practice mode** (`lib/practice-mode.ts`): made-up fencers labelled as samples, and
+the new screens save and send nothing. Old quote forms on real pages there are real.
 
 **Before the new screens can save anything:** apply, in this order, after Josh says yes:
-`_drafts/confirmed_fencers.sql`, then `_drafts/fencing_jobs_and_texts.sql` (move each up a folder
-with a timestamp in the same commit). Until then the page shows the plain list only, and the staff
-screen says saving isn't switched on.
+`_drafts/confirmed_fencers.sql`, then `_drafts/fencing_jobs.sql` (move each up a folder with a
+timestamp in the same commit). Until then `/post/fencing-job` goes to the existing request form,
+`/post/fencer` to the existing offering form, and the fencing page shows the plain list only.
 
 **Done on the live database on 22 Dec, approved by Josh:** 238 active listings due to expire by
 18 Jan got 90 more days (235 found online, 3 owner-posted). Nothing else was changed. The next
 listing expires on 24 Mar 2027.
 
 **Tested:** unit tests, both SQL drafts on a throwaway Postgres, and the whole path in a browser
-against `scripts/fake-supabase` (pretend database, pretend text service). Not tested: a real text,
-and the drafts on the hosted database. Two older checks in `scripts/fake-supabase/usability.spec.ts`
-fail because they expect the wording and hidden sections from before 17 Oct; this branch didn't
-touch either page.
+against `scripts/fake-supabase`. Not tested: a real phone opening its messages app, an email to
+Daryl, and the drafts on the hosted database. Two older checks in
+`scripts/fake-supabase/usability.spec.ts` fail because they expect the wording and hidden sections
+from before 17 Oct; this branch didn't touch either page.
 
 ---
 

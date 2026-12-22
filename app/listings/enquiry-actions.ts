@@ -160,7 +160,7 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
 
   // Team copy: always. This is the queue's inbox mirror.
   const teamText = [
-    `New enquiry ${reference} for ${listing.title} (${claimed ? "claimed" : "UNCLAIMED, forward it"}).`,
+    `New enquiry ${reference} for ${listing.title} (${claimed ? "claimed" : "NOT CLAIMED, forward it"}).`,
     ``,
     `From: ${v.value.name}`,
     ...contactLines,

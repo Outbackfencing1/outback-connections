@@ -92,6 +92,7 @@ export function isBoilerplateUnclaimedDescription(desc: string | null | undefine
   if (!s) return true;
   return (
     /unclaimed directory (listing|entry)/i.test(s) ||
+    /listed from public information, not posted/i.test(s) ||
     /yellow\s*pages/i.test(s) ||
     /wasn['’]t posted by the business/i.test(s) ||
     /we found listed on/i.test(s)

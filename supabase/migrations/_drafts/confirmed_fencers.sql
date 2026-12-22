@@ -1,40 +1,46 @@
 -- ============================================================
--- DRAFT: NOT APPLIED. Confirmed fencers (staff rang them)
+-- DRAFT: NOT APPLIED. Confirmed fencers
 -- ============================================================
 -- Kept in _drafts/ so it is not part of the apply chain. To apply: Josh says
 -- yes, the file moves up one folder with a timestamp, and it runs once.
--- Apply BEFORE fencing_jobs_and_texts.sql.
+-- Apply BEFORE fencing_jobs.sql.
 --
--- Ali rings a fencer and ticks what they said. The fencer needs no account.
--- Two tables, split by who may read them:
+-- A fencer is confirmed when they answer a farmer's job from their own private
+-- link, or add themselves. Nobody here rings them, and there is no password.
 --
--- 1. confirmed_fencers  PUBLIC READ. What the fencer agreed to show on the
---    site: kinds of fencing, how far they travel, photos they gave us, and
---    their number ONLY if they said yes to showing it.
--- 2. fencer_private     SERVICE ROLE ONLY. The mobile for job texts, when and
---    to whom they said yes, when they said stop, and staff notes.
+-- 1. confirmed_fencers  PUBLIC READ. What the fencer told us: kinds of fencing,
+--    where they work, photos we have looked at, and their number ONLY if they
+--    ticked to show it.
+-- 2. fencer_private     SERVICE ROLE ONLY. When they asked for no more jobs,
+--    and what a self-added fencer told us while they wait for our OK.
+-- 3. fencer_photos      SERVICE ROLE ONLY. Every photo sent in. A person looks
+--    at each one before it goes on the site.
 --
--- Scraped phone numbers are not copied here by this file. A number gets in
--- only when staff save it after the fencer says yes on the phone.
+-- Nothing scraped is copied here, and an import must never write to it.
 --
--- Rollback: drop table public.fencer_private; drop table public.confirmed_fencers;
+-- Rollback: drop table public.fencer_photos; drop table public.fencer_private;
+--   drop table public.confirmed_fencers;
 -- ============================================================
 
 create table if not exists public.confirmed_fencers (
   listing_id     uuid primary key references public.listings(id) on delete cascade,
   confirmed_on   date not null,
-  skills         text[] not null,
+  confirmed_how  text not null check (confirmed_how in ('job_reply', 'self_added')),
+  -- Empty when they answered a "not sure" job and told us nothing more.
+  skills         text[] not null default '{}',
   base_postcode  text not null check (base_postcode ~ '^[0-9]{4}$'),
-  travel_km      integer not null check (travel_km between 10 and 1000),
-  taking_work    boolean not null default true,
-  booked_until   date,
+  -- null = they haven't said
+  travel_km      integer check (travel_km is null or travel_km between 10 and 1000),
   public_phone   text check (public_phone is null or length(public_phone) between 6 and 20),
   photo_urls     text[] not null default '{}',
+  -- Jobs a farmer told us this fencer finished.
+  jobs_done      integer not null default 0 check (jobs_done >= 0),
+  last_active_on date not null,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
   -- Same slugs as FENCE_TYPE_OPTIONS in lib/fencing-job.ts.
   constraint confirmed_fencers_skills_known check (
-    cardinality(skills) between 1 and 6
+    cardinality(skills) <= 6
     and skills <@ array['hinge_joint', 'fixed_knot_exclusion', 'plain_barbed_wire',
                         'electric_subdivision', 'cattle_sheep_yards', 'boundary_repairs']::text[]
   ),
@@ -42,7 +48,7 @@ create table if not exists public.confirmed_fencers (
 );
 
 comment on table public.confirmed_fencers is
-  'Public. A fencer our staff rang, with what they agreed to show. public_phone only when they said yes to showing it.';
+  'Public. A fencer who answered a farmer''s job or added themselves, with what they told us. public_phone only when they ticked to show it.';
 
 alter table public.confirmed_fencers enable row level security;
 
@@ -61,22 +67,22 @@ create trigger confirmed_fencers_updated_at
   for each row execute function public.set_updated_at();
 
 create table if not exists public.fencer_private (
-  listing_id        uuid primary key references public.listings(id) on delete cascade,
-  text_mobile       text check (text_mobile is null or text_mobile ~ '^\+614[0-9]{8}$'),
-  text_consent_at   timestamptz,
-  text_consent_by   uuid references auth.users(id) on delete set null,
-  text_stopped_at   timestamptz,
-  stop_token        text not null unique check (length(stop_token) between 8 and 40),
-  confirmed_by      uuid references auth.users(id) on delete set null,
-  notes             text check (notes is null or length(notes) <= 2000),
-  created_at        timestamptz not null default now(),
-  updated_at        timestamptz not null default now(),
-  -- A yes to texts means nothing without the number it was given for.
-  constraint fencer_private_consent_has_mobile check (text_consent_at is null or text_mobile is not null)
+  listing_id  uuid primary key references public.listings(id) on delete cascade,
+  -- They asked not to be shown to farmers posting jobs.
+  stopped_at  timestamptz,
+  -- What someone who added themselves told us, until our team says OK. Then null.
+  waiting     jsonb,
+  added_ip    inet,
+  user_agent  text,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
 );
 
+create index if not exists idx_fencer_private_ip_recent on public.fencer_private (added_ip, created_at desc);
+create index if not exists idx_fencer_private_waiting on public.fencer_private (created_at) where waiting is not null;
+
 comment on table public.fencer_private is
-  'Service role only. The mobile a fencer gave us for job texts, their yes, and their stop. Never public.';
+  'Service role only. A fencer''s "no more jobs", and where a self-added entry came from. Never public.';
 
 alter table public.fencer_private enable row level security;
 revoke all on public.fencer_private from anon, authenticated;
@@ -86,3 +92,22 @@ drop trigger if exists fencer_private_updated_at on public.fencer_private;
 create trigger fencer_private_updated_at
   before update on public.fencer_private
   for each row execute function public.set_updated_at();
+
+create table if not exists public.fencer_photos (
+  id          uuid primary key default gen_random_uuid(),
+  listing_id  uuid not null references public.listings(id) on delete cascade,
+  path        text not null unique,
+  url         text not null,
+  status      text not null default 'waiting' check (status in ('waiting', 'shown', 'removed')),
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists idx_fencer_photos_waiting on public.fencer_photos (created_at) where status = 'waiting';
+create index if not exists idx_fencer_photos_listing on public.fencer_photos (listing_id, created_at desc);
+
+comment on table public.fencer_photos is
+  'Service role only. Photos fencers sent us. Only the ones we have looked at are copied to confirmed_fencers.photo_urls.';
+
+alter table public.fencer_photos enable row level security;
+revoke all on public.fencer_photos from anon, authenticated;
+grant all on public.fencer_photos to service_role;
