@@ -205,18 +205,29 @@ export async function GET(req: NextRequest) {
       continue;
     }
 
-    const { data: fresh } = await admin
+    const { data: fresh, error: freshErr } = await admin
       .from("listings")
       .select("slug, kind, metadata, status, under_review")
       .eq("id", newId)
       .maybeSingle();
+    // Everything below depends on this read. The post is untouched so far, so
+    // the next run picks it up again.
+    if (freshErr || !fresh) {
+      outcomes.push({
+        id: row.id,
+        title: row.title,
+        verdict: "error",
+        message: `entry not read back (${freshErr?.message ?? "not found"}); the post is unchanged and the next run tries again`,
+      });
+      continue;
+    }
     // The import leaves a flagged or removed entry as it was. One that is still
     // showing takes this post over as usual; otherwise a person decides.
-    if (ingested?.listing_action === "preserved_moderation" && (fresh?.status !== "active" || fresh.under_review)) {
+    if (ingested?.listing_action === "preserved_moderation" && (fresh.status !== "active" || fresh.under_review)) {
       outcomes.push(await hold(row, ["the entry we already have isn't showing (taken down or under review), so don't add it again"], true));
       continue;
     }
-    const meta = fresh?.metadata && typeof fresh.metadata === "object" ? (fresh.metadata as Record<string, unknown>) : {};
+    const meta = fresh.metadata && typeof fresh.metadata === "object" ? (fresh.metadata as Record<string, unknown>) : {};
     const { error: metaErr } = await admin
       .from("listings")
       .update({ metadata: { ...meta, source_url_kind: p.urlKind } })
@@ -269,7 +280,7 @@ export async function GET(req: NextRequest) {
       id: row.id,
       title: row.title,
       verdict: "adopted",
-      href: fresh?.slug && fresh?.kind ? listingHref(fresh.kind, fresh.slug) : null,
+      href: fresh.slug && fresh.kind ? listingHref(fresh.kind, fresh.slug) : null,
     });
   }
 

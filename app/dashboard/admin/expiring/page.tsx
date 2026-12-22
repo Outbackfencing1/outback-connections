@@ -11,6 +11,7 @@ import { outreachMarks } from "@/lib/directory-checks";
 import { contactFromRawPayload } from "@/lib/private-contact";
 import { prettyPlatform } from "@/lib/source-platforms";
 import { formatPhoneHref } from "@/lib/trust";
+import Pagination from "@/components/browse/Pagination";
 import {
   EXPIRING_VIEWS,
   MAX_PER_SAVE,
@@ -18,6 +19,7 @@ import {
   RENEW_DAYS,
   expiringCutoff,
   expiryLine,
+  pageWithin,
   parseExpiringView,
   type ExpiringView,
 } from "@/lib/directory-renewal";
@@ -112,13 +114,16 @@ export default async function ExpiringListingsPage({
       : todo.gt("expires_at", nowIso).lte("expires_at", cutoffIso);
   }
 
-  const [list, ...counts] = await Promise.all([
-    inView(view, LIST_COLUMNS, false)
-      .order("expires_at", { ascending: view !== "dropped" })
-      .order("id")
-      .limit(MAX_PER_SAVE),
-    ...EXPIRING_VIEWS.map((v) => inView(v.slug, COUNT_COLUMNS, true)),
-  ]);
+  // Counts first: asking for a page past the end is an error, not an empty list.
+  const counts = await Promise.all(EXPIRING_VIEWS.map((v) => inView(v.slug, COUNT_COLUMNS, true)));
+  const total = counts[EXPIRING_VIEWS.findIndex((v) => v.slug === view)]?.count ?? 0;
+  const askedPage = typeof sp.page === "string" ? sp.page : "1";
+  const page = pageWithin(askedPage, total);
+  const from = (page - 1) * MAX_PER_SAVE;
+  const list = await inView(view, LIST_COLUMNS, false)
+    .order("expires_at", { ascending: view !== "dropped" })
+    .order("id")
+    .range(from, from + MAX_PER_SAVE - 1);
   const rows = (list.data ?? []) as unknown as Row[];
 
   const phoneByListing = new Map<string, string>();
@@ -190,11 +195,19 @@ export default async function ExpiringListingsPage({
         <>
           {items.length > 0 && (
             <p className="mt-5 text-sm text-neutral-600">
-              Showing {items.length} of {list.count ?? items.length}. More load as you save these.
+              Showing {from + 1} to {from + items.length} of {list.count ?? total}.
+              {total > MAX_PER_SAVE && " Save your ticks before you change page."}
             </p>
           )}
-          {/* key: a new view starts with nothing ticked. */}
-          <ExpiringList key={view} items={items} />
+          {/* key: a new view or page starts with nothing ticked. It uses the page
+              asked for, so saving the last entry on a page keeps its message. */}
+          <ExpiringList key={`${view}-${askedPage}`} items={items} />
+          <Pagination
+            page={page}
+            total={list.count ?? total}
+            pageSize={MAX_PER_SAVE}
+            baseHref={`/dashboard/admin/expiring?view=${view}`}
+          />
         </>
       )}
     </div>

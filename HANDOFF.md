@@ -76,6 +76,8 @@ after 4 and 5. When applied, move each to a timestamped file. `trust_4` replaces
   business (`updateTrustProfile` only copies filled-in values).
 - Job-request alerts (`lib/request-notify.ts`) reach a newly claimed business
   only once its owner has saved an email in Settings.
+- The daily staff-post job doesn't look at flags or complaints on the staff post
+  itself, only on the entry it would refresh. Same as before this change.
 - "Confirm availability today" is hidden until the trust summary returns the
   date it sets.
 - Two checks in `scripts/fake-supabase/usability.spec.ts` ("home sends empty

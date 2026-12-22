@@ -166,7 +166,7 @@ const SUMMARY_AFTER = {
 // Expiring listings: two still showing, one lapsed. Saves change these rows.
 const inDays = (d) => new Date(Date.now() + d * 86_400_000).toISOString();
 const expiring = (n, title, days, business_id = UNCLAIMED_BIZ) => ({
-  id: `e0000000-0000-4000-8000-00000000000${n}`,
+  id: `e0000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
   title,
   slug: `expiring-${n}`,
   kind: "service_offering",
@@ -200,6 +200,11 @@ const EXPIRING = [
   expiring(5, "Not Interested Fencing", 12, "b0000000-0000-4000-8000-0000000000d2"),
   // The same business as number 4, found on another site.
   expiring(6, "Asked to be Removed - Fencing", 4, "b0000000-0000-4000-8000-0000000000d3"),
+  // More "Couldn't confirm" entries than fit on one page.
+  ...Array.from({ length: 26 }, (_, i) => {
+    const r = expiring(101 + i, `Unconfirmed Fixture ${i + 1} Fencing`, -40 + i);
+    return { ...r, metadata: { ...r.metadata, last_check_result: "not_found" } };
+  }),
 ];
 const outreachBusiness = (r) => ({
   id: r.business_id,
@@ -358,8 +363,15 @@ export function start(port) {
     if (url.pathname === "/rest/v1/listings" && (url.searchParams.get("select") ?? "").includes("businesses")
       && !(url.searchParams.get("select") ?? "").includes("anonymised_id")) {
       const ids = url.searchParams.get("id") ?? "";
-      const rows = ids.startsWith("in.") ? EXPIRING.filter((r) => ids.includes(r.id)) : expiringRows(url.searchParams);
-      return send(res, 200, rows, { "content-range": `0-${Math.max(rows.length - 1, 0)}/${rows.length}` });
+      if (ids.startsWith("in.")) return send(res, 200, EXPIRING.filter((r) => ids.includes(r.id)));
+      const rows = expiringRows(url.searchParams);
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      // The real API refuses a page past the end.
+      if (offset > 0 && offset >= rows.length) {
+        return send(res, 416, { code: "PGRST103", message: "Requested range not satisfiable" });
+      }
+      const some = rows.slice(offset, offset + Number(url.searchParams.get("limit") ?? rows.length));
+      return send(res, 200, some, { "content-range": `${offset}-${Math.max(offset + some.length - 1, 0)}/${rows.length}` });
     }
     if (url.pathname === "/rest/v1/listings" && req.method === "GET") {
       const sel = url.searchParams.get("select") ?? "";

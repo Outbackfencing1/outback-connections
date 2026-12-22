@@ -99,8 +99,22 @@ test("staff check expiring listings on a phone", async ({ page }) => {
   // The last save empties the list; its result must still be on screen.
   await expect(page.getByText("Nothing to check here.")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "1 kept up until" })).toBeVisible();
-  await page.getByRole("link", { name: "Couldn't confirm (1)" }).click();
-  await expect(page.getByRole("checkbox")).toHaveCount(1);
+  // These stay listed after a save, so page 2 is the only way to the rest.
+  await page.getByRole("link", { name: "Couldn't confirm (27)" }).click();
+  await expect(page.getByRole("checkbox")).toHaveCount(25);
+  await page.getByRole("checkbox").first().check();
+  await page.getByRole("link", { name: "Next" }).click();
+  await expect(page.getByText("Showing 26 to 27 of 27.")).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(2);
+  await expect(save).toBeDisabled();
+  expect(await sideways(page), "page scrolls sideways").toBeLessThanOrEqual(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/expiring-page-2.png`, fullPage: true });
+  await page.getByRole("checkbox").first().check();
+  await page.getByRole("checkbox").last().check();
+  await save.click();
+  // Saving everything on the last page falls back to the page before it.
+  await expect(page.getByText("Showing 1 to 25 of 25.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "2 kept up until" })).toBeVisible();
   await page.getByRole("link", { name: "Already dropped off (1)" }).click();
   await expect(page.getByText("Lapsed Fixture Fencing")).toBeVisible();
 });

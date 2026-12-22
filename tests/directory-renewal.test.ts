@@ -8,6 +8,7 @@ import {
   isDirectoryCheckNote,
   isUnconfirmed,
   nameKey,
+  pageWithin,
   parseExpiringView,
   renewalBlocker,
   sourceKey,
@@ -125,5 +126,13 @@ describe("lib/directory-renewal", () => {
     expect(parseExpiringView("dropped")).toBe("dropped");
     expect(parseExpiringView("nope")).toBe("soon");
     expect(parseExpiringView(null)).toBe("soon");
+  });
+
+  it("reaches every page of the list, and never one past the end", () => {
+    expect(pageWithin("2", 26)).toBe(2);
+    expect(pageWithin("2", 25)).toBe(1);
+    expect(pageWithin("99", 132)).toBe(6);
+    expect(pageWithin("3", 0)).toBe(1);
+    for (const raw of [null, undefined, "", "0", "-4", "abc"]) expect(pageWithin(raw, 132)).toBe(1);
   });
 });

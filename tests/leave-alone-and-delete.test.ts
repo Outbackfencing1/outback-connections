@@ -117,6 +117,14 @@ describe("daily staff-post job", () => {
     expect(calls.some((c) => c.table === "listing_enquiries" && c.op === "update")).toBe(true);
   });
 
+  it.each(["preserved_moderation", "updated"])("changes nothing when the entry can't be read back: %s", async (action) => {
+    const body = await run(action, "entry-1", null);
+    expect(body).toMatchObject({ ok: false, adopted: 0, held: [] });
+    expect(body.errors).toHaveLength(1);
+    expect(calls.some((c) => c.op !== "select")).toBe(false);
+    expect(sent[0].text).toContain("the next run tries again");
+  });
+
   const gone = "the entry we already have isn't showing (taken down or under review), so don't add it again";
   it.each([
     ["do not contact", "preserved_outreach", null, null, "marked do not contact, invalid or duplicate, so don't add it again"],

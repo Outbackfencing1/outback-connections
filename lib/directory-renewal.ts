@@ -68,6 +68,16 @@ export function parseExpiringView(raw: string | null | undefined): ExpiringView 
   return EXPIRING_VIEWS.find((v) => v.slug === raw)?.slug ?? "soon";
 }
 
+/**
+ * The page of the list to show. Entries leave the list as they're saved, so a
+ * page past the end falls back to the last one that has entries.
+ */
+export function pageWithin(raw: string | null | undefined, total: number): number {
+  const lastPage = Math.max(1, Math.ceil(total / MAX_PER_SAVE));
+  const asked = Number.parseInt(raw ?? "", 10) || 1;
+  return Math.min(Math.max(1, asked), lastPage);
+}
+
 export type RenewableRow = {
   data_source: string | null;
   source_platform: string | null;
