@@ -8,11 +8,12 @@ Pushing to `main` deploys production.
 
 ---
 
-## 22 Dec 2026: trust and renewal hotfix (branch `fix/trust-hotfix`, not merged)
+## 22 Dec 2026: trust and renewal hotfix (live, PR #34)
 
-Built on `main`, separate from `feat/daryl-queue`. Josh approved the first three
-SQL changes and they were applied to the live project on 22 Dec 2026. The code is
-not live yet. `trust_4` and `trust_5` are not applied and need Josh's OK.
+Built on `main`, separate from `feat/daryl-queue`. Josh approved the first four
+SQL changes and the release. All of it went live on 22 Dec 2026: `trust_1` to
+`trust_3`, then the code (a341992), then `trust_4`. `trust_5` is not applied and
+needs Josh's OK.
 
 **Code**
 - An unclaimed business's phone and email no longer reach any public page or
@@ -53,15 +54,18 @@ not live yet. `trust_4` and `trust_5` are not applied and need Josh's OK.
 1. `20261222025709_trust_1_setup_tools.sql` — applied 22 Dec 2026
 2. `20261222025730_trust_2_claim_abn_checks.sql` — applied 22 Dec 2026
 3. `20261222025852_trust_3_refresh_rules.sql` — applied 22 Dec 2026
-   (now put this code live)
-4. `_drafts/trust_4_unclaimed_contacts.sql` — not applied
+4. `20261222080032_trust_4_unclaimed_contacts.sql` — applied 22 Dec 2026, after
+   the code
 5. `_drafts/trust_5_profile_list.sql` — not applied
 
 After applying, the function bodies and grants on the live project were compared
 with these files and match. Row counts did not change; one profile lost a false
-"ABN checked" date. All five were first run on a throwaway local Postgres with
-the live column layout, not on a Supabase branch. The code works before and
-after 4 and 5. When applied, move each to a timestamped file. `trust_4` replaces
+"ABN checked" date. After `trust_4`, no unclaimed business has a phone or email
+in the public columns, claimed businesses and member posts were unchanged, and
+the trust summary answers for every unclaimed business. All five were first run
+on a throwaway local Postgres with the live column layout, not on a Supabase
+branch. The code works before and after 5. When it is applied, move it to a
+timestamped file. `trust_4` replaces
 `unclaimed_contact_privacy_raw_payload_only.sql` on `feat/daryl-queue`.
 
 **Still open**

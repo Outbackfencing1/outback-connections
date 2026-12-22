@@ -1,6 +1,6 @@
 -- ============================================================
--- DRAFT, NOT APPLIED. Needs Josh's OK on this exact SQL.
--- Trust hotfix 4 of 5. Apply after trust_3 and after the matching code is live.
+-- Trust hotfix 4 of 5. Approved and applied 22 Dec 2026.
+-- Apply after trust_3 and after the matching code is live.
 -- ============================================================
 -- Moves contacts of unclaimed businesses back to private storage
 -- (AGENTS.md rule 2: scraped phone/email live only in
