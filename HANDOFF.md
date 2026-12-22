@@ -36,9 +36,9 @@ an SMS service; both are gone from this branch.)
   Unconfirmed profiles end with "Listed from public information. Is this you?"
 - **Phone menu** is one row (`components/MobileMenu.tsx`) and works without JavaScript.
 
-**Private numbers, a rule change to know about:** a listed fencer's mobile (kept only in
-`listing_sources.raw_payload`) is now shown to a farmer who posts a job, for that job's three
-fencers, for 90 days. Never on public pages. Five jobs an hour per connection. AGENTS.md and the
+**Private numbers, a rule change approved by Josh on 22 Dec:** a listed fencer's mobile (kept only in
+`listing_sources.raw_payload`) is shown to a farmer who posts a job, for that job's three
+fencers, confirmed or not, for 90 days. Never on public pages. Five jobs an hour per connection. AGENTS.md and the
 privacy page say so.
 
 **Previews run in practice mode** (`lib/practice-mode.ts`): made-up fencers labelled as samples, and
