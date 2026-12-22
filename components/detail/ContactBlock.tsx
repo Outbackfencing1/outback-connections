@@ -11,6 +11,8 @@ type Props = {
   contactBestTime: string | null;
   websiteUrl?: string | null;
   signInRedirect?: string;
+  /** False on a job request: only the poster's own contact details are there. */
+  hasEnquiryForm?: boolean;
 };
 
 export default function ContactBlock({
@@ -20,11 +22,13 @@ export default function ContactBlock({
   contactBestTime,
   websiteUrl = null,
   signInRedirect = "/signin",
+  hasEnquiryForm = true,
 }: Props) {
   const phoneHref = formatPhoneHref(contactPhone);
   const canSms = isAustralianMobile(contactPhone);
 
-  if (!contactEmail && !contactPhone && !websiteUrl && !contactBestTime) {
+  // A best time alone is no way to reach anyone.
+  if (!contactEmail && !contactPhone && !websiteUrl) {
     return (
       <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-5">
         <p className="font-semibold text-neutral-900">Direct contact</p>
@@ -37,10 +41,14 @@ export default function ContactBlock({
               >
                 Sign in to see contact details
               </Link>
-              , or use the enquiry / quote form below to message this listing directly.
+              {hasEnquiryForm
+                ? ", or use the enquiry / quote form below to message this listing directly."
+                : "."}
             </>
-          ) : (
+          ) : hasEnquiryForm ? (
             "Use the enquiry / quote form below to message this listing directly."
+          ) : (
+            "No contact details on this listing."
           )}
         </p>
       </div>
@@ -86,7 +94,7 @@ export default function ContactBlock({
         {contactEmail && (
           <a
             href={`mailto:${contactEmail}`}
-            className="inline-flex items-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700 hover:text-green-900"
+            className="inline-flex max-w-full items-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-900 shadow-sm [overflow-wrap:anywhere] hover:border-green-700 hover:text-green-900"
           >
             ✉️ {contactEmail}
           </a>
