@@ -8,6 +8,8 @@
 // Validation + record shape live in lib/directory-records.ts (shared with CSV).
 
 import { revalidatePath } from "next/cache";
+import { doNotPublishKeys, keepDirectoryChecks } from "@/lib/directory-checks";
+import { sourceKey } from "@/lib/directory-renewal";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireDirectoryContributor } from "@/lib/directory-access";
 import { listingHref } from "@/lib/format";
@@ -118,6 +120,9 @@ export type DirectoryAddResult =
   | { ok: true; listingId: string; href: string | null; action: string; title: string }
   | { ok: false; errors: Record<string, string> };
 
+const DO_NOT_PUBLISH =
+  "This business is marked do not contact, invalid or duplicate in the outreach workspace, so it can't be added again.";
+
 export async function addDirectoryEntry(formData: FormData): Promise<DirectoryAddResult> {
   const gate = await requireDirectoryContributor();
   if (!gate.ok) return { ok: false, errors: { _: gate.message } };
@@ -128,6 +133,13 @@ export async function addDirectoryEntry(formData: FormData): Promise<DirectoryAd
   if (!admin) return { ok: false, errors: { _: "Directory add isn't configured on this environment." } };
 
   const r = built.record;
+  const doNotPublish = await doNotPublishKeys(admin);
+  if (!doNotPublish) {
+    return { ok: false, errors: { _: "Couldn't read the do-not-contact list, so nothing was added. Please try again." } };
+  }
+  if (doNotPublish.has(sourceKey(r.source_platform, r.source_external_id))) {
+    return { ok: false, errors: { _: DO_NOT_PUBLISH } };
+  }
   const { data, error } = await admin.rpc("ingest_scraped_business", {
     p_vertical: r.vertical,
     p_source_platform: r.source_platform,
@@ -147,6 +159,7 @@ export async function addDirectoryEntry(formData: FormData): Promise<DirectoryAd
   if (error) return { ok: false, errors: { _: `Couldn't add it: ${error.message}` } };
 
   const out = (data ?? {}) as { listing_id?: string; listing_action?: string };
+  if (out.listing_action === "preserved_outreach") return { ok: false, errors: { _: DO_NOT_PUBLISH } };
   const listingId = out.listing_id;
   if (!listingId) return { ok: false, errors: { _: "The database didn't return a listing id." } };
 
@@ -162,6 +175,9 @@ export async function addDirectoryEntry(formData: FormData): Promise<DirectoryAd
     .from("listings")
     .update({ metadata: { ...existingMeta, source_url_kind: built.urlKind } })
     .eq("id", listingId);
+  if (["updated", "reclassified"].includes(out.listing_action ?? "")) {
+    await keepDirectoryChecks(admin, [listingId]);
+  }
 
   revalidatePath(r.vertical === "service" ? "/services" : r.vertical === "job" ? "/jobs" : "/freight");
 

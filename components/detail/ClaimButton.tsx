@@ -9,15 +9,11 @@ export default function ClaimButton({
   signedIn,
   signInRedirect,
   variant = "inline",
-  defaultPhone = null,
-  defaultAbn = null,
 }: {
   businessId: string;
   signedIn: boolean;
   signInRedirect: string;
   variant?: "inline" | "full";
-  defaultPhone?: string | null;
-  defaultAbn?: string | null;
 }) {
   const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
   const [autoApproved, setAutoApproved] = useState(false);
@@ -26,7 +22,7 @@ export default function ClaimButton({
 
   const [role, setRole] = useState("Owner / Director");
   const [phone, setPhone] = useState("");
-  const [abn, setAbn] = useState(defaultAbn ?? "");
+  const [abn, setAbn] = useState("");
   const [note, setNote] = useState("");
 
   if (!signedIn) {
@@ -166,7 +162,8 @@ export default function ClaimButton({
       <p className="text-xs text-neutral-600">
         To protect rural businesses from impersonation, enter your business phone number and/or 11-digit ABN below.{" "}
         <strong>
-          If your login email, website domain, or ABN matches our records, your profile unlocks immediately.
+          If you&apos;re signed in with the business&apos;s own email address, or one on its website domain, your profile
+          unlocks straight away. Otherwise we check with the business first.
         </strong>
       </p>
 
@@ -188,13 +185,13 @@ export default function ClaimButton({
 
         <div>
           <label className="block text-xs font-semibold text-neutral-700">
-            Business phone number {defaultPhone ? `(on file: ${defaultPhone})` : ""}
+            Business phone number
           </label>
           <input
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder={defaultPhone || "e.g. 0428 123 456"}
+            placeholder="e.g. 0428 123 456"
             className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
           />
         </div>
@@ -203,7 +200,7 @@ export default function ClaimButton({
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className="block text-xs font-semibold text-neutral-700">
-            11-Digit ABN (instant verification &amp; badge)
+            11-Digit ABN (optional, speeds up our check)
           </label>
           <input
             type="text"

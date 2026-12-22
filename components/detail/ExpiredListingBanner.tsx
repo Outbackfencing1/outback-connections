@@ -12,8 +12,8 @@ type ActiveAltRow = {
   state: string | null;
   category: { slug: string; label: string } | { slug: string; label: string }[] | null;
   business:
-    | { suburb?: string | null; outback_verified?: boolean | null }
-    | { suburb?: string | null; outback_verified?: boolean | null }[]
+    | { suburb?: string | null }
+    | { suburb?: string | null }[]
     | null;
 };
 
@@ -56,7 +56,7 @@ export default async function ExpiredListingBanner({
         `
         id, slug, kind, title, postcode, state,
         category:categories(slug, label),
-        business:businesses(suburb, outback_verified)
+        business:businesses(suburb)
       `
       )
       .in("kind", kinds)
@@ -77,7 +77,7 @@ export default async function ExpiredListingBanner({
         `
         id, slug, kind, title, postcode, state,
         category:categories(slug, label),
-        business:businesses(suburb, outback_verified)
+        business:businesses(suburb)
       `
       )
       .in("kind", kinds)
@@ -134,11 +134,6 @@ export default async function ExpiredListingBanner({
                     <h3 className="text-sm font-bold text-neutral-900 line-clamp-2">
                       {item.title}
                     </h3>
-                    {biz?.outback_verified && (
-                      <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
-                        ★ Verified
-                      </span>
-                    )}
                   </div>
                   <p className="mt-1 text-xs text-neutral-600">
                     {cat?.label ?? cleanCat} ·{" "}

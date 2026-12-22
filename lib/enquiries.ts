@@ -26,6 +26,20 @@ export type EnquiryValidation =
   | { ok: true; value: EnquiryValue; honeypot: boolean }
   | { ok: false; errors: Record<string, string> };
 
+/** How the team's copy describes a request, from what actually happened. */
+export function teamCopyRouting(params: { claimed: boolean; emailedBusiness: boolean }): {
+  status: string;
+  subjectSuffix: string;
+} {
+  if (params.emailedBusiness) return { status: "claimed, emailed to the business", subjectSuffix: "" };
+  return {
+    status: params.claimed
+      ? "claimed, but NOT emailed to the business, forward it"
+      : "UNCLAIMED, forward it",
+    subjectSuffix: " (forward)",
+  };
+}
+
 const t = (v: string | undefined | null): string => (v ?? "").trim();
 
 export function validateEnquiry(input: EnquiryInput): EnquiryValidation {

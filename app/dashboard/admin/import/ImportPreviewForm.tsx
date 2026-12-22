@@ -68,7 +68,7 @@ export default function ImportPreviewForm() {
     setCommitting(false);
     if (res.ok)
       setCommitted(
-        `Imported: ${res.created} created, ${res.updated} updated, ${res.skipped} skipped, ${res.failed} failed (of ${res.total}).`
+        `Imported: ${res.created} created, ${res.updated} updated, ${res.skipped} skipped, ${res.failed} failed, ${res.blocked} left out because they're marked do not contact, invalid or duplicate (of ${res.total}).`
       );
     else setError(res.message);
   }

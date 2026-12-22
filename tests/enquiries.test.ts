@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateEnquiry } from "@/lib/enquiries";
+import { teamCopyRouting, validateEnquiry } from "@/lib/enquiries";
 
 describe("validateEnquiry", () => {
   it("accepts a normal farmer enquiry with a phone number", () => {
@@ -43,5 +43,16 @@ describe("validateEnquiry", () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(Object.keys(r.errors).sort()).toEqual(["email", "message", "postcode"]);
+  });
+});
+
+describe("teamCopyRouting", () => {
+  it("asks for a person unless the business really was emailed", () => {
+    expect(teamCopyRouting({ claimed: true, emailedBusiness: true }).subjectSuffix).toBe("");
+    for (const claimed of [true, false]) {
+      const r = teamCopyRouting({ claimed, emailedBusiness: false });
+      expect(r.subjectSuffix).toBe(" (forward)");
+      expect(r.status).toContain("forward it");
+    }
   });
 });

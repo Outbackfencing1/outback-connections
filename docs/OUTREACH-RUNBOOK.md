@@ -51,7 +51,7 @@ Farmers can ask any service listing for a quote without an account (**Get a quot
 
 ## Monthly refresh (first Monday)
 
-Unclaimed entries expire 60 days after they were added or last re-added. The team gets one email per entry 7 days before it expires. To keep an entry: verify its website is still active and re-add it (same name + postcode) via `/dashboard/directory/add`, or get it claimed by the owner so it never expires as an unclaimed listing.
+Unclaimed entries expire 60 days after they were added or last re-added. The team gets one email per entry 7 days before it expires. To keep an entry: open **Admin → Expiring listings** (`/dashboard/admin/expiring`), look at its source, and tick it if the business is still trading. That keeps it up another 180 days, and a later import or re-add won't shorten it. If you can't tell, press "Couldn't confirm" and let it drop off. Better still, get it claimed by the owner so it never expires as an unclaimed listing. Businesses marked `do_not_contact` or `invalid_duplicate` don't appear there.
 
 ## Monday email & Friday 20-minute review
 

@@ -1,19 +1,20 @@
 // components/browse/ListingCard.tsx — server component, used by all browse
-// pages. Shows 1-click direct Call / SMS / Email / Website buttons so
-// farmers and customers can reach vendors & contractors in 0 extra clicks.
+// pages. Shows Call / SMS / Email buttons only for a business whose owner has
+// claimed it. Scraped contacts stay private, and contacts typed into a posting
+// form are for signed-in users on the listing page.
 import Link from "next/link";
 import { kindLabel, listingHref, relativeTime, teaser } from "@/lib/format";
 import { formatListingDescription } from "@/lib/seo";
-import { formatPhoneHref, isAustralianMobile } from "@/lib/trust";
+import { formatPhoneHref, isAustralianMobile, publicBusinessContact } from "@/lib/trust";
 import { formatJobRate, jobDirectionBadge, ticketLabel, travelRadiusLabel } from "@/lib/work-board";
 
 type BusinessBrief = {
   claim_status?: string | null;
+  claimed_by?: string | null;
   contact_phone?: string | null;
   contact_email?: string | null;
   website_url?: string | null;
   suburb?: string | null;
-  outback_verified?: boolean | null;
 };
 
 type Listing = {
@@ -28,12 +29,8 @@ type Listing = {
   category: { slug: string; label: string } | null;
   data_source?: string | null;
   source_platform?: string | null;
-  business_claim_status?: string | null;
-  contact_phone?: string | null;
-  contact_email?: string | null;
   website_url?: string | null;
   suburb?: string | null;
-  outback_verified?: boolean | null;
   business?: BusinessBrief | null;
   job_meta?: {
     direction?: string | null;
@@ -58,30 +55,17 @@ const WORK_TYPE_LABELS: Record<string, string> = {
 };
 
 export default function ListingCard({ listing }: { listing: Listing }) {
-  const claimStatus =
-    listing.business_claim_status ?? listing.business?.claim_status ?? null;
+  const contact = publicBusinessContact(listing.business);
   const isSyndicated =
     listing.data_source === "scraped" && listing.source_platform === "adzuna";
   const isScraped =
-    listing.data_source === "scraped" &&
-    !isSyndicated &&
-    (!claimStatus || claimStatus === "unclaimed");
-  const trustBadge =
-    claimStatus === "claimed" || claimStatus === "trusted"
-      ? "✓ Owner confirmed"
-      : claimStatus === "abn_verified"
-        ? "ABN checked"
-        : null;
-  const isOutbackVerified = !!(
-    listing.outback_verified ||
-    listing.business?.outback_verified ||
-    claimStatus === "trusted"
-  );
+    listing.data_source === "scraped" && !isSyndicated && !contact.ownerControlled;
+  const trustBadge = contact.ownerControlled ? "✓ Owner confirmed" : null;
 
-  const phone = listing.contact_phone || listing.business?.contact_phone || null;
+  const phone = contact.phone;
   const phoneHref = formatPhoneHref(phone);
   const canSms = isAustralianMobile(phone);
-  const email = listing.contact_email || listing.business?.contact_email || null;
+  const email = contact.email;
   const website = listing.website_url || listing.business?.website_url || null;
   const suburb = listing.suburb || listing.business?.suburb || null;
 
@@ -127,11 +111,6 @@ export default function ListingCard({ listing }: { listing: Listing }) {
             {listing.title}
           </h3>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
-            {isOutbackVerified && (
-              <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
-                ★ Outback Verified
-              </span>
-            )}
             {rateText && (
               <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-900">
                 {rateText}
@@ -240,7 +219,7 @@ export default function ListingCard({ listing }: { listing: Listing }) {
         </p>
       </Link>
 
-      {/* 0-Click Direct Contact Footer Bar */}
+      {/* Contact buttons (owner-claimed businesses only) and website link */}
       {(phoneHref || email || website) && (
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -287,7 +266,7 @@ export default function ListingCard({ listing }: { listing: Listing }) {
             href={href}
             className="text-xs font-semibold text-green-800 hover:underline"
           >
-            Details &amp; reviews →
+            View details →
           </Link>
         </div>
       )}

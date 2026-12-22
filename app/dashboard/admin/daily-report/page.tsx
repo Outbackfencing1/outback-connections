@@ -12,6 +12,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { relativeTime } from "@/lib/format";
+import { contactFromRawPayload } from "@/lib/private-contact";
 import {
   buildDailyOperatorReport,
   formatDailyReportPlainText,
@@ -204,6 +205,28 @@ export default async function DailyOperatorReportPage({
     bizRows = (fullBizQuery.data ?? []) as Record<string, unknown>[];
   }
 
+  // Unclaimed businesses keep their phone in private listing_sources only
+  // (rule 2), so the duplicate-phone check has to read it from there.
+  const privatePhones = new Map<string, string>();
+  for (let start = 0; ; start += PROFILES_PAGE_SIZE) {
+    const { data: sources, error: sourcesError } = await db
+      .from("listing_sources")
+      .select("id, raw_payload, listing:listings!inner(business_id)")
+      .order("id")
+      .range(start, start + PROFILES_PAGE_SIZE - 1);
+    if (sourcesError) {
+      queryErrors.push(`Private phone read failed: ${sourcesError.message}`);
+      break;
+    }
+    for (const s of sources ?? []) {
+      const listing = Array.isArray(s.listing) ? s.listing[0] : s.listing;
+      const businessId = (listing as { business_id: string | null } | null)?.business_id;
+      const phone = contactFromRawPayload(s.raw_payload).phone;
+      if (businessId && phone && !privatePhones.has(businessId)) privatePhones.set(businessId, phone);
+    }
+    if ((sources ?? []).length < PROFILES_PAGE_SIZE) break;
+  }
+
   const profiles: ContractorProfileSnapshot[] = bizRows.map((b) => {
     const isOwnerConfirmed = Boolean(
       b.claimed_by || b.claim_status === "claimed" || b.claim_status === "trusted"
@@ -215,7 +238,8 @@ export default async function DailyOperatorReportPage({
       postcode: (b.postcode as string | null) ?? null,
       state: (b.state_code as string | null) ?? null,
       abn: (b.abn as string | null) ?? null,
-      contact_phone: (b.contact_phone as string | null) ?? null,
+      contact_phone:
+        (b.contact_phone as string | null) ?? privatePhones.get(String(b.id)) ?? null,
       claim_status: isOwnerConfirmed ? "claimed" : String(b.claim_status ?? "unclaimed"),
       availability_status: (b.availability_status as string | null) ?? "available",
       availability_updated_at:
