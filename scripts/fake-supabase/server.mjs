@@ -101,11 +101,33 @@ TRUSTED_PROFILES.push({
   user_id: "66666666-6666-4666-8666-666666666666",
   business_id: "b0000000-0000-4000-8000-0000000000a4",
   name: "Owned Fixture Fencing",
+  abn_verified: false,
   bio: null,
   contact_phone: "0400 555 666",
   contact_email: null,
   availability_status: null,
 });
+
+// The same owner's second business: same profile, its own card.
+TRUSTED_PROFILES.push({
+  ...TRUSTED_PROFILES[2],
+  business_id: "b0000000-0000-4000-8000-0000000000a6",
+  name: "Second Owned Fixture Haulage",
+  abn: null,
+});
+
+// Past the first 200, so only a search by town or name brings it back.
+export const FAR_DOWN = "Far Down The List Fencing";
+const FAR_DOWN_PROFILE = {
+  ...TRUSTED_PROFILES[0],
+  profile_id: "b0000000-0000-4000-8000-0000000000a5",
+  business_id: "b0000000-0000-4000-8000-0000000000a5",
+  name: FAR_DOWN,
+  suburb: "Armidale",
+  postcode: "2350",
+};
+// The owned one's own page, with an address too long for a narrow phone.
+export const OWNED_USER = "66666666-6666-4666-8666-666666666666";
 
 // A claim whose claimant wrote their own "evidence". The page must show what
 // the sign-in system and private storage say instead.
@@ -157,6 +179,7 @@ const SUMMARY_AFTER = {
   contact_email: null,
   claim_status: "unclaimed",
   claimed_at: null,
+  active_listings_count: 0,
   availability_status: null,
   recent_reviews: [],
   vouch_count: 0,
@@ -265,6 +288,14 @@ export const LISTINGS = [
   card(5, "Owner Posted Fencing With A Fairly Long Business Name That Wraps", {}),
 ];
 
+// A farmer's job request. Its contact shows to signed-in people only.
+export const REQUEST = card(6, "Two kilometres of stock fence", {
+  slug: "request-1",
+  kind: "service_request",
+  contact_phone: "0400 777 888",
+  contact_best_time: "Evenings",
+});
+
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 export const tokenFor = (name) =>
   `${b64({ alg: "none", typ: "JWT" })}.${b64({ sub: PERSONAS[name].id, role: "authenticated", aud: "authenticated", persona: name, exp: Math.floor(Date.now() / 1000) + 3600 })}.x`;
@@ -325,10 +356,28 @@ export function start(port) {
       const cat = { id: 1, slug: "fencing-contractor", label: "Fencing contractor", pillar: "services", active: true, sort_order: 1 };
       return single ? send(res, 200, cat) : send(res, 200, [cat]);
     }
-    if (url.pathname === "/rest/v1/rpc/list_trusted_profiles") return send(res, 200, TRUSTED_PROFILES);
+    if (url.pathname === "/rest/v1/rpc/list_trusted_profiles") {
+      const find = ((await readBody(req)).p_postcode ?? "").toLowerCase();
+      if (!find) return send(res, 200, TRUSTED_PROFILES);
+      return send(res, 200, [...TRUSTED_PROFILES, FAR_DOWN_PROFILE].filter((p) =>
+        p.postcode.startsWith(find) || `${p.suburb}|${p.name}`.toLowerCase().includes(find)
+      ));
+    }
     if (url.pathname === "/rest/v1/rpc/get_vendor_trust_summary") {
       const body = await readBody(req);
       if (body.p_business_id === UNCLAIMED_BIZ_AFTER) return send(res, 200, SUMMARY_AFTER);
+      if (body.p_user_id === OWNED_USER) {
+        return send(res, 200, {
+          ...SUMMARY_AFTER,
+          user_id: OWNED_USER,
+          business_id: "b0000000-0000-4000-8000-0000000000a4",
+          display_name: "Owned Fixture Fencing",
+          trading_name: "Owned Fixture Fencing",
+          contact_phone: "0400 555 666",
+          contact_email: "a.very.long.address@owned-fixture-fencing-and-rural.test",
+          claim_status: "claimed",
+        });
+      }
       return send(res, 404, { code: "42P01", message: 'relation "public.enquiries" does not exist' });
     }
     // maybeSingle() reads a list and takes the only row; single() asks for an object.
@@ -377,12 +426,14 @@ export function start(port) {
       const sel = url.searchParams.get("select") ?? "";
       const slug = (url.searchParams.get("slug") ?? "").replace("eq.", "");
       if (slug) {
-        const row = LISTINGS.find((l) => l.slug === slug);
+        const row = [...LISTINGS, REQUEST].find((l) => l.slug === slug);
         return sendOne(row
           ? { id: "c0000000-0000-4000-8000-000000000001", status: "active", user_id: null, metadata: {}, expires_at: inDays(30), ...row }
           : null);
       }
-      const rows = sel.includes("anonymised_id") ? LISTINGS : sel.trim() === "postcode" ? LISTINGS.map((l) => ({ postcode: l.postcode })) : [];
+      // The businesses with a profile page here have no live listing.
+      const ofOne = url.searchParams.has("business_id") || url.searchParams.has("user_id");
+      const rows = ofOne ? [] : sel.includes("anonymised_id") ? LISTINGS : sel.trim() === "postcode" ? LISTINGS.map((l) => ({ postcode: l.postcode })) : [];
       return send(res, 200, rows, { "content-range": `0-${Math.max(rows.length - 1, 0)}/${rows.length}` });
     }
     if (url.pathname.startsWith("/rest/v1/")) return send(res, 200, single ? {} : []);

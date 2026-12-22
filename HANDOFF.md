@@ -67,6 +67,24 @@ first, and no rows changed. All five were first run on a throwaway local Postgre
 with the live column layout, not on a Supabase branch. `trust_4` replaces
 `unclaimed_contact_privacy_raw_payload_only.sql` on `feat/daryl-queue`.
 
+**Page follow-up** (branch `chore/file-trust-sql`, code only, not live yet)
+- `/profiles`: a town or business name search also asks the database, so it
+  finds entries past the first 200. Searches by skill or gear, and the
+  earthmoving and bore filters, still only see the first 200; the function stops
+  at 250, so real paging needs an SQL change.
+- The tick box says "ABN checked", which is what `trust_5` filters on. An owner's
+  unchecked ABN shows as "ABN on file".
+- `list_trusted_profiles` returns a count of 1 for a business with no listing.
+  The card ignores that number: an unclaimed business says "No active listing",
+  and a claimed one says nothing, because its owner's own posts aren't counted.
+- A profile with no live listing, or a job request, no longer points to an
+  enquiry form it doesn't have.
+- Job-request emails use the owner's profile or confirmed sign-in address when a
+  claimed listing has no email, the same as quote requests (`lib/owner-email.ts`).
+  Each owner gets one email per request, and never about their own.
+- Contact buttons wrap on narrow phones, and Tailwind now reads `lib/`, where
+  the status dot colours are.
+
 **Still open**
 - `feat/daryl-queue` and `feat/orange-fencers` change some of the same files
   (both this branch and `feat/orange-fencers` add `lib/private-contact.ts`) and
@@ -77,8 +95,6 @@ with the live column layout, not on a Supabase branch. `trust_4` replaces
   twice needs marking do not contact on both until it uses `outreachMarks()` too.
 - An owner who blanks their phone or email in Settings doesn't blank it on their
   business (`updateTrustProfile` only copies filled-in values).
-- Job-request alerts (`lib/request-notify.ts`) reach a newly claimed business
-  only once its owner has saved an email in Settings.
 - The daily staff-post job doesn't look at flags or complaints on the staff post
   itself, only on the entry it would refresh. Same as before this change.
 - "Confirm availability today" is hidden until the trust summary returns the
