@@ -12,6 +12,8 @@ import { authoriseCron } from "@/lib/cron-auth";
 import { signToken } from "@/lib/signed-tokens";
 import { DEFAULT_FROM, NOTIFICATION_TO, escapeHtml, sendEmail } from "@/lib/email";
 import { listingHref } from "@/lib/format";
+import { outreachMarks } from "@/lib/directory-checks";
+import { isUnconfirmed, renewalBlocker } from "@/lib/directory-renewal";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
@@ -116,19 +118,39 @@ export async function GET(request: NextRequest) {
 
 async function sendDirectoryExpiryDigest(
   admin: AdminClient
-): Promise<{ rows: number; sent: boolean }> {
+): Promise<{ rows: number; sent: boolean; error?: string }> {
   const lower = new Date(Date.now() + 6.5 * 24 * 60 * 60 * 1000).toISOString();
   const upper = new Date(Date.now() + 7.5 * 24 * 60 * 60 * 1000).toISOString();
-  const { data: rows } = await admin
+  const { data: found, error: listingsError } = await admin
     .from("listings")
-    .select("id, title, slug, kind, postcode, state, source_platform, expires_at")
+    .select(
+      "id, title, slug, kind, postcode, state, source_platform, expires_at, data_source, user_id, status, under_review, flag_count, canonical_listing_id, metadata, business_id, businesses(claim_status, status)"
+    )
     .eq("status", "active")
     .eq("data_source", "scraped")
     .gte("expires_at", lower)
     .lt("expires_at", upper)
     .order("title")
     .limit(500);
-  if (!rows || rows.length === 0) return { rows: 0, sent: false };
+  const marks = await outreachMarks(admin);
+  // Without the do-not-contact list, send nothing. The staff page has the same
+  // entries for weeks either side.
+  if (listingsError || !marks) {
+    console.error("[cron renewal] directory digest skipped:", listingsError?.message ?? "outreach not read");
+    return { rows: 0, sent: false, error: "read_failed" };
+  }
+  // Only what the staff page will offer: nothing claimed, flagged, marked do
+  // not contact, or already answered "Couldn't confirm".
+  const rows = (found ?? []).filter(
+    (r) =>
+      !isUnconfirmed(r.metadata) &&
+      renewalBlocker({
+        ...r,
+        business: Array.isArray(r.businesses) ? r.businesses[0] ?? null : r.businesses,
+        outreach_status: marks.get(r.business_id as string),
+      }) === null
+  );
+  if (rows.length === 0) return { rows: 0, sent: false };
 
   const when = new Date(rows[0].expires_at).toLocaleDateString("en-AU", {
     day: "numeric",
@@ -142,7 +164,7 @@ async function sendDirectoryExpiryDigest(
   const text = [
     `${rows.length} directory entr${rows.length === 1 ? "y" : "ies"} expire${rows.length === 1 ? "s" : ""} in 7 days (${when}).`,
     ``,
-    `Unclaimed rows drop off unless they're re-sighted. To keep them: re-run the import for their source, or re-add them via ${BASE_URL}/dashboard/directory/add (same name + postcode refreshes the clock). Better still: get them claimed.`,
+    `Unclaimed entries drop off unless someone checks the business is still trading. Check and keep them here: ${BASE_URL}/dashboard/admin/expiring. Better still: get them claimed.`,
     ``,
     ...lines,
     ``,

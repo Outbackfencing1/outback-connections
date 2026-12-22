@@ -112,11 +112,7 @@ export default function ScrapedNotice({
         <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-amber-200/80 pt-3.5">
           {businessId ? (
             <Link
-              href={
-                signedIn
-                  ? `/claim/${businessId}`
-                  : `/signin?next=${encodeURIComponent(`/claim/${businessId}`)}`
-              }
+              href={`/claim/${businessId}`}
               className="inline-flex items-center rounded-lg bg-amber-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-950"
             >
               ✓ Claim this business (Free)

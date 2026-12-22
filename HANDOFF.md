@@ -8,6 +8,84 @@ Pushing to `main` deploys production.
 
 ---
 
+## 22 Dec 2026: trust and renewal hotfix (branch `fix/trust-hotfix`, not merged)
+
+Built on `main`, separate from `feat/daryl-queue`. Josh approved the first three
+SQL changes and they were applied to the live project on 22 Dec 2026. The code is
+not live yet. `trust_4` and `trust_5` are not applied and need Josh's OK.
+
+**Code**
+- An unclaimed business's phone and email no longer reach any public page or
+  structured data (rule 2). `publicBusinessContact()` in `lib/trust.ts` decides
+  for listing cards, listing pages and structured data. It needs an actual owner
+  (`claimed_by`), not just a status. Use it on any new page. `/profiles` and the
+  profile section do their own owner check.
+- Claiming needs a real check before a business changes hands. The claims page
+  works the matches out itself; what the claimant sent is shown as "they typed".
+- Deleting an account takes the owner's details off their business (all but its
+  name and district), with their photo files and replies to reviews, and makes it
+  claimable again. Customers' reviews of the business stay. All of that runs
+  before the account goes and stops on an error, so it can be tried again. If the
+  never-applied 20261019100000 columns are ever added, clear those there too.
+- Imports, "Add directory entry" and the daily staff-post job leave out
+  businesses marked do not contact, invalid or duplicate. Do not contact also
+  covers the same name and postcode found on another site (in `trust_3`). A
+  staff post for one of these, or for an entry that was taken down or is under
+  review, comes off the site and is listed in the team email.
+- Quote requests: a claimed business with no email on its listing is emailed at
+  its owner's profile or confirmed sign-in address. If nothing was sent, the
+  team's copy says "(forward)".
+- Labels: no "available" on a business nobody has claimed, "ABN checked" only
+  when the register confirmed it, and the gold badge is no longer shown to the
+  public. Staff can still set the mark; it is internal.
+- `/dashboard/admin/expiring` (staff): entries about to drop off or already
+  gone. A person opens the source, ticks "I checked today", and the entry stays
+  up another 180 days. "Couldn't confirm" leaves it to lapse. There is no
+  "tick all" on purpose (rule 5). The rules are in `lib/directory-renewal.ts`.
+  Businesses marked do not contact or invalid/duplicate never appear, and do
+  not contact covers the same name and postcode on another site
+  (`outreachMarks()` in `lib/directory-checks.ts`). A later
+  import or re-add keeps the longer date. Checks don't count as outreach.
+  On 22 Dec 2026 nothing is due before 24 Mar 2027 (the entries due by 18 Jan
+  were extended that day, separately). About 132 have already dropped off.
+
+**SQL.** In this order:
+1. `20261222025709_trust_1_setup_tools.sql` — applied 22 Dec 2026
+2. `20261222025730_trust_2_claim_abn_checks.sql` — applied 22 Dec 2026
+3. `20261222025852_trust_3_refresh_rules.sql` — applied 22 Dec 2026
+   (now put this code live)
+4. `_drafts/trust_4_unclaimed_contacts.sql` — not applied
+5. `_drafts/trust_5_profile_list.sql` — not applied
+
+After applying, the function bodies and grants on the live project were compared
+with these files and match. Row counts did not change; one profile lost a false
+"ABN checked" date. All five were first run on a throwaway local Postgres with
+the live column layout, not on a Supabase branch. The code works before and
+after 4 and 5. When applied, move each to a timestamped file. `trust_4` replaces
+`unclaimed_contact_privacy_raw_payload_only.sql` on `feat/daryl-queue`.
+
+**Still open**
+- `feat/daryl-queue` and `feat/orange-fencers` change some of the same files
+  (both this branch and `feat/orange-fencers` add `lib/private-contact.ts`) and
+  will need merging with this.
+- One follow-up on contact permissions is in the private review file
+  (data/review-2026-12-22.md, not in git).
+- The outreach workspace checks only the record in front of it. A business listed
+  twice needs marking do not contact on both until it uses `outreachMarks()` too.
+- An owner who blanks their phone or email in Settings doesn't blank it on their
+  business (`updateTrustProfile` only copies filled-in values).
+- Job-request alerts (`lib/request-notify.ts`) reach a newly claimed business
+  only once its owner has saved an email in Settings.
+- "Confirm availability today" is hidden until the trust summary returns the
+  date it sets.
+- Two checks in `scripts/fake-supabase/usability.spec.ts` ("home sends empty
+  sections to posting", "post hub says posting needs an account") describe older
+  wording and fail on `main` too.
+
+**Local page checks:** `scripts/fake-supabase/trust.spec.ts`.
+
+---
+
 ## 17 Oct 2026: Complete Rural Marketplace, Two-Sided Work & Skills Board, Two-Sided Livestock/Harvest/Gear Marketplace & Forecasting Warehouse (`main`)
 
 Josh's direction (17 Oct): turn Outback Connections into a one-stop rural marketplace and work board before pushing his 3M/month Facebook reach to it:

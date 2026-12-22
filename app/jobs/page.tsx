@@ -63,25 +63,23 @@ type JobListingRow = {
   created_at: string;
   data_source: string | null;
   source_platform: string | null;
-  contact_phone?: string | null;
-  contact_email?: string | null;
   category: { slug: string; label: string } | { slug: string; label: string }[] | null;
   business:
     | {
         claim_status?: string;
+        claimed_by?: string | null;
         contact_phone?: string | null;
         contact_email?: string | null;
         website_url?: string | null;
         suburb?: string | null;
-        outback_verified?: boolean | null;
       }
     | {
         claim_status?: string;
+        claimed_by?: string | null;
         contact_phone?: string | null;
         contact_email?: string | null;
         website_url?: string | null;
         suburb?: string | null;
-        outback_verified?: boolean | null;
       }[]
     | null;
   job_details: JobDetailRow | JobDetailRow[] | null;
@@ -127,9 +125,9 @@ export default async function JobsBrowsePage({
     .from("listings")
     .select(
       `
-      anonymised_id, slug, kind, title, description, postcode, state, created_at, data_source, source_platform, contact_phone, contact_email,
+      anonymised_id, slug, kind, title, description, postcode, state, created_at, data_source, source_platform,
       category:categories(slug, label),
-      business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified),
+      business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb),
       job_details!inner(direction, work_type, pay_type, pay_amount, tickets, travel_willingness, experience_years)
     `,
       { count: "exact" }
@@ -152,9 +150,9 @@ export default async function JobsBrowsePage({
       .from("listings")
       .select(
         `
-        anonymised_id, slug, kind, title, description, postcode, state, created_at, data_source, source_platform, contact_phone, contact_email,
+        anonymised_id, slug, kind, title, description, postcode, state, created_at, data_source, source_platform,
         category:categories(slug, label),
-        business:businesses(claim_status, contact_phone, contact_email, website_url, suburb, outback_verified),
+        business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb),
         job_details!inner(work_type, pay_type, pay_amount)
       `,
         { count: "exact" }
@@ -387,9 +385,6 @@ export default async function JobsBrowsePage({
                       category: Array.isArray(l.category) ? l.category[0] ?? null : l.category,
                       data_source: l.data_source,
                       source_platform: l.source_platform,
-                      contact_phone: l.contact_phone,
-                      contact_email: l.contact_email,
-                      business_claim_status: biz?.claim_status ?? null,
                       business: biz,
                       job_meta: jd,
                     }}
