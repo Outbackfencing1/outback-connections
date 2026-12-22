@@ -17,6 +17,7 @@ import { listingHref } from "@/lib/format";
 import { logEvent } from "@/lib/analytics";
 import { regionsForPostcodes } from "@/lib/regions";
 import { teamCopyRouting, validateEnquiry } from "@/lib/enquiries";
+import { ownerEmail } from "@/lib/owner-email";
 import { formatFencingJobSpecSummary } from "@/lib/fencing-job";
 import type { EnquiryFailureCode } from "@/lib/enquiry-fallback";
 
@@ -42,30 +43,6 @@ async function requestMeta(): Promise<{ ip: string | null; ua: string | null }> 
     return { ip: ip || null, ua: h.get("user-agent") || null };
   } catch {
     return { ip: null, ua: null };
-  }
-}
-
-// A claimed business may have no email on its listing yet (we don't publish
-// the one we found), so fall back to the owner's profile, then their
-// confirmed sign-in email.
-async function ownerEmail(
-  admin: NonNullable<ReturnType<typeof createAdminClient>>,
-  ownerId: string | null
-): Promise<string | null> {
-  if (!ownerId) return null;
-  try {
-    const { data: profile } = await admin
-      .from("user_profiles")
-      .select("contact_email")
-      .eq("user_id", ownerId)
-      .maybeSingle();
-    if (profile?.contact_email) return profile.contact_email as string;
-    const { data: account } = await admin.auth.admin.getUserById(ownerId);
-    return account?.user?.email_confirmed_at ? account.user.email ?? null : null;
-  } catch (e) {
-    // The request is already saved; the team copy will say to forward it.
-    console.error("[enquiry] owner email lookup failed:", e);
-    return null;
   }
 }
 

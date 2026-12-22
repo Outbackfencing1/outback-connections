@@ -1,7 +1,7 @@
 // Private contacts, honest labels and the expiring listings page on a built
 // app (LOCAL ONLY, made-up businesses from server.mjs).
 import { expect, test, type Page } from "@playwright/test";
-import { CLAIM, PRIVATE, UNCLAIMED_BIZ, UNCLAIMED_BIZ_AFTER, sessionCookie } from "./server.mjs";
+import { CLAIM, FAR_DOWN, OWNED_USER, PRIVATE, UNCLAIMED_BIZ, UNCLAIMED_BIZ_AFTER, sessionCookie } from "./server.mjs";
 
 const SHOTS = process.env.CARD_SHOTS_DIR;
 const SUPABASE = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://localhost:54421";
@@ -43,21 +43,75 @@ for (const who of [null, "member"] as const) {
         // the ABN up, so it isn't "checked".
         expect(text).toContain("Ownerless Fixture Fencing");
         expect(text).toContain("Owned Fixture Fencing");
-        expect(text).toMatch(/\b1 claimed by the owner/i);
+        expect(text).toContain("Second Owned Fixture Haulage");
+        expect(text).toMatch(/\b2 claimed by the owner/i);
         expect(text.match(/ABN on file/gi)).toHaveLength(1);
-        expect(text).not.toMatch(/ABN checked/i);
+        expect(text).not.toMatch(/ABN checked ·/i);
+        // No listing: say so, whatever count the database sends.
+        expect(text).not.toMatch(/\d active listing/i);
+        // The owned one may have posts of its own that the list doesn't count.
+        expect(text.match(/no active listing/gi)).toHaveLength(2);
         expect(html.replace(/[^\d]/g, "")).toContain("0400555666");
       }
       if (path.startsWith("/profile/")) {
         await expect(page.getByRole("heading", { level: 1 })).toHaveText("Found Online Fixture Fencing");
         expect(text).toMatch(/not confirmed yet/i);
         await expect(page.getByRole("heading", { name: "Listed from public information. Is this you?" })).toHaveCount(1);
+        // Neither has a listing, so there is no enquiry form to point to.
+        expect(text).not.toMatch(/send an enquiry|enquiry form/i);
+        expect(text).toContain("No active listings right now.");
       }
       expect(await sideways(page), "page scrolls sideways").toBeLessThanOrEqual(0);
       if (SHOTS && !who) await page.screenshot({ path: `${SHOTS}/trust${path.replace(/\W+/g, "-")}.png`, fullPage: true });
     });
   }
 }
+
+test("a town search finds a business past the first 200", async ({ page }) => {
+  await phone(page);
+  await page.goto("/profiles");
+  await expect(page.getByText(FAR_DOWN)).toHaveCount(0);
+  await page.getByLabel("Search town, business, skill or gear").fill("armidale");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByRole("link", { name: FAR_DOWN })).toHaveCount(1);
+  // A search the first 200 already answer must not list anyone twice.
+  await page.goto("/profiles?q=dalmeny");
+  await expect(page.getByRole("link", { name: "Found Online Fixture Fencing" })).toHaveCount(1);
+});
+
+test("a job request tells visitors to sign in, not to use a form it doesn't have", async ({ page }) => {
+  await phone(page);
+  const url = "/services/listing/request-1";
+  await page.goto(url);
+  const main = page.locator("main");
+  await expect(main.getByRole("link", { name: "Sign in to see contact details" })).toHaveAttribute("href", `/signin?next=${encodeURIComponent(url)}`);
+  await expect(main).not.toContainText(/form below/i);
+  await expect(main).not.toContainText("0400 777 888");
+  await signIn(page, "member");
+  await page.goto(url);
+  await expect(main.getByRole("link", { name: "Call 0400 777 888" }).first()).toBeVisible();
+  await expect(main).toContainText("Best time: Evenings");
+  // A business's own listing does have the form.
+  await page.context().clearCookies();
+  await page.goto("/services/listing/fixture-5");
+  await expect(main).toContainText(/form below/i);
+});
+
+test("contact buttons and status dots show on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(`/profile/${OWNED_USER}`);
+  const box = page.getByRole("region", { name: "Vendor trust and reviews" });
+  const edge = await box.evaluate((el) => el.getBoundingClientRect().right);
+  for (const name of [/Call 0400/, /SMS/, /a\.very\.long\.address/]) {
+    const b = await box.getByRole("link", { name }).first().boundingBox();
+    expect((b?.x ?? 999) + (b?.width ?? 999), `${name} is cut off`).toBeLessThanOrEqual(edge);
+  }
+  expect(await sideways(page), "page scrolls sideways").toBeLessThanOrEqual(0);
+  // The dot colours live in lib/, which the stylesheet used to leave out.
+  const dot = await box.locator("span.rounded-full.h-2").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(dot).not.toBe("rgba(0, 0, 0, 0)");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/owned-320.png`, fullPage: true });
+});
 
 test("only staff can open the expiring listings page", async ({ page }) => {
   await signIn(page, "member");

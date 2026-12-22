@@ -1,12 +1,13 @@
 // lib/request-notify.ts
 // When a farmer posts a job request, tell the listed businesses that could
-// do it. Only CLAIMED businesses with a confirmed contact email are told
-// (they opted in by claiming); unclaimed rows are never emailed
+// do it. Only CLAIMED businesses are told (they opted in by claiming), at
+// their listing's email or the owner's own; unclaimed rows are never emailed
 // automatically. Same region first, then same state. Capped. Best-effort:
 // a notification failure never blocks the post.
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildHtmlFooter, buildTextFooter, escapeHtml, sendEmail } from "@/lib/email";
+import { ownerEmail } from "@/lib/owner-email";
 import { regionsForPostcodes } from "@/lib/regions";
 
 const BASE_URL =
@@ -20,6 +21,8 @@ export async function notifyProvidersOfRequest(args: {
   title: string;
   slug: string;
   reference: string;
+  /** Who posted it, so they aren't told about their own request. */
+  posterId: string;
 }): Promise<{ notified: number }> {
   const admin = createAdminClient();
   if (!admin) return { notified: 0 };
@@ -27,17 +30,30 @@ export async function notifyProvidersOfRequest(args: {
   const { data: offerings } = await admin
     .from("listings")
     .select(
-      `id, postcode, contact_email, title,
-       business:businesses!inner(claim_status)`
+      `id, postcode, contact_email, title, user_id,
+       business:businesses!inner(claim_status, claimed_by)`
     )
     .eq("kind", "service_offering")
     .eq("category_id", args.categoryId)
     .eq("status", "active")
     .gt("expires_at", new Date().toISOString())
-    .not("contact_email", "is", null)
     .neq("business.claim_status", "unclaimed")
     .limit(500);
-  const rows = (offerings ?? []) as { id: string; postcode: string; contact_email: string | null; title: string }[];
+  type Biz = { claimed_by: string | null };
+  const rows = ((offerings ?? []) as {
+    id: string;
+    postcode: string;
+    contact_email: string | null;
+    title: string;
+    user_id: string | null;
+    business: Biz | Biz[] | null;
+  }[])
+    .map((r) => {
+      const biz = Array.isArray(r.business) ? r.business[0] : r.business;
+      return { ...r, owner: r.user_id ?? biz?.claimed_by ?? null };
+    })
+    // Without an email or an owner there is nobody to tell.
+    .filter((r) => (r.contact_email || r.owner) && r.owner !== args.posterId);
   if (rows.length === 0) return { notified: 0 };
 
   const regionMap = await regionsForPostcodes([args.postcode, ...rows.map((r) => r.postcode)]);
@@ -60,9 +76,12 @@ export async function notifyProvidersOfRequest(args: {
 
   let notified = 0;
   for (const r of chosen) {
-    const to = r.contact_email;
+    // One email each, even if their listings have different addresses.
+    if (r.owner && seen.has(r.owner)) continue;
+    const to = r.contact_email || (await ownerEmail(admin, r.owner));
     if (!to || seen.has(to.toLowerCase())) continue;
     seen.add(to.toLowerCase());
+    if (r.owner) seen.add(r.owner);
     const text = [
       `G'day,`,
       ``,

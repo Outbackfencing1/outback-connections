@@ -142,6 +142,11 @@ describe("lib/trust rural tags, availability, and badges", () => {
     });
     expect(unclaimed.headline).toBe("Availability not recently confirmed");
     expect(unclaimed.isStale).toBe(true);
+    expect(unclaimed.updatedText).toContain("send an enquiry");
+
+    // No live listing means no enquiry form to send them to.
+    const noListing = formatBelievableAvailability({ ownerConfirmed: false, canEnquire: false, now });
+    expect(noListing.updatedText).not.toMatch(/enquiry/i);
   });
 });
 

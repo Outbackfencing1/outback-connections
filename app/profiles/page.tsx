@@ -38,7 +38,7 @@ type TrustedProfileItem = {
   member_since: string | null;
   email_verified: boolean;
   abn_verified: boolean;
-  /** Only sent once trust_5 is applied: the register confirmed this ABN. */
+  /** The register confirmed this ABN. Missing on databases without trust_5. */
   abn_checked?: boolean;
   abn: string | null;
   is_claimed_business: boolean;
@@ -95,16 +95,34 @@ export default async function TrustedProfilesDirectoryPage({
       ? null
       : role || null;
 
-  const { data: rpcData } = await supabase.rpc("list_trusted_profiles", {
+  const listArgs = {
     p_role: rpcRole,
     p_postcode: postcode.length === 4 ? postcode : null,
     p_abn_only: abnOnly,
     p_limit: 200,
-  });
+  };
+  // The list stops at 200, so a town or name search also asks the database,
+  // whose postcode filter matches the town and business name as well.
+  const [{ data: topRows }, { data: nameRows }] = await Promise.all([
+    supabase.rpc("list_trusted_profiles", listArgs),
+    qRaw && !listArgs.p_postcode
+      ? supabase.rpc("list_trusted_profiles", {
+          ...listArgs,
+          p_postcode: qRaw.slice(0, 80),
+          p_limit: 250,
+        })
+      : Promise.resolve({ data: null }),
+  ]);
+  const rowsById = new Map<string, TrustedProfileItem>();
+  for (const rows of [topRows, nameRows]) {
+    for (const p of Array.isArray(rows) ? (rows as TrustedProfileItem[]) : []) {
+      // One owner's businesses share a profile_id.
+      const id = p.business_id ?? p.profile_id;
+      if (!rowsById.has(id)) rowsById.set(id, p);
+    }
+  }
 
-  let allProfiles: TrustedProfileItem[] = (
-    Array.isArray(rpcData) ? (rpcData as TrustedProfileItem[]) : []
-  )
+  let allProfiles: TrustedProfileItem[] = [...rowsById.values()]
     .filter((p) => !p.postcode || isRuralPostcode(p.postcode, p.state))
     // user_id is the person who claimed it. A status with nobody behind it
     // doesn't count.
@@ -340,7 +358,7 @@ export default async function TrustedProfilesDirectoryPage({
             defaultChecked={abnOnly}
             className="h-4 w-4 rounded border-neutral-300 text-green-700"
           />
-          With an ABN
+          ABN checked
         </label>
 
         <div className="flex items-end gap-2">
@@ -408,13 +426,13 @@ export default async function TrustedProfilesDirectoryPage({
               ? p.services_offered
               : [];
             const primaryListingHref =
-              p.listing_kind && p.listing_slug
+              p.listing_kind && p.listing_slug && p.active_listings_count > 0
                 ? listingHref(p.listing_kind, p.listing_slug)
                 : null;
 
             return (
               <div
-                key={p.profile_id}
+                key={p.business_id ?? p.profile_id}
                 className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm transition hover:border-green-700 hover:shadow-md"
               >
                 <div>
@@ -461,8 +479,14 @@ export default async function TrustedProfilesDirectoryPage({
                       <span className={`h-1.5 w-1.5 rounded-full ${avail.dotClass}`} />
                       {avail.shortLabel}
                     </span>
-                    {p.abn_verified && formattedAbn && (
-                      <span className="rounded-full border border-green-300 bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-900">
+                    {formattedAbn && (
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          p.abn_checked
+                            ? "border-green-300 bg-green-50 text-green-900"
+                            : "border-neutral-300 bg-neutral-50 text-neutral-800"
+                        }`}
+                      >
                         {p.abn_checked ? "ABN checked" : "ABN on file"} · {formattedAbn}
                       </span>
                     )}
@@ -605,6 +629,10 @@ export default async function TrustedProfilesDirectoryPage({
                         >
                           Get quote / listing →
                         </Link>
+                      ) : p.business_id ? (
+                        // The database sends 1 for a business with no listing,
+                        // and doesn't count an owner's own posts.
+                        !p.is_claimed_business && <span>No active listing</span>
                       ) : (
                         <span>
                           {p.active_listings_count} active listing

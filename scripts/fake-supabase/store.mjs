@@ -78,6 +78,13 @@ const LISTINGS = [
   card(3, "Murrumbidgee Fencing & Steel Contracting Services (Riverina and Southern Tablelands)", { business: { claim_status: "abn_verified" } }),
   card(4, "Short Fencing", { business: { claim_status: "claimed", claimed_by: "66666666-6666-4666-8666-666666666666" } }),
   card(5, "Owner Posted Fencing With A Fairly Long Business Name That Wraps", {}),
+  // A farmer's job request. Its contact shows to signed-in people only.
+  card(6, "Two kilometres of stock fence", {
+    slug: "request-1",
+    kind: "service_request",
+    contact_phone: "0400 777 888",
+    contact_best_time: "Evenings",
+  }),
   ...FENCERS,
 ];
 

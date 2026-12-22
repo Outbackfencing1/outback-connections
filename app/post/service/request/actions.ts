@@ -95,6 +95,7 @@ export async function postServiceRequest(formData: FormData): Promise<ActionResu
         title: data.title,
         slug: result.slug,
         reference: `REQ-${result.slug.slice(-8).toUpperCase()}`,
+        posterId: guard.userId,
       });
       notified = out.notified;
     } catch (e) {

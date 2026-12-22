@@ -103,11 +103,33 @@ TRUSTED_PROFILES.push({
   user_id: "66666666-6666-4666-8666-666666666666",
   business_id: "b0000000-0000-4000-8000-0000000000a4",
   name: "Owned Fixture Fencing",
+  abn_verified: false,
   bio: null,
   contact_phone: "0400 555 666",
   contact_email: null,
   availability_status: null,
 });
+
+// The same owner's second business: same profile, its own card.
+TRUSTED_PROFILES.push({
+  ...TRUSTED_PROFILES[2],
+  business_id: "b0000000-0000-4000-8000-0000000000a6",
+  name: "Second Owned Fixture Haulage",
+  abn: null,
+});
+
+// Past the first 200, so only a search by town or name brings it back.
+export const FAR_DOWN = "Far Down The List Fencing";
+const FAR_DOWN_PROFILE = {
+  ...TRUSTED_PROFILES[0],
+  profile_id: "b0000000-0000-4000-8000-0000000000a5",
+  business_id: "b0000000-0000-4000-8000-0000000000a5",
+  name: FAR_DOWN,
+  suburb: "Armidale",
+  postcode: "2350",
+};
+// The owned one's own page, with an address too long for a narrow phone.
+export const OWNED_USER = "66666666-6666-4666-8666-666666666666";
 
 // A claim whose claimant wrote their own "evidence". The page must show what
 // the sign-in system and private storage say instead.
@@ -159,6 +181,7 @@ const SUMMARY_AFTER = {
   contact_email: null,
   claim_status: "unclaimed",
   claimed_at: null,
+  active_listings_count: 0,
   availability_status: null,
   recent_reviews: [],
   vouch_count: 0,
@@ -380,9 +403,27 @@ export function start(port) {
     if (url.pathname === "/rest/v1/rpc/admin_contractor_outreach_counts") {
       return send(res, 200, staffish ? [{ outreach_status: "follow_up", count: 1 }] : []);
     }
-    if (url.pathname === "/rest/v1/rpc/list_trusted_profiles") return send(res, 200, TRUSTED_PROFILES);
+    if (url.pathname === "/rest/v1/rpc/list_trusted_profiles") {
+      const find = (json?.p_postcode ?? "").toLowerCase();
+      if (!find) return send(res, 200, TRUSTED_PROFILES);
+      return send(res, 200, [...TRUSTED_PROFILES, FAR_DOWN_PROFILE].filter((p) =>
+        p.postcode.startsWith(find) || `${p.suburb}|${p.name}`.toLowerCase().includes(find)
+      ));
+    }
     if (url.pathname === "/rest/v1/rpc/get_vendor_trust_summary") {
       if (json?.p_business_id === UNCLAIMED_BIZ_AFTER) return send(res, 200, SUMMARY_AFTER);
+      if (json?.p_user_id === OWNED_USER) {
+        return send(res, 200, {
+          ...SUMMARY_AFTER,
+          user_id: OWNED_USER,
+          business_id: "b0000000-0000-4000-8000-0000000000a4",
+          display_name: "Owned Fixture Fencing",
+          trading_name: "Owned Fixture Fencing",
+          contact_phone: "0400 555 666",
+          contact_email: "a.very.long.address@owned-fixture-fencing-and-rural.test",
+          claim_status: "claimed",
+        });
+      }
       if (json?.p_business_id === UNCLAIMED_BIZ) return send(res, 404, { code: "42P01", message: 'relation "public.enquiries" does not exist' });
       const l = db.listings.find((x) => x.id === json?.p_listing_id);
       return send(res, 200, l ? { business_id: l.business_id ?? null, claim_status: "unclaimed", trading_name: l.title, postcode: l.postcode, state: l.state } : null);

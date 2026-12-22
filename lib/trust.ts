@@ -239,6 +239,8 @@ export function formatBelievableAvailability(params: {
   availabilityNote?: string | null;
   availabilityUpdatedAt?: string | null;
   ownerConfirmed?: boolean;
+  /** False when there is no live listing, so no enquiry form to point to. */
+  canEnquire?: boolean;
   now?: Date;
 }): BelievableAvailabilityDisplay {
   const now = params.now ?? new Date();
@@ -250,7 +252,9 @@ export function formatBelievableAvailability(params: {
       statusKind: "unconfirmed",
       updatedText:
         params.ownerConfirmed === false
-          ? "Ask them when they're free"
+          ? params.canEnquire === false
+            ? "We haven't checked when they're free"
+            : "We haven't checked, so send an enquiry to ask when they're free"
           : "Availability date not yet confirmed by owner",
       isStale: true,
       dotClass: "bg-neutral-400",

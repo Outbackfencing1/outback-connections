@@ -442,6 +442,7 @@ export default async function ServiceDetailPage({
                 contactBestTime={listing.contact_best_time ?? null}
                 websiteUrl={resolvedWebsite}
                 signInRedirect={`/services/listing/${listing.slug}`}
+                hasEnquiryForm={listing.kind === "service_offering"}
               />
             )}
           </section>

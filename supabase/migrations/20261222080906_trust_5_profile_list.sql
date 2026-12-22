@@ -1,6 +1,6 @@
 -- ============================================================
--- DRAFT, NOT APPLIED. Needs Josh's OK on this exact SQL.
--- Trust hotfix 5 of 5. Apply after the matching code is live.
+-- Trust hotfix 5 of 5. Approved and applied 22 Dec 2026.
+-- Apply after the matching code is live.
 -- ============================================================
 -- The live list_trusted_profiles() (read 22 Dec 2026) with these changes only:
 --   - phone, email and availability come back only when an owner controls the
