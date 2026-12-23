@@ -77,6 +77,29 @@ export const DARYL_NEXT_STEP: Partial<
   paid: { to: "fulfilled", label: "Mark dispatched", stage: null },
 };
 
+const FOLLOW_UP_DAYS_AFTER_QUOTE = 3;
+
+/**
+ * What to save on the outreach row for a step. A sent quote books its chase. Every
+ * later step means the quote was accepted, so that chase is cleared: the database
+ * function only clears a date when the action is "follow_up_set".
+ */
+export function darylOutreachUpdate(
+  next: DarylHandoffState,
+  currentStatus: OutreachStatus | null,
+  nowMs: number
+): { action: "status_changed" | "follow_up_set"; status: OutreachStatus; followUpAt: string | null } {
+  if (next === "quoted_by_sales") {
+    return {
+      action: "status_changed",
+      status: "follow_up",
+      followUpAt: new Date(nowMs + FOLLOW_UP_DAYS_AFTER_QUOTE * 86_400_000).toISOString(),
+    };
+  }
+  const status = !currentStatus || currentStatus === "follow_up" ? "interested" : currentStatus;
+  return { action: "follow_up_set", status, followUpAt: null };
+}
+
 /** Keep only rows with a live product handoff, parsed once. */
 export function selectDarylRows<T extends DarylQueueInput>(rows: readonly T[]): DarylQueueRow<T>[] {
   const out: DarylQueueRow<T>[] = [];

@@ -593,7 +593,8 @@ export function deduplicateDirectoryListings<T extends DedupeListingCandidate>(
     // An employer can have several genuine vacancies in one category. Same business, phone
     // or name is not evidence that two job ads are the same ad, so jobs are never merged.
     // The same goes for a seller with several things for sale.
-    if (r.kind === "job" || r.kind === "for_sale") continue;
+    // So does a farmer asking for two different jobs to be done.
+    if (r.kind === "job" || r.kind === "for_sale" || r.kind === "service_request") continue;
 
     if (bizId) {
       const k = `${catKey}::biz::${bizId}`;

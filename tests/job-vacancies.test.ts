@@ -30,6 +30,14 @@ describe("distinct vacancies are not merged", () => {
     expect(deduplicateDirectoryListings(rows).uniqueListings).toHaveLength(2);
   });
 
+  it("keeps two different service requests from one farmer", () => {
+    const rows = [
+      { ...base, id: "r1", kind: "service_request", title: "Repair western boundary", category: { slug: "fencing" } },
+      { ...base, id: "r2", kind: "service_request", title: "Build cattle yards", category: { slug: "fencing" } },
+    ];
+    expect(deduplicateDirectoryListings(rows).uniqueListings).toHaveLength(2);
+  });
+
   it("shows one record once when two queries both return it", () => {
     const job = { ...base, id: "j1", kind: "job", title: "Station hand" };
     const sale = { ...base, id: "f1", kind: "for_sale", title: "Post driver" };

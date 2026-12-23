@@ -3,15 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { DARYL_NEXT_STEP } from "@/lib/daryl-queue";
+import { DARYL_NEXT_STEP, darylOutreachUpdate } from "@/lib/daryl-queue";
 import {
   mergeDurableOutreachMeta,
   parseSalesMetaFromNote,
   type DarylHandoffState,
   type OutreachStatus,
 } from "@/lib/outreach-statuses";
-
-const FOLLOW_UP_DAYS_AFTER_QUOTE = 3;
 
 const InputSchema = z.object({
   businessId: z.string().uuid(),
@@ -66,12 +64,11 @@ export async function advanceDarylHandoff(
 
   const nextHandoff: DarylHandoffState = step.to;
   const quoted = nextHandoff === "quoted_by_sales";
-  const status: OutreachStatus = quoted
-    ? "follow_up"
-    : ((row.outreach_status as OutreachStatus | null) ?? "interested");
-  const followUp = quoted
-    ? new Date(Date.now() + FOLLOW_UP_DAYS_AFTER_QUOTE * 86_400_000).toISOString()
-    : null;
+  const { action, status, followUpAt } = darylOutreachUpdate(
+    nextHandoff,
+    row.outreach_status as OutreachStatus | null,
+    Date.now()
+  );
 
   const structuredNote = mergeDurableOutreachMeta(
     row.latest_note,
@@ -87,11 +84,11 @@ export async function advanceDarylHandoff(
   // The RPC checks auth.uid() and admin/staff itself, so use the signed-in client.
   const { error: rpcError } = await supabase.rpc("record_contractor_outreach", {
     p_business_id: businessId,
-    p_action: "status_changed",
+    p_action: action,
     p_status: status,
     p_contact_method: null,
     p_note: structuredNote,
-    p_next_follow_up_at: followUp,
+    p_next_follow_up_at: followUpAt,
     p_assigned_to: "Daryl",
   });
   if (rpcError) {

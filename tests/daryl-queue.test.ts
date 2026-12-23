@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   bucketDarylRows,
   compareDarylRows,
+  darylOutreachUpdate,
   isFollowUpOverdue,
   selectDarylRows,
   type DarylQueueInput,
@@ -66,4 +67,21 @@ test("isFollowUpOverdue", () => {
   expect(isFollowUpOverdue("2026-12-10T00:00:00Z", now)).toBe(true);
   expect(isFollowUpOverdue("2026-12-12T00:00:00Z", now)).toBe(false);
   expect(isFollowUpOverdue("not a date", now)).toBe(false);
+});
+
+test("a sent quote books its chase; every later step clears it", () => {
+  const now = Date.parse("2026-12-11T00:00:00Z");
+  expect(darylOutreachUpdate("quoted_by_sales", "interested", now)).toEqual({
+    action: "status_changed",
+    status: "follow_up",
+    followUpAt: "2026-12-14T00:00:00.000Z",
+  });
+  for (const next of ["order_placed", "paid", "fulfilled"] as const) {
+    expect(darylOutreachUpdate(next, "follow_up", now)).toEqual({
+      action: "follow_up_set",
+      status: "interested",
+      followUpAt: null,
+    });
+  }
+  expect(darylOutreachUpdate("paid", "joined", now).status).toBe("joined");
 });
