@@ -55,7 +55,18 @@ export async function advanceDarylHandoff(
       message: "This row changed since you opened the page. Refresh and check it.",
     };
   }
-  if (current.consent === "do_not_contact" || row.outreach_status === "do_not_contact") {
+  // The view reports every claimed business as "joined", so check the stored status too.
+  const { data: stored, error: storedError } = await supabase
+    .from("business_outreach")
+    .select("outreach_status")
+    .eq("business_id", businessId)
+    .maybeSingle();
+  if (storedError) return { ok: false, message: `Couldn't load the row: ${storedError.message}` };
+  if (
+    current.consent === "do_not_contact" ||
+    row.outreach_status === "do_not_contact" ||
+    stored?.outreach_status === "do_not_contact"
+  ) {
     return { ok: false, message: "This business is marked do not contact." };
   }
 

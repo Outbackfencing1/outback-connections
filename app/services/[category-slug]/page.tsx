@@ -17,6 +17,7 @@ import {
 import { regionCounts, regionsForPostcodes, regionSlug } from "@/lib/regions";
 import { liveListingCount } from "@/lib/live-counts";
 import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
 
@@ -99,7 +100,9 @@ export default async function ServiceCategoryPage({
   const direction = getStr(resolvedSearchParams, "direction").trim();
   const page = Math.max(1, parseInt(getStr(resolvedSearchParams, "page") || "1", 10) || 1);
 
-  let query = supabase
+  const nowIso = new Date().toISOString();
+  const matchesPage = (first: number, last: number) => {
+    let query = supabase
     .from("listings")
     .select(
       `
@@ -114,16 +117,18 @@ export default async function ServiceCategoryPage({
     .eq("category_id", cat.id)
     .eq("status", "active")
     .is("canonical_listing_id", null)
-    .gt("expires_at", new Date().toISOString())
+    .gt("expires_at", nowIso)
     .order("created_at", { ascending: false })
-    .limit(1000);
+    .order("id");
 
-  if (postcode) query = query.like("postcode", `${postcode}%`);
-  if (direction) query = query.eq("service_details.direction", direction);
+    if (postcode) query = query.like("postcode", `${postcode}%`);
+    if (direction) query = query.eq("service_details.direction", direction);
+    return query.range(first, last);
+  };
 
   const [{ data: rawListings }, { data: allCategoryRows }] = await Promise.all([
-    query,
-    supabase
+    fetchAllRows(matchesPage),
+    fetchAllRows((first, last) => supabase
       .from("listings")
       .select(
         `
@@ -138,9 +143,10 @@ export default async function ServiceCategoryPage({
       .eq("category_id", cat.id)
       .eq("status", "active")
       .is("canonical_listing_id", null)
-      .gt("expires_at", new Date().toISOString())
+      .gt("expires_at", nowIso)
       .order("created_at", { ascending: false })
-      .limit(2000),
+      .order("id")
+      .range(first, last)),
   ]);
 
   const uniqueAllCategory = deduplicateDirectoryListings(
@@ -219,7 +225,12 @@ export default async function ServiceCategoryPage({
   }
 
   const filterQS = new URLSearchParams(
-    Object.fromEntries(Object.entries({ postcode, direction }).filter(([, v]) => v))
+    Object.fromEntries(
+      // A locality match has no postcode, so page links carry the words typed.
+      Object.entries({ postcode: matchedViaSuburb ? postcodeRaw : postcode, direction }).filter(
+        ([, v]) => v
+      )
+    )
   ).toString();
 
   const pageUrl = `${BASE_URL}/services/${cat.slug}`;

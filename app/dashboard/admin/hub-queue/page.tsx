@@ -14,6 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
 import { evaluateJobListingEligibility } from "@/lib/work-board";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
 import { isDirectoryCheckNote } from "@/lib/directory-renewal";
 import {
@@ -78,29 +79,41 @@ export default async function HubGrowthQueuePage() {
     flagsRes,
     staffProfilesRes,
   ] = await Promise.all([
-    svc
+    fetchAllRows((first, last) =>
+svc
       .from("listings")
       .select(
         "id, slug, title, description, kind, status, postcode, state, source_url, data_source, source_platform, user_id, business_id, canonical_listing_id, contact_phone, contact_email, created_at, metadata, category:categories(slug, label, pillar), business:businesses(id, trading_name, legal_name, suburb, slug, claim_status, claimed_by, claimed_at, contact_phone, contact_email, website_url), job_details(work_type, pay_type, pay_amount, start_date, duration_text, tickets)"
       )
       .eq("status", "active")
       .is("canonical_listing_id", null)
-      .gt("expires_at", timeWindows.nowIso),
-    svc
+      .gt("expires_at", timeWindows.nowIso)
+        .order("id")
+        .range(first, last)
+    ),
+    fetchAllRows((first, last) =>
+svc
       .from("business_outreach_events")
       .select(
         "id, business_id, action, contact_method, outreach_status, note, assigned_to, created_by:actor_user_id, created_at"
       )
-      .gte("created_at", timeWindows.rolling7dStartIso),
+      .gte("created_at", timeWindows.rolling7dStartIso)
+        .order("id")
+        .range(first, last)
+    ),
     svc
       .from("listing_enquiries")
       .select("id, status, created_at, forwarded_at")
       .gte("created_at", timeWindows.rolling7dStartIso),
     // Every enquiry still waiting, however old: the backlog is not a 7-day metric.
-    svc
+    fetchAllRows((first, last) =>
+svc
       .from("listing_enquiries")
       .select("id, created_at")
-      .eq("status", "new"),
+      .eq("status", "new")
+        .order("id")
+        .range(first, last)
+    ),
     svc
       .from("claims")
       .select("id", { count: "exact", head: true })

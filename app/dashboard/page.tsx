@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requestTimestamp } from "@/lib/request-time";
 import { isEligiblePublishedJobListing } from "@/lib/work-board";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
 import { isDirectoryCheckNote } from "@/lib/directory-renewal";
 import {
@@ -70,20 +71,28 @@ export default async function DashboardPage() {
     const svc = createAdminClient() ?? supabase;
 
     const [listingsRes, outreachRes, enquiriesRes, staffProfilesRes] = await Promise.all([
-      svc
+      fetchAllRows((first, last) =>
+svc
         .from("listings")
         .select(
           "id, slug, title, description, kind, status, postcode, data_source, source_platform, source_url, user_id, created_at, metadata, category:categories(slug, pillar), business:businesses(claim_status, claimed_by, website_url), job_details(work_type, pay_type, pay_amount, start_date, duration_text, tickets)"
         )
         .eq("status", "active")
         .is("canonical_listing_id", null)
-        .gt("expires_at", timeWindows.nowIso),
-      svc
+        .gt("expires_at", timeWindows.nowIso)
+        .order("id")
+        .range(first, last)
+    ),
+      fetchAllRows((first, last) =>
+svc
         .from("business_outreach_events")
         .select(
           "id, business_id, action, contact_method, outreach_status, note, assigned_to, created_by:actor_user_id, created_at"
         )
-        .gte("created_at", timeWindows.rolling7dStartIso),
+        .gte("created_at", timeWindows.rolling7dStartIso)
+        .order("id")
+        .range(first, last)
+    ),
       svc
         .from("listing_enquiries")
         .select("id", { count: "exact", head: true })

@@ -91,7 +91,36 @@ export default async function DarylQueuePage() {
     );
   }
 
-  const rows = selectDarylRows((data ?? []) as Row[]);
+  // The directory view blanks the follow-up date once a profile is claimed. A sale to a
+  // claimed business still needs its chase date, so read it from the outreach row.
+  const viewRows = selectDarylRows((data ?? []) as Row[]);
+  const followUps = new Map<string, string | null>();
+  let followUpError: string | null = null;
+  for (let i = 0; i < viewRows.length && !followUpError; i += 100) {
+    const { data: dates, error: datesError } = await supabase
+      .from("business_outreach")
+      .select("business_id, next_follow_up_at")
+      .in(
+        "business_id",
+        viewRows.slice(i, i + 100).map((r) => r.business_id)
+      );
+    if (datesError) followUpError = datesError.message;
+    for (const d of dates ?? []) followUps.set(d.business_id, d.next_follow_up_at);
+  }
+  if (followUpError) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-10">
+        <h1 className="text-2xl font-bold tracking-tight">Daryl&apos;s sales queue</h1>
+        <p className="mt-6 rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-900">
+          Couldn&apos;t load the follow-up dates: {followUpError}. Refresh to try again.
+        </p>
+      </div>
+    );
+  }
+  const rows = viewRows.map((r) => ({
+    ...r,
+    next_follow_up_at: followUps.get(r.business_id) ?? null,
+  }));
   const buckets = bucketDarylRows(rows);
   const truncated = (data?.length ?? 0) >= ROW_LIMIT;
   const openCount =

@@ -1,5 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { createAnonClient } from "./supabase/anon";
+import { fetchAllRows } from "./fetch-all-rows";
 import { isRuralPostcode } from "./rural-postcodes";
 import { deduplicateDirectoryListings } from "./directory-records";
 import { isEligiblePublishedJobListing } from "./work-board";
@@ -20,14 +21,18 @@ async function fetchCountsByPillar(): Promise<CountsByPillar> {
   const supabase = createAnonClient();
   const nowIso = new Date().toISOString();
 
-  const { data, error } = await supabase
+  const { data, error } = await fetchAllRows((first, last) =>
+supabase
     .from("listings")
     .select(
       "id, slug, title, description, kind, category_id, postcode, state, data_source, source_platform, source_url, user_id, business_id, contact_phone, contact_email, metadata, category:categories!inner(slug, label, pillar), business:businesses(id, claim_status, contact_phone, website_url), job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, tickets)"
     )
     .eq("status", "active")
     .is("canonical_listing_id", null)
-    .gt("expires_at", nowIso);
+    .gt("expires_at", nowIso)
+    .order("id")
+    .range(first, last)
+  );
 
   const empty = (): PillarStats => ({ total: 0, categoriesUsed: 0, byCategory: {} });
   const out: CountsByPillar = {

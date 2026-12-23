@@ -6,6 +6,7 @@ import FencingFinder from "@/components/home/FencingFinder";
 import RuralMarketplaceHub from "@/components/home/RuralMarketplaceHub";
 import { socialMeta } from "@/lib/seo";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
 import { isEligiblePublishedJobListing } from "@/lib/work-board";
 
@@ -32,7 +33,8 @@ async function getLiveStats() {
   const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const nowIso = new Date().toISOString();
 
-  const { data: rows } = await supabase
+  const { data: rows } = await fetchAllRows((first, last) =>
+supabase
     .from("listings")
     .select(
       `
@@ -46,7 +48,10 @@ async function getLiveStats() {
     )
     .eq("status", "active")
     .is("canonical_listing_id", null)
-    .gt("expires_at", nowIso);
+    .gt("expires_at", nowIso)
+    .order("id")
+    .range(first, last)
+  );
 
   const eligibleRows = (rows ?? []).filter((r) => {
     if (!isRuralPostcode(r.postcode, r.state)) return false;
