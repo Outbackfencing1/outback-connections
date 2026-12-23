@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createAnonClient } from "@/lib/supabase/anon";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
 import {
   WORKER_TICKETS,
@@ -41,7 +42,8 @@ export default async function RuralMarketplaceHub() {
   const nowIso = new Date().toISOString();
 
   const [jobsRes, salesRes] = await Promise.all([
-    sb
+    fetchAllRows((first, last) =>
+sb
       .from("listings")
       .select(
         `
@@ -55,8 +57,11 @@ export default async function RuralMarketplaceHub() {
       .eq("status", "active")
       .is("canonical_listing_id", null)
       .gt("expires_at", nowIso)
-      .limit(300),
-    sb
+    .order("id")
+    .range(first, last)
+  ),
+    fetchAllRows((first, last) =>
+sb
       .from("listings")
       .select(
         `
@@ -69,7 +74,9 @@ export default async function RuralMarketplaceHub() {
       .eq("status", "active")
       .is("canonical_listing_id", null)
       .gt("expires_at", nowIso)
-      .limit(300),
+    .order("id")
+    .range(first, last)
+  ),
   ]);
 
   const eligibleJobs = filterRuralRecords(jobsRes.data ?? []).filter((r) =>

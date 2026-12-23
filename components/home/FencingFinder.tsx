@@ -6,6 +6,7 @@ import Link from "next/link";
 import { createAnonClient } from "@/lib/supabase/anon";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
 import { regionCounts } from "@/lib/regions";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
 
 const CATEGORY = "fencing-contractor";
@@ -34,7 +35,8 @@ export default async function FencingFinder() {
   const fencingCatId = catBySlug.get(CATEGORY);
   if (!fencingCatId) return null;
 
-  const { data: rows } = await sb
+  const { data: rows } = await fetchAllRows((first, last) =>
+sb
     .from("listings")
     .select(
       `
@@ -48,7 +50,9 @@ export default async function FencingFinder() {
     .eq("status", "active")
     .is("canonical_listing_id", null)
     .gt("expires_at", nowIso)
-    .limit(2000);
+    .order("id")
+    .range(first, last)
+  );
 
   const ruralRows = deduplicateDirectoryListings(filterRuralRecords(rows ?? [])).uniqueListings;
   const fencingRows = ruralRows.filter((r) => r.category_id === fencingCatId);
