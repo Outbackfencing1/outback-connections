@@ -8,11 +8,11 @@ Pushing to `main` deploys production.
 
 ---
 
-## 22 Dec 2026: trust and renewal hotfix (branch `fix/trust-hotfix`, not merged)
+## 22 Dec 2026: trust and renewal hotfix (live, PRs #34 and #35)
 
-Built on `main`, separate from `feat/daryl-queue`. Josh approved the first three
-SQL changes and they were applied to the live project on 22 Dec 2026. The code is
-not live yet. `trust_4` and `trust_5` are not applied and need Josh's OK.
+Built on `main`, separate from `feat/daryl-queue`. Josh approved all five SQL
+changes and the release. All of it went live on 22 Dec 2026: `trust_1` to
+`trust_3`, then the code (a341992), then `trust_4` and `trust_5`.
 
 **Code**
 - An unclaimed business's phone and email no longer reach any public page or
@@ -53,16 +53,39 @@ not live yet. `trust_4` and `trust_5` are not applied and need Josh's OK.
 1. `20261222025709_trust_1_setup_tools.sql` — applied 22 Dec 2026
 2. `20261222025730_trust_2_claim_abn_checks.sql` — applied 22 Dec 2026
 3. `20261222025852_trust_3_refresh_rules.sql` — applied 22 Dec 2026
-   (now put this code live)
-4. `_drafts/trust_4_unclaimed_contacts.sql` — not applied
-5. `_drafts/trust_5_profile_list.sql` — not applied
+4. `20261222080032_trust_4_unclaimed_contacts.sql` — applied 22 Dec 2026, after
+   the code
+5. `20261222080906_trust_5_profile_list.sql` — applied 22 Dec 2026
 
 After applying, the function bodies and grants on the live project were compared
 with these files and match. Row counts did not change; one profile lost a false
-"ABN checked" date. All five were first run on a throwaway local Postgres with
-the live column layout, not on a Supabase branch. The code works before and
-after 4 and 5. When applied, move each to a timestamped file. `trust_4` replaces
+"ABN checked" date. After `trust_4`, no unclaimed business has a phone or email
+in the public columns, claimed businesses and member posts were unchanged, and
+the trust summary answers for every unclaimed business. After `trust_5`, the ABN
+filter on `/profiles` lists only register-confirmed ABNs, claimed businesses come
+first, and no rows changed. All five were first run on a throwaway local Postgres
+with the live column layout, not on a Supabase branch. `trust_4` replaces
 `unclaimed_contact_privacy_raw_payload_only.sql` on `feat/daryl-queue`.
+
+**Page follow-up** (PR #35, code only, live 23 Dec 2026 as ff58eb9)
+- `/profiles`: a town or business name search also asks the database, so it
+  finds entries past the first 200. Searches by skill or gear, and the
+  earthmoving and bore filters, still only see the first 200; the function stops
+  at 250, so real paging needs an SQL change.
+- The tick box says "ABN checked", which is what `trust_5` filters on. An owner's
+  unchecked ABN shows as "ABN on file".
+- `list_trusted_profiles` returns a count of 1 for a business with no listing.
+  The card ignores that number: an unclaimed business says "No active listing",
+  and a claimed one says nothing, because its owner's own posts aren't counted.
+- A profile with no live listing, or a job request, no longer points to an
+  enquiry form it doesn't have.
+- Job-request emails use the owner's profile or confirmed sign-in address when a
+  claimed listing has no email, the same as quote requests (`lib/owner-email.ts`).
+  Each owner gets one email per request, and never about their own. The limit of
+  20 counts people emailed, not listings tried (`fix/request-email-limit`, after
+  #35).
+- Contact buttons wrap on narrow phones, and Tailwind now reads `lib/`, where
+  the status dot colours are.
 
 **Still open**
 - `feat/daryl-queue` and `feat/orange-fencers` change some of the same files
@@ -74,8 +97,6 @@ after 4 and 5. When applied, move each to a timestamped file. `trust_4` replaces
   twice needs marking do not contact on both until it uses `outreachMarks()` too.
 - An owner who blanks their phone or email in Settings doesn't blank it on their
   business (`updateTrustProfile` only copies filled-in values).
-- Job-request alerts (`lib/request-notify.ts`) reach a newly claimed business
-  only once its owner has saved an email in Settings.
 - The daily staff-post job doesn't look at flags or complaints on the staff post
   itself, only on the entry it would refresh. Same as before this change.
 - "Confirm availability today" is hidden until the trust summary returns the

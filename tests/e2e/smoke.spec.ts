@@ -110,7 +110,7 @@ test("regional landing page renders", async ({ page }) => {
 });
 
 test("public pages are honest when empty, and unknown slugs 404", async ({ page }) => {
-  for (const path of ["/jobs", "/freight", "/sale", "/services", "/enquiries/thanks?o=invalid"]) {
+  for (const path of ["/jobs", "/freight", "/sale", "/services", "/guides/orange-fencing", "/enquiries/thanks?o=invalid"]) {
     const res = await page.goto(path);
     expect(res?.status(), path).toBe(200);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

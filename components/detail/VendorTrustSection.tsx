@@ -176,12 +176,16 @@ export default async function VendorTrustSection({
     name: vendorName,
   });
 
+  // Any enquiry form is on a listing page, so without a listing there is none.
+  const hasListing = summary.active_listings_count > 0;
+
   const believableAvail = formatBelievableAvailability({
     availabilityStatus: summary.availability_status,
     availabilityNote: summary.availability_note,
     // Never the claim date: claiming says nothing about being free to work.
     availabilityUpdatedAt: summary.availability_updated_at ?? null,
     ownerConfirmed: showContact,
+    canEnquire: hasListing,
   });
 
   const trustChecks = buildSpecificTrustChecks({
@@ -409,7 +413,7 @@ export default async function VendorTrustSection({
                     : `A public page for ${vendorName}.`}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {phoneHref && (
                   <a
                     href={`tel:${phoneHref}`}
@@ -433,7 +437,7 @@ export default async function VendorTrustSection({
                     href={`mailto:${email}?subject=${encodeURIComponent(
                       `Enquiry via Outback Connections: ${vendorName}`
                     )}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700"
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-neutral-900 shadow-sm [overflow-wrap:anywhere] hover:border-green-700"
                   >
                     ✉️ {email}
                   </a>
@@ -723,7 +727,13 @@ export default async function VendorTrustSection({
                 ? `${summary.enquiry_responded}/${summary.enquiry_answered} replied`
                 : phoneHref
                   ? "Phone on profile"
-                  : "Use the enquiry form on a listing"}
+                  : hasListing
+                    ? "Through their listing"
+                    : email
+                      ? "Email on profile"
+                      : website || facebook
+                        ? "Use the link above"
+                        : "No contact details yet"}
             </p>
           </div>
         </div>

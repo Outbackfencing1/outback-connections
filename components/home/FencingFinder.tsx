@@ -158,7 +158,7 @@ export default async function FencingFinder() {
           >
             Post the fencing job
           </Link>{" "}
-          for free. Unclaimed directory entries were found online; our Orange team forwards your
+          for free. Entries marked not confirmed yet were found online; our Orange team forwards your
           quote request privately to that business only.
         </p>
       </div>

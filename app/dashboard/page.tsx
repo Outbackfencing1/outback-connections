@@ -560,7 +560,7 @@ export default async function DashboardPage() {
             <h2 className="mt-1 text-lg font-bold text-neutral-900">Add a directory entry</h2>
             <p className="mt-2 text-sm text-neutral-700">
               Found a business online that isn&apos;t yours? Add it here, not through &quot;Post a
-              listing&quot;. It goes in as unclaimed, says where you found it, and the owner can
+              listing&quot;. It goes in as not confirmed yet, says where you found it, and the owner can
               claim it.
             </p>
           </Link>

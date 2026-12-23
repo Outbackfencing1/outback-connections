@@ -498,7 +498,7 @@ export const ALI_STARTER_QUEUE: readonly StarterQueueTask[] = [
     sourceReference: "lib/outback-products.ts + /dashboard/admin/contractor-outreach (Daryl Handoff)",
     title: "Warm Product Handoffs to Daryl, Town Readiness QA & Weekly Capacity Review",
     description:
-      "1) Route any warm contractor or farmer material enquiries to Daryl using the 'Hand Product Enquiry to Daryl' button (Full Kit $1,699 first, Skin Only $1,499 last). 2) Complete mobile & enquiry flow QA on Central West town × category pages that have >=3 distinct verified businesses. 3) Review Week 1 trial output (time per item and quality) with Josh.",
+      "1) Route any warm contractor or farmer material enquiries to Daryl using the 'Hand Product Enquiry to Daryl' button (Full Kit first, Skin Only last). 2) Complete mobile & enquiry flow QA on Central West town × category pages that have >=3 distinct verified businesses. 3) Review Week 1 trial output (time per item and quality) with Josh.",
     expectedResult:
       "Warm product enquiries handed to Daryl; town × category QA checks recorded with tester + timestamp + URL; Week 1 trial targets reviewed.",
     defaultStatus: "Ready",

@@ -1,13 +1,5 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
-import {
-  isGuideSponsorshipEnabled,
-  toPublicGuideSponsor,
-  type PublicGuideSponsor,
-  type PublicSponsorSource,
-} from "@/lib/sponsorships";
 import FenceBriefWorksheet from "@/components/guides/FenceBriefWorksheet";
-import GuideSponsorUnit from "@/components/guides/GuideSponsorUnit";
 
 export const metadata = {
   title: "Before the fencer arrives (Orange NSW guide) — Outback Connections",
@@ -16,28 +8,7 @@ export const metadata = {
   alternates: { canonical: "/guides/orange-fencing" },
 };
 
-export const dynamic = "force-dynamic";
-
-const PLACEMENT_SLUG = "orange-fencing-guide";
-
-export default async function OrangeFencingGuidePage() {
-  let sponsor: PublicGuideSponsor | null = null;
-
-  if (isGuideSponsorshipEnabled()) {
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase.rpc("get_active_guide_sponsor", {
-        p_placement_slug: PLACEMENT_SLUG,
-      });
-      if (!error && data && typeof data === "object") {
-        const candidate = Array.isArray(data) ? data[0] ?? null : data;
-        sponsor = toPublicGuideSponsor(candidate as PublicSponsorSource | null);
-      }
-    } catch {
-      sponsor = null;
-    }
-  }
-
+export default function OrangeFencingGuidePage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 print:max-w-none print:py-0">
       <div className="print:hidden">
@@ -71,8 +42,6 @@ export default async function OrangeFencingGuidePage() {
       <div className="mt-6 print:mt-0">
         <FenceBriefWorksheet />
       </div>
-
-      <GuideSponsorUnit sponsor={sponsor} />
 
       <div className="mt-8 rounded-xl border border-neutral-200 bg-white p-4 text-xs text-neutral-600 print:hidden">
         <p>
