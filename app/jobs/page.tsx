@@ -9,6 +9,7 @@ import FilterBar from "@/components/browse/FilterBar";
 import SearchAlertBox from "@/components/browse/SearchAlertBox";
 import { logSearch } from "@/lib/analytics";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
 import {
@@ -141,7 +142,9 @@ export default async function JobsBrowsePage({
 
   // Query with extended work-board columns; fall back gracefully if the migration
   // hasn't been applied to the target DB yet.
-  let query = supabase
+  // Eligibility is decided in code below, so read every match, not one page.
+  const jobsPage = (first: number, last: number) => {
+    let query = supabase
     .from("listings")
     .select(
       `
@@ -157,18 +160,22 @@ export default async function JobsBrowsePage({
     .is("canonical_listing_id", null)
     .gt("expires_at", nowIso)
     .order("created_at", { ascending: false })
-    .limit(500);
+    .order("id");
 
-  if (postcode) query = query.like("postcode", `${postcode}%`);
-  if (category) query = query.eq("category_id", category);
-  if (direction) query = query.eq("job_details.direction", direction);
-  if (ticket) query = query.contains("job_details.tickets", [ticket]);
-  if (payType) query = query.eq("job_details.pay_type", payType);
+    if (postcode) query = query.like("postcode", `${postcode}%`);
+    if (category) query = query.eq("category_id", category);
+    if (direction) query = query.eq("job_details.direction", direction);
+    if (ticket) query = query.contains("job_details.tickets", [ticket]);
+    if (payType) query = query.eq("job_details.pay_type", payType);
+    return query.range(first, last);
+  };
 
-  let { data: rawListings, error: queryErr } = await query;
+  const { data: allJobs, error: queryErr } = await fetchAllRows(jobsPage);
+  let rawListings: unknown[] | null = allJobs;
 
   if (queryErr) {
-    let fallback = supabase
+    const fallbackPage = (first: number, last: number) => {
+      let fallback = supabase
       .from("listings")
       .select(
         `
@@ -184,17 +191,18 @@ export default async function JobsBrowsePage({
       .is("canonical_listing_id", null)
       .gt("expires_at", nowIso)
       .order("created_at", { ascending: false })
-      .limit(500);
-    if (postcode) fallback = fallback.like("postcode", `${postcode}%`);
-    if (category) fallback = fallback.eq("category_id", category);
-    if (payType) fallback = fallback.eq("job_details.pay_type", payType);
-    const fbRes = await fallback;
-    rawListings = fbRes.data as typeof rawListings;
+      .order("id");
+      if (postcode) fallback = fallback.like("postcode", `${postcode}%`);
+      if (category) fallback = fallback.eq("category_id", category);
+      if (payType) fallback = fallback.eq("job_details.pay_type", payType);
+      return fallback.range(first, last);
+    };
+    rawListings = (await fetchAllRows(fallbackPage)).data;
   }
 
   // Exclude unconfirmed scraped employer directory profiles and category-pillar mismatches
   // so only genuine vacancies and available-for-work posts appear on the Work & Skills Board.
-  const eligibleRows = filterRuralRecords((rawListings ?? []) as unknown as JobListingRow[]).filter(
+  const eligibleRows = filterRuralRecords((rawListings ?? []) as JobListingRow[]).filter(
     (row) => isEligiblePublishedJobListing(row)
   );
   const { uniqueListings } = deduplicateDirectoryListings(eligibleRows);

@@ -130,7 +130,8 @@ export default async function ServiceCategoryPage({
         id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
         user_id, business_id, data_source, source_platform, source_url,
         category:categories(slug, label),
-        business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb)
+        business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb),
+        service_details(direction)
       `
       )
       .in("kind", ["service_offering", "service_request"])
@@ -154,6 +155,8 @@ export default async function ServiceCategoryPage({
       : null;
   const suburbMatchedRows = suburbQueryLower
     ? uniqueAllCategory.filter((r) => {
+        const details = Array.isArray(r.service_details) ? r.service_details[0] : r.service_details;
+        if (direction && details?.direction !== direction) return false;
         const biz = Array.isArray(r.business) ? r.business[0] : r.business;
         const sub = (biz?.suburb ?? "").toLowerCase();
         return sub === suburbQueryLower || sub.includes(suburbQueryLower);

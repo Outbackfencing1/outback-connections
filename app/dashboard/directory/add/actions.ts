@@ -179,8 +179,10 @@ export async function addDirectoryEntry(formData: FormData): Promise<DirectoryAd
       metadata: {
         ...existingMeta,
         source_url_kind: built.urlKind,
-        added_by_staff_id: gate.userId,
-        added_via: "directory_add",
+        // Credit goes to whoever created the listing, so an update never moves it.
+        ...(out.listing_action === "created"
+          ? { added_by_staff_id: gate.userId, added_via: "directory_add" }
+          : {}),
         public_source_checked_at: nowIso,
         last_verified_at: nowIso,
       },
