@@ -8,7 +8,7 @@ Pushing to `main` deploys production.
 
 ---
 
-## 22 Dec 2026: trust and renewal hotfix (live, PR #34)
+## 22 Dec 2026: trust and renewal hotfix (live, PRs #34 and #35)
 
 Built on `main`, separate from `feat/daryl-queue`. Josh approved all five SQL
 changes and the release. All of it went live on 22 Dec 2026: `trust_1` to
@@ -67,7 +67,7 @@ first, and no rows changed. All five were first run on a throwaway local Postgre
 with the live column layout, not on a Supabase branch. `trust_4` replaces
 `unclaimed_contact_privacy_raw_payload_only.sql` on `feat/daryl-queue`.
 
-**Page follow-up** (branch `chore/file-trust-sql`, code only, not live yet)
+**Page follow-up** (PR #35, code only, live 23 Dec 2026 as ff58eb9)
 - `/profiles`: a town or business name search also asks the database, so it
   finds entries past the first 200. Searches by skill or gear, and the
   earthmoving and bore filters, still only see the first 200; the function stops
@@ -81,7 +81,9 @@ with the live column layout, not on a Supabase branch. `trust_4` replaces
   enquiry form it doesn't have.
 - Job-request emails use the owner's profile or confirmed sign-in address when a
   claimed listing has no email, the same as quote requests (`lib/owner-email.ts`).
-  Each owner gets one email per request, and never about their own.
+  Each owner gets one email per request, and never about their own. The limit of
+  20 counts people emailed, not listings tried (`fix/request-email-limit`, after
+  #35).
 - Contact buttons wrap on narrow phones, and Tailwind now reads `lib/`, where
   the status dot colours are.
 
