@@ -526,13 +526,24 @@ function scoreCanonicalCandidate(row: DedupeListingCandidate): number {
  * Never mutates or deletes database records.
  */
 export function deduplicateDirectoryListings<T extends DedupeListingCandidate>(
-  rows: readonly T[]
+  inputRows: readonly T[]
 ): {
   uniqueListings: T[];
   duplicateGroups: DuplicateGroupPreview<T>[];
   rawListingCount: number;
   distinctBusinessCount: number;
 } {
+  // The same record can arrive twice when two queries overlap (the homepage feed).
+  // That is one listing whatever its kind, so drop exact repeats first.
+  const seenRecords = new Set<string>();
+  const rows = inputRows.filter((r) => {
+    const key = r.id ? `id:${r.id}` : r.slug ? `slug:${r.slug}` : null;
+    if (!key) return true;
+    if (seenRecords.has(key)) return false;
+    seenRecords.add(key);
+    return true;
+  });
+
   const n = rows.length;
   if (n === 0) {
     return {
@@ -581,9 +592,10 @@ export function deduplicateDirectoryListings<T extends DedupeListingCandidate>(
 
     // An employer can have several genuine vacancies in one category. Same business, phone
     // or name is not evidence that two job ads are the same ad, so jobs are never merged.
-    if (r.kind === "job") continue;
+    // The same goes for a seller with several things for sale.
+    if (r.kind === "job" || r.kind === "for_sale") continue;
 
-    if (bizId && r.kind !== "sale") {
+    if (bizId) {
       const k = `${catKey}::biz::${bizId}`;
       const prev = byBizCat.get(k);
       if (prev !== undefined) union(prev, i, "same_business_id");
@@ -591,7 +603,7 @@ export function deduplicateDirectoryListings<T extends DedupeListingCandidate>(
     }
 
     const phone = normaliseDedupePhone(r.contact_phone || biz?.contact_phone || null);
-    if (phone && pc && r.kind !== "sale") {
+    if (phone && pc) {
       const k = `${catKey}::phone::${pc}::${phone}`;
       const prev = byPhonePostcodeCat.get(k);
       if (prev !== undefined) union(prev, i, "same_phone_and_postcode");
@@ -599,7 +611,7 @@ export function deduplicateDirectoryListings<T extends DedupeListingCandidate>(
     }
 
     const normName = normaliseBusinessDedupeName(r.title);
-    if (normName.length >= 3 && pc && r.kind !== "sale") {
+    if (normName.length >= 3 && pc) {
       const k = `${catKey}::name::${pc}::${normName}`;
       const prev = byNamePostcodeCat.get(k);
       if (prev !== undefined) union(prev, i, "same_normalised_name_and_postcode");
@@ -650,7 +662,7 @@ export function deduplicateDirectoryListings<T extends DedupeListingCandidate>(
   return {
     uniqueListings,
     duplicateGroups,
-    rawListingCount: rows.length,
+    rawListingCount: inputRows.length,
     distinctBusinessCount: uniqueListings.length,
   };
 }

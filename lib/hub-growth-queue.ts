@@ -7,7 +7,7 @@ import {
   deduplicateDirectoryListings,
   isVerifiedPublicSourceUrl,
 } from "./directory-records";
-import type { HubTaskState } from "./outreach-statuses";
+import { parseSalesMetaFromNote, type HubTaskState } from "./outreach-statuses";
 import { isBusinessOwnerClaimed } from "./trust";
 
 export interface SourceRegisterEntry {
@@ -877,20 +877,14 @@ export function classifySingleOutreachEvent(
   const status = (ev.outreach_status ?? "").toLowerCase();
   const note = (ev.note ?? "").toLowerCase();
 
+  // record_contractor_outreach stamps the business's CURRENT status on every
+  // event, so a status is only news on an explicit status change. What staff did
+  // comes from the action.
+
   // A profile claim ('joined') is an outcome, NEVER an outbound invitation sent!
-  if (action === "joined" || status === "joined") {
-    return "profile_claimed";
-  }
+  if (action === "joined") return "profile_claimed";
 
-  if (note.includes("availability confirmed") || note.includes("confirmed availability")) {
-    return "availability_confirmed";
-  }
-
-  if (status === "interested" || note.includes("replied") || note.includes("reply received")) {
-    return "reply_received";
-  }
-
-  if (action === "emailed" || action === "sms" || action === "whatsapp" || status === "invite_sent") {
+  if (action === "emailed" || action === "sms" || action === "whatsapp") {
     return "invitation_sent";
   }
 
@@ -899,6 +893,20 @@ export function classifySingleOutreachEvent(
       return "call_attempted";
     }
     return "conversation_completed";
+  }
+
+  if (action === "status_changed") {
+    if (status === "joined") return "profile_claimed";
+    if (status === "interested") return "reply_received";
+    if (status === "invite_sent") return "invitation_sent";
+    return "admin_note_or_status";
+  }
+
+  if (action === "note") {
+    if (note.includes("availability confirmed") || note.includes("confirmed availability")) {
+      return "availability_confirmed";
+    }
+    if (note.includes("replied") || note.includes("reply received")) return "reply_received";
   }
 
   return "admin_note_or_status";
@@ -958,11 +966,23 @@ export function classifyAndDeduplicateOutreachEvents(
   );
 
   const lastSeenByKey = new Map<string, number>();
+  const lastNoteByBusiness = new Map<string, string>();
   const windowMs = dedupeWindowMinutes * 60 * 1000;
   let duplicatesSuppressedCount = 0;
 
   for (const ev of sorted) {
-    const category = classifySingleOutreachEvent(ev);
+    let category = classifySingleOutreachEvent(ev);
+    // Saving details carries the previous note forward. The same words again are
+    // not a second reply or a second availability confirmation.
+    const noteText = parseSalesMetaFromNote(ev.note).cleanNote;
+    if (
+      ev.action === "note" &&
+      noteText !== "" &&
+      lastNoteByBusiness.get(ev.business_id) === noteText
+    ) {
+      category = "admin_note_or_status";
+    }
+    if (noteText !== "") lastNoteByBusiness.set(ev.business_id, noteText);
     const actorKey = ev.created_by ?? "unattributed";
     const dedupeKey = `${ev.business_id}::${category}::${actorKey}`;
     const ts = new Date(ev.created_at).getTime();

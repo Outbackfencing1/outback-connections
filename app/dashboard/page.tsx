@@ -81,7 +81,7 @@ export default async function DashboardPage() {
       svc
         .from("business_outreach_events")
         .select(
-          "id, business_id, action, contact_method, outreach_status, note, assigned_to, created_by, created_at"
+          "id, business_id, action, contact_method, outreach_status, note, assigned_to, created_by:actor_user_id, created_at"
         )
         .gte("created_at", timeWindows.rolling7dStartIso),
       svc

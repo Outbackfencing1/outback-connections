@@ -89,7 +89,7 @@ export default async function HubGrowthQueuePage() {
     svc
       .from("business_outreach_events")
       .select(
-        "id, business_id, action, contact_method, outreach_status, note, assigned_to, created_by, created_at"
+        "id, business_id, action, contact_method, outreach_status, note, assigned_to, created_by:actor_user_id, created_at"
       )
       .gte("created_at", timeWindows.rolling7dStartIso),
     svc
@@ -102,13 +102,14 @@ export default async function HubGrowthQueuePage() {
       .select("id, created_at")
       .eq("status", "new"),
     svc
-      .from("business_claims")
+      .from("claims")
       .select("id", { count: "exact", head: true })
       .eq("status", "pending"),
+    // Same rule as the flag queue: a listing with uncleared flags on it.
     svc
-      .from("listing_flags")
+      .from("listings")
       .select("id", { count: "exact", head: true })
-      .eq("status", "open"),
+      .gt("flag_count", 0),
     svc
       .from("user_profiles")
       .select("user_id, display_name, trading_name, is_admin, is_staff, directory_contributor")
@@ -122,8 +123,8 @@ export default async function HubGrowthQueuePage() {
     queryErrors.push(`listing_enquiries: ${enquiriesAllRes.error.message}`);
   if (openEnquiriesRes.error)
     queryErrors.push(`listing_enquiries (open): ${openEnquiriesRes.error.message}`);
-  if (claimsRes.error) queryErrors.push(`business_claims: ${claimsRes.error.message}`);
-  if (flagsRes.error) queryErrors.push(`listing_flags: ${flagsRes.error.message}`);
+  if (claimsRes.error) queryErrors.push(`claims: ${claimsRes.error.message}`);
+  if (flagsRes.error) queryErrors.push(`listings (flagged): ${flagsRes.error.message}`);
 
   // Identify Ali's user_id(s) vs other staff user_ids from user_profiles (plus current non-admin staff user if applicable)
   const aliUserIds = new Set<string>();
@@ -530,7 +531,7 @@ export default async function HubGrowthQueuePage() {
                 Pending business claims: <strong>{pendingClaimsCount}</strong>
               </li>
               <li>
-                Open public flags / corrections: <strong>{openFlagsCount}</strong>
+                Listings with open flags: <strong>{openFlagsCount}</strong>
               </li>
             </ul>
             <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">

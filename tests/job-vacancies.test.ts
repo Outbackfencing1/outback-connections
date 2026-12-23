@@ -22,6 +22,22 @@ describe("distinct vacancies are not merged", () => {
     expect(result.distinctBusinessCount).toBe(3);
   });
 
+  it("keeps every item one seller has for sale", () => {
+    const rows = [
+      { ...base, id: "f1", kind: "for_sale", title: "Post driver", category: { slug: "machinery" } },
+      { ...base, id: "f2", kind: "for_sale", title: "Post driver", category: { slug: "machinery" } },
+    ];
+    expect(deduplicateDirectoryListings(rows).uniqueListings).toHaveLength(2);
+  });
+
+  it("shows one record once when two queries both return it", () => {
+    const job = { ...base, id: "j1", kind: "job", title: "Station hand" };
+    const sale = { ...base, id: "f1", kind: "for_sale", title: "Post driver" };
+    const result = deduplicateDirectoryListings([job, sale, { ...job }, { ...sale }]);
+    expect(result.uniqueListings.map((r) => r.id)).toEqual(["j1", "f1"]);
+    expect(result.duplicateGroups).toHaveLength(0);
+  });
+
   it("still merges duplicate directory profiles", () => {
     const rows = [
       {
