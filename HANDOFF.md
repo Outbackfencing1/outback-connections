@@ -54,7 +54,7 @@ new screens on straight away**: there is no other step. Undo notes are at the to
 18 Jan got 90 more days (235 found online, 3 owner-posted). Nothing else was changed. The next
 listing expires on 24 Mar 2027.
 
-**Merged with the trust hotfix (PR 34) on 22 Dec and the People page fixes (PR 35) on 23 Dec.** Where
+**Merged with the trust hotfix (PR 34) on 22 Dec, then the People page fixes (PR 35) and the 20-email limit (PR 36) on 23 Dec.** Where
 they disagreed: `main` decides who counts as an owner, whose phone or email shows and when a page
 points to an enquiry form; this branch decides the wording. Also:
 - The best three now leave out anyone `outreachMarks()` finds: do not contact covers the same
@@ -69,7 +69,7 @@ opening its messages app, an email to Daryl, and saving a job in the live tables
 `scripts/fake-supabase/usability.spec.ts` fail because they expect the wording and hidden sections
 from before 17 Oct; this branch didn't touch either page.
 
-## 22 Dec 2026: trust and renewal hotfix (live, PR #34)
+## 22 Dec 2026: trust and renewal hotfix (live, PRs #34 and #35)
 
 Built on `main`, separate from `feat/daryl-queue`. Josh approved all five SQL
 changes and the release. All of it went live on 22 Dec 2026: `trust_1` to
@@ -128,7 +128,7 @@ first, and no rows changed. All five were first run on a throwaway local Postgre
 with the live column layout, not on a Supabase branch. `trust_4` replaces
 `unclaimed_contact_privacy_raw_payload_only.sql` on `feat/daryl-queue`.
 
-**Page follow-up** (branch `chore/file-trust-sql`, code only, not live yet)
+**Page follow-up** (PR #35, code only, live 23 Dec 2026 as ff58eb9)
 - `/profiles`: a town or business name search also asks the database, so it
   finds entries past the first 200. Searches by skill or gear, and the
   earthmoving and bore filters, still only see the first 200; the function stops
@@ -142,7 +142,9 @@ with the live column layout, not on a Supabase branch. `trust_4` replaces
   enquiry form it doesn't have.
 - Job-request emails use the owner's profile or confirmed sign-in address when a
   claimed listing has no email, the same as quote requests (`lib/owner-email.ts`).
-  Each owner gets one email per request, and never about their own.
+  Each owner gets one email per request, and never about their own. The limit of
+  20 counts people emailed, not listings tried (`fix/request-email-limit`, after
+  #35).
 - Contact buttons wrap on narrow phones, and Tailwind now reads `lib/`, where
   the status dot colours are.
 
