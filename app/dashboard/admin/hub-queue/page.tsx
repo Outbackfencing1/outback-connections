@@ -79,7 +79,7 @@ export default async function HubGrowthQueuePage() {
     svc
       .from("listings")
       .select(
-        "id, slug, title, summary, description, kind, status, postcode, suburb, state, source_url, data_source, source_platform, user_id, business_id, canonical_listing_id, contact_phone, contact_email, created_at, metadata, category:categories(slug, label, pillar), business:businesses(id, name, slug, claim_status, claimed_by, claimed_at, contact_phone, contact_email, website_url)"
+        "id, slug, title, description, kind, status, postcode, state, source_url, data_source, source_platform, user_id, business_id, canonical_listing_id, contact_phone, contact_email, created_at, metadata, category:categories(slug, label, pillar), business:businesses(id, trading_name, legal_name, suburb, slug, claim_status, claimed_by, claimed_at, contact_phone, contact_email, website_url)"
       )
       .eq("status", "active")
       .is("canonical_listing_id", null)
@@ -92,7 +92,7 @@ export default async function HubGrowthQueuePage() {
       .gte("created_at", timeWindows.rolling7dStartIso),
     svc
       .from("listing_enquiries")
-      .select("id, status, created_at, replied_at")
+      .select("id, status, created_at, forwarded_at")
       .gte("created_at", timeWindows.rolling7dStartIso),
     svc
       .from("business_claims")
@@ -141,11 +141,11 @@ export default async function HubGrowthQueuePage() {
     id: string;
     slug: string;
     title: string;
-    summary: string | null;
     description: string | null;
     kind: string;
     status: string;
     postcode: string | null;
+    /** Not a listings column: filled from the linked business below. */
     suburb: string | null;
     state: string | null;
     source_url: string | null;
@@ -165,7 +165,9 @@ export default async function HubGrowthQueuePage() {
     business:
       | {
           id: string;
-          name: string;
+          trading_name: string | null;
+          legal_name: string | null;
+          suburb: string | null;
           slug: string;
           claim_status: string | null;
           claimed_by: string | null;
@@ -176,7 +178,9 @@ export default async function HubGrowthQueuePage() {
         }
       | {
           id: string;
-          name: string;
+          trading_name: string | null;
+          legal_name: string | null;
+          suburb: string | null;
           slug: string;
           claim_status: string | null;
           claimed_by: string | null;
@@ -188,9 +192,12 @@ export default async function HubGrowthQueuePage() {
       | null;
   };
 
-  const allActiveRows = ((listingsRes.data ?? []) as unknown as RawListingRow[]).filter((r) =>
-    isRuralPostcode(r.postcode)
-  );
+  const allActiveRows = ((listingsRes.data ?? []) as unknown as RawListingRow[])
+    .map((r) => {
+      const biz = Array.isArray(r.business) ? r.business[0] ?? null : r.business;
+      return { ...r, suburb: biz?.suburb ?? null };
+    })
+    .filter((r) => isRuralPostcode(r.postcode));
 
   const getCat = (r: RawListingRow) => {
     if (!r.category) return null;
@@ -229,7 +236,7 @@ export default async function HubGrowthQueuePage() {
       id: r.id,
       slug: r.slug,
       title: r.title,
-      description: r.description ?? r.summary,
+      description: r.description,
       kind: r.kind,
       status: r.status,
       data_source: r.data_source,
@@ -317,14 +324,15 @@ export default async function HubGrowthQueuePage() {
     id: string;
     status: string;
     created_at: string;
-    replied_at: string | null;
+    forwarded_at: string | null;
   }[];
   const openNewEnquiriesCount = recentEnquiries.filter((e) => e.status === "new").length;
   const overdueEnquiriesOver24h = recentEnquiries.filter(
     (e) => e.status === "new" && e.created_at <= timeWindows.rolling24hStartIso
   ).length;
   const respondedEnquiries7d = recentEnquiries.filter(
-    (e) => e.status === "replied" || Boolean(e.replied_at)
+    // listing_enquiries statuses are new / forwarded / closed / spam.
+    (e) => e.status === "forwarded" || e.status === "closed" || Boolean(e.forwarded_at)
   ).length;
   const pendingClaimsCount = claimsRes.count ?? 0;
   const openFlagsCount = flagsRes.count ?? 0;

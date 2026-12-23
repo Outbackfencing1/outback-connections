@@ -39,7 +39,8 @@ export default async function FencingFinder() {
     .select(
       `
       id, slug, title, postcode, state, created_at, user_id, business_id,
-      data_source, source_url, contact_phone, contact_email, category_id,
+      kind, data_source, source_url, contact_phone, contact_email, category_id,
+      category:categories(slug),
       business:businesses(claim_status, contact_phone, contact_email, website_url)
     `
     )

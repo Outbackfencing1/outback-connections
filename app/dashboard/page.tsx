@@ -72,7 +72,7 @@ export default async function DashboardPage() {
       svc
         .from("listings")
         .select(
-          "id, slug, title, summary, description, kind, status, postcode, data_source, source_url, user_id, created_at, metadata, category:categories(slug, pillar), business:businesses(claim_status, claimed_by, website_url)"
+          "id, slug, title, description, kind, status, postcode, data_source, source_url, user_id, created_at, metadata, category:categories(slug, pillar), business:businesses(claim_status, claimed_by, website_url)"
         )
         .eq("status", "active")
         .is("canonical_listing_id", null)
@@ -182,7 +182,7 @@ export default async function DashboardPage() {
         id: r.id,
         slug: r.slug,
         title: r.title,
-        description: r.description ?? r.summary,
+        description: r.description,
         kind: r.kind,
         status: r.status,
         data_source: r.data_source,
