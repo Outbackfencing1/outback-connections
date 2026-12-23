@@ -32,6 +32,7 @@ import {
   computeSydneyTimeWindows,
   evaluateAliPerformanceAndFeedback,
   evaluateTownCategoryReadiness,
+  isAliProfile,
   type RawOutreachEventRow,
   type TownCategoryListingEvidence,
 } from "@/lib/hub-growth-queue";
@@ -72,6 +73,7 @@ export default async function HubGrowthQueuePage() {
     listingsRes,
     outreachWeekRes,
     enquiriesAllRes,
+    openEnquiriesRes,
     claimsRes,
     flagsRes,
     staffProfilesRes,
@@ -79,7 +81,7 @@ export default async function HubGrowthQueuePage() {
     svc
       .from("listings")
       .select(
-        "id, slug, title, description, kind, status, postcode, state, source_url, data_source, source_platform, user_id, business_id, canonical_listing_id, contact_phone, contact_email, created_at, metadata, category:categories(slug, label, pillar), business:businesses(id, trading_name, legal_name, suburb, slug, claim_status, claimed_by, claimed_at, contact_phone, contact_email, website_url)"
+        "id, slug, title, description, kind, status, postcode, state, source_url, data_source, source_platform, user_id, business_id, canonical_listing_id, contact_phone, contact_email, created_at, metadata, category:categories(slug, label, pillar), business:businesses(id, trading_name, legal_name, suburb, slug, claim_status, claimed_by, claimed_at, contact_phone, contact_email, website_url), job_details(work_type, pay_type, pay_amount, start_date, duration_text, tickets)"
       )
       .eq("status", "active")
       .is("canonical_listing_id", null)
@@ -94,6 +96,11 @@ export default async function HubGrowthQueuePage() {
       .from("listing_enquiries")
       .select("id, status, created_at, forwarded_at")
       .gte("created_at", timeWindows.rolling7dStartIso),
+    // Every enquiry still waiting, however old: the backlog is not a 7-day metric.
+    svc
+      .from("listing_enquiries")
+      .select("id, created_at")
+      .eq("status", "new"),
     svc
       .from("business_claims")
       .select("id", { count: "exact", head: true })
@@ -113,6 +120,8 @@ export default async function HubGrowthQueuePage() {
     queryErrors.push(`business_outreach_events: ${outreachWeekRes.error.message}`);
   if (enquiriesAllRes.error)
     queryErrors.push(`listing_enquiries: ${enquiriesAllRes.error.message}`);
+  if (openEnquiriesRes.error)
+    queryErrors.push(`listing_enquiries (open): ${openEnquiriesRes.error.message}`);
   if (claimsRes.error) queryErrors.push(`business_claims: ${claimsRes.error.message}`);
   if (flagsRes.error) queryErrors.push(`listing_flags: ${flagsRes.error.message}`);
 
@@ -128,13 +137,7 @@ export default async function HubGrowthQueuePage() {
     directory_contributor: boolean | null;
   }[]) {
     staffUserIds.add(sp.user_id);
-    const combinedName = `${sp.display_name ?? ""} ${sp.trading_name ?? ""}`.toLowerCase();
-    if (combinedName.includes("ali") || (!sp.is_admin && (sp.is_staff || sp.directory_contributor))) {
-      aliUserIds.add(sp.user_id);
-    }
-  }
-  if (!profile?.is_admin && profile?.is_staff) {
-    aliUserIds.add(userData.user.id);
+    if (isAliProfile(sp)) aliUserIds.add(sp.user_id);
   }
 
   type RawListingRow = {
@@ -158,6 +161,7 @@ export default async function HubGrowthQueuePage() {
     contact_email: string | null;
     created_at: string | null;
     metadata: Record<string, unknown> | null;
+    job_details?: Parameters<typeof evaluateJobListingEligibility>[0]["job_details"];
     category:
       | { slug: string; label: string; pillar?: string }
       | { slug: string; label: string; pillar?: string }[]
@@ -246,6 +250,7 @@ export default async function HubGrowthQueuePage() {
       metadata: r.metadata,
       category: r.category,
       business: r.business,
+      job_details: r.job_details ?? null,
     });
     return { row: r, evalResult };
   });
@@ -326,9 +331,10 @@ export default async function HubGrowthQueuePage() {
     created_at: string;
     forwarded_at: string | null;
   }[];
-  const openNewEnquiriesCount = recentEnquiries.filter((e) => e.status === "new").length;
-  const overdueEnquiriesOver24h = recentEnquiries.filter(
-    (e) => e.status === "new" && e.created_at <= timeWindows.rolling24hStartIso
+  const openEnquiries = (openEnquiriesRes.data ?? []) as { id: string; created_at: string }[];
+  const openNewEnquiriesCount = openEnquiries.length;
+  const overdueEnquiriesOver24h = openEnquiries.filter(
+    (e) => e.created_at <= timeWindows.rolling24hStartIso
   ).length;
   const respondedEnquiries7d = recentEnquiries.filter(
     // listing_enquiries statuses are new / forwarded / closed / spam.

@@ -14,6 +14,7 @@ import {
   classifyListingCreationAttribution,
   computeSydneyTimeWindows,
   evaluateAliPerformanceAndFeedback,
+  isAliProfile,
   type RawOutreachEventRow,
 } from "@/lib/hub-growth-queue";
 import { signOut } from "./actions";
@@ -72,7 +73,7 @@ export default async function DashboardPage() {
       svc
         .from("listings")
         .select(
-          "id, slug, title, description, kind, status, postcode, data_source, source_url, user_id, created_at, metadata, category:categories(slug, pillar), business:businesses(claim_status, claimed_by, website_url)"
+          "id, slug, title, description, kind, status, postcode, data_source, source_platform, source_url, user_id, created_at, metadata, category:categories(slug, pillar), business:businesses(claim_status, claimed_by, website_url), job_details(work_type, pay_type, pay_amount, start_date, duration_text, tickets)"
         )
         .eq("status", "active")
         .is("canonical_listing_id", null)
@@ -109,13 +110,7 @@ export default async function DashboardPage() {
       directory_contributor: boolean | null;
     }[]) {
       staffUserIds.add(sp.user_id);
-      const combined = `${sp.display_name ?? ""} ${sp.trading_name ?? ""}`.toLowerCase();
-      if (combined.includes("ali") || (!sp.is_admin && (sp.is_staff || sp.directory_contributor))) {
-        aliUserIds.add(sp.user_id);
-      }
-    }
-    if (!isAdmin && (isStaff || canAddDirectory)) {
-      aliUserIds.add(user.id);
+      if (isAliProfile(sp)) aliUserIds.add(sp.user_id);
     }
 
     type RowShape = {
@@ -132,6 +127,8 @@ export default async function DashboardPage() {
       user_id: string | null;
       created_at: string | null;
       metadata: Record<string, unknown> | null;
+      source_platform?: string | null;
+      job_details?: Parameters<typeof isEligiblePublishedJobListing>[0]["job_details"];
       category: { slug: string; pillar?: string } | { slug: string; pillar?: string }[] | null;
       business:
         | {
@@ -186,11 +183,13 @@ export default async function DashboardPage() {
         kind: r.kind,
         status: r.status,
         data_source: r.data_source,
+        source_platform: r.source_platform ?? null,
         source_url: r.source_url,
         user_id: r.user_id,
         metadata: r.metadata,
         category: r.category,
         business: r.business,
+        job_details: r.job_details ?? null,
       });
     }).length;
 

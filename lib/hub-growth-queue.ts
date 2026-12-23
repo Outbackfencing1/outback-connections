@@ -1763,3 +1763,17 @@ https://outbackconnections.com.au/post?utm_source=facebook&utm_medium=ali_commun
 (Run by Josh & the team at Outback Fencing & Steel Supplies in Orange NSW — listings and enquiries are 100% free with zero commission.)`,
   contractorDirectInviteSnippet: `G'day [Name], Ali here from Outback Connections in Orange NSW. We've listed [Business Name] in our free Central West rural services directory so local landholders around [Town] can find your work and request quotes directly. You can check or claim your free profile anytime here: [Claim URL] — let me know if you'd like any service areas or specialties updated.`,
 } as const;
+
+/**
+ * Ali is identified by her own profile name, as a whole word ("Ali",
+ * "Ali Smith"). Staff or contributor permissions are not identity: another
+ * staff member's additions and outreach stay in the other-staff bucket, and
+ * a name that merely contains the letters (Natalie, Kalinda) is not Ali.
+ */
+export function isAliProfile(profile: {
+  display_name?: string | null;
+  trading_name?: string | null;
+}): boolean {
+  const name = `${profile.display_name ?? ""} ${profile.trading_name ?? ""}`;
+  return /(^|[^a-z])ali([^a-z]|$)/i.test(name);
+}
