@@ -76,6 +76,20 @@ opening its messages app, an email to Daryl, and saving a job in the live tables
 `scripts/fake-supabase/usability.spec.ts` fail because they expect the wording and hidden sections
 from before 17 Oct; this branch didn't touch either page.
 
+---
+
+## 25 Dec 2026: record of the 5 Dec database change (from PR 31)
+
+`20261205043554_guest_job_posts.sql` went on the live database on 5 Dec 2026 on Josh's OK, but its
+file sat only in PR 31. It is filed here under its live version so the repo matches the database.
+Nothing on `main` uses it: `guest_post_contacts` has 0 rows (25 Dec). PR 31 is closed; PR 33 posts
+fencing jobs without an account and carries the short QR addresses.
+
+If `guest_post_contacts` is ever used, `purge-auth-events` must also call
+`purge_old_guest_post_contacts()` (12 months). Do not re-run this file.
+
+---
+
 ## 22 Dec 2026: trust and renewal hotfix (live, PRs #34 and #35)
 
 Built on `main`, separate from `feat/daryl-queue`. Josh approved all five SQL
