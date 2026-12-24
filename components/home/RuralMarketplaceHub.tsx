@@ -209,10 +209,14 @@ sb
               </div>
             </div>
           ) : (
-            <p className="mt-4 rounded-xl border border-dashed border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600">
-              New regional board — no live job ads this week. Put your tickets &amp; availability up
-              free, or post a role so local operators find you first.
-            </p>
+            // Say the board is empty only when it is. Live ads may just list other tickets.
+            !jobsRes.error &&
+            eligibleJobs.length === 0 && (
+              <p className="mt-4 rounded-xl border border-dashed border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600">
+                New regional board — no live job ads this week. Put your tickets &amp; availability
+                up free, or post a role so local operators find you first.
+              </p>
+            )
           )}
 
           <div className="mt-auto pt-5">
