@@ -35,8 +35,10 @@ test("home sends empty sections to posting, not an empty browse page", async ({ 
   await expect(page.getByText("Free with an account, takes 3 minutes.")).toBeVisible();
 });
 
-test("post hub says posting needs an account and quotes don't", async ({ page }) => {
+test("post hub: a fencing job needs no account, other posts do", async ({ page }) => {
   await page.goto("/post");
-  await expect(page.getByText("Posting needs a free account. Asking a listed business for a quote doesn't.")).toBeVisible();
-  await expect(page.getByText("Sign in to post")).toBeVisible();
+  await expect(page.getByText("Everything else needs a free account")).toBeVisible();
+  await expect(page.locator('a[href^="/signin?next=%2Fpost%2Ffreight"]')).toBeVisible();
+  await page.getByRole("link", { name: /Post a fencing job/ }).click();
+  await expect(page.getByRole("button", { name: "Show me the best three" })).toBeVisible();
 });
