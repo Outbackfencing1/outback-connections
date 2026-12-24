@@ -38,6 +38,20 @@ describe("distinct vacancies are not merged", () => {
     expect(deduplicateDirectoryListings(rows).uniqueListings).toHaveLength(2);
   });
 
+  it("keeps two loads from one person but merges a transport operator imported twice", () => {
+    const freight = { ...base, kind: "freight", category: { slug: "livestock-transport" } };
+    const loads = [
+      { ...freight, id: "l1", title: "Steers to Dubbo", data_source: "manual" },
+      { ...freight, id: "l2", title: "Hay to Bourke", data_source: "manual" },
+    ];
+    const operators = [
+      { ...freight, id: "o1", title: "Central West Haulage", data_source: "scraped" },
+      { ...freight, id: "o2", title: "Central West Haulage", data_source: "imported" },
+    ];
+    expect(deduplicateDirectoryListings(loads).uniqueListings).toHaveLength(2);
+    expect(deduplicateDirectoryListings(operators).uniqueListings).toHaveLength(1);
+  });
+
   it("shows one record once when two queries both return it", () => {
     const job = { ...base, id: "j1", kind: "job", title: "Station hand" };
     const sale = { ...base, id: "f1", kind: "for_sale", title: "Post driver" };

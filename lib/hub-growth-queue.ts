@@ -648,6 +648,15 @@ function getSydneyOffsetMinutes(date: Date): number {
   return sign * (hours * 60 + mins);
 }
 
+/** The instant a Sydney calendar day starts, including the two daylight-saving Sundays. */
+function sydneyMidnightMs(year: number, month: number, day: number): number {
+  const wallMs = Date.UTC(year, month - 1, day);
+  // The clocks change at 2-3 am, so the offset at UTC midnight (10-11 am in Sydney) can be
+  // the wrong side of the change. Read it again at the first guess, which is near midnight.
+  const guessMs = wallMs - getSydneyOffsetMinutes(new Date(wallMs)) * 60 * 1000;
+  return wallMs - getSydneyOffsetMinutes(new Date(guessMs)) * 60 * 1000;
+}
+
 /**
  * Computes exact `Today` (00:00 Australia/Sydney) and `This week` (Monday 00:00 Australia/Sydney)
  * boundaries alongside rolling 24h / 7d windows so dashboard metrics never confuse rolling
@@ -678,15 +687,8 @@ export function computeSydneyTimeWindows(now: Date = new Date()): SydneyTimeWind
   };
   const daysSinceMonday = weekdayIndexMap[weekdayStr] ?? 0;
 
-  const approxTodayUtc = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
-  const todayOffsetMins = getSydneyOffsetMinutes(approxTodayUtc);
-  const todayStartMs = approxTodayUtc.getTime() - todayOffsetMins * 60 * 1000;
-
-  const approxMondayUtc = new Date(
-    Date.UTC(year, month - 1, day - daysSinceMonday, 0, 0, 0)
-  );
-  const mondayOffsetMins = getSydneyOffsetMinutes(approxMondayUtc);
-  const weekStartMs = approxMondayUtc.getTime() - mondayOffsetMins * 60 * 1000;
+  const todayStartMs = sydneyMidnightMs(year, month, day);
+  const weekStartMs = sydneyMidnightMs(year, month, day - daysSinceMonday);
 
   const sydneyFormattedNow = new Intl.DateTimeFormat("en-AU", {
     timeZone: "Australia/Sydney",

@@ -208,6 +208,17 @@ describe("Audit Fixes & Rural Hub Growth Coordinator Operating System", () => {
     expect(win.freshnessLabel).toBe("Updated when this page loads");
   });
 
+  it("starts the Sydney day at local midnight on both daylight-saving Sundays", () => {
+    // 4 Oct 2026: midnight is still UTC+10, the clocks go forward at 2 am.
+    const spring = computeSydneyTimeWindows(new Date("2026-10-04T03:00:00Z"));
+    expect(spring.sydneyDateString).toBe("2026-10-04");
+    expect(spring.todayStartIso).toBe("2026-10-03T14:00:00.000Z");
+    // 5 Apr 2026: midnight is still UTC+11, the clocks go back at 3 am.
+    const autumn = computeSydneyTimeWindows(new Date("2026-04-05T03:00:00Z"));
+    expect(autumn.sydneyDateString).toBe("2026-04-05");
+    expect(autumn.todayStartIso).toBe("2026-04-04T13:00:00.000Z");
+  });
+
   it("5. Town readiness: plentiful Orange (2800) listings never satisfy Bathurst (2795) readiness", () => {
     const orangeListings = [1, 2, 3, 4, 5, 6].map((n) => ({
       id: `ora-${n}`,

@@ -455,6 +455,7 @@ export interface DedupeListingCandidate {
   slug?: string | null;
   title: string;
   kind?: string | null;
+  data_source?: string | null;
   postcode: string | null;
   state?: string | null;
   source_url?: string | null;
@@ -595,6 +596,9 @@ export function deduplicateDirectoryListings<T extends DedupeListingCandidate>(
     // The same goes for a seller with several things for sale.
     // So does a farmer asking for two different jobs to be done.
     if (r.kind === "job" || r.kind === "for_sale" || r.kind === "service_request") continue;
+    // Freight holds both posted loads and imported transport operators. Two loads from one
+    // person are two loads; only imported operator profiles can be duplicates.
+    if (r.kind === "freight" && !["scraped", "imported"].includes(r.data_source ?? "")) continue;
 
     if (bizId) {
       const k = `${catKey}::biz::${bizId}`;
