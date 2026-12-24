@@ -13,11 +13,13 @@ import {
   type OtherFencer,
 } from "@/components/browse/FencerLists";
 import { logSearch } from "@/lib/analytics";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
+import { oncePerFencer } from "@/lib/fencer-duplicates";
 import { confirmedCards } from "@/lib/fencer-store";
 import { FENCING_CATEGORY, orderCards, sydneyDate } from "@/lib/fencers";
 import { ADD_FENCER_PATH, postFencingJobHref } from "@/lib/job-form";
 import { HOME_POSTCODE, HOME_TOWN, roadKm, townFor } from "@/lib/postcode-coords";
-import { regionCounts } from "@/lib/regions";
+import { POSTCODE_REGION_OVERRIDES, regionCounts } from "@/lib/regions";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
 import { breadcrumbJsonLd, humanCategory, itemListJsonLd } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
@@ -35,7 +37,14 @@ export type FencingArea =
   | { kind: "region"; name: string; state: string; postcodes: string[]; path?: string }
   | { kind: "prefix"; value: string };
 
-type RowBusiness = { claim_status: string | null; claimed_by: string | null; suburb: string | null };
+type RowBusiness = {
+  claim_status: string | null;
+  claimed_by: string | null;
+  suburb: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  website_url: string | null;
+};
 type Row = {
   id: string;
   slug: string;
@@ -44,6 +53,9 @@ type Row = {
   postcode: string;
   state: string | null;
   data_source: string | null;
+  source_url: string | null;
+  user_id: string | null;
+  business_id: string | null;
   business: RowBusiness | RowBusiness[] | null;
 };
 
@@ -72,21 +84,27 @@ export default async function FencingBrowse({
   const today = sydneyDate();
   const basePath = `/services/${FENCING_CATEGORY}`;
 
+  const nowIso = new Date().toISOString();
   const [{ data }, allConfirmed] = await Promise.all([
-    supabase
-      .from("listings")
-      .select(
-        "id, anonymised_id, slug, kind, title, postcode, state, data_source, created_at, business:businesses(claim_status, claimed_by, suburb)"
-      )
-      .in("kind", ["service_offering", "service_request"])
-      .eq("category_id", cat.id)
-      .eq("status", "active")
-      .gt("expires_at", new Date().toISOString())
-      .order("created_at", { ascending: false })
-      .limit(1000),
+    fetchAllRows((from, to) =>
+      supabase
+        .from("listings")
+        .select(
+          `id, slug, kind, title, postcode, state, data_source, source_url, user_id, business_id,
+           business:businesses(claim_status, claimed_by, suburb, contact_phone, contact_email, website_url)`
+        )
+        .in("kind", ["service_offering", "service_request"])
+        .eq("category_id", cat.id)
+        .eq("status", "active")
+        .is("canonical_listing_id", null)
+        .gt("expires_at", nowIso)
+        .order("id")
+        .range(from, to)
+    ),
     confirmedCards(supabase),
   ]);
-  const rows = filterRuralRecords((data ?? []) as Row[]);
+  const confirmedIds = new Set(allConfirmed.map((c) => c.listing_id));
+  const rows = oncePerFencer(filterRuralRecords((data ?? []) as Row[]), confirmedIds);
   const offers = rows.filter((r) => r.kind === "service_offering");
   const farmerJobs = rows.length - offers.length;
 
@@ -112,7 +130,6 @@ export default async function FencingBrowse({
     area.kind === "near" && area.typed
   );
 
-  const confirmedIds = new Set(allConfirmed.map((c) => c.listing_id));
   const rest = offers
     .filter((r) => !confirmedIds.has(r.id) && inArea(r.postcode))
     .map((r) => ({ row: r, km: centre ? roadKm(centre, r.postcode) : null }))
@@ -193,6 +210,10 @@ export default async function FencingBrowse({
         })
       : null,
   ];
+  const aroundOrange =
+    area.kind === "region"
+      ? area.name === HOME_TOWN && area.state === "NSW"
+      : area.kind === "near" && POSTCODE_REGION_OVERRIDES[area.postcode]?.region_name === HOME_TOWN;
   const pageHref = area.kind === "region" && area.path ? area.path : postcodeRaw ? `${basePath}?postcode=${encodeURIComponent(postcodeRaw)}` : basePath;
 
   return (
@@ -202,16 +223,15 @@ export default async function FencingBrowse({
 
       <form action={basePath} method="get" className="mt-4 flex gap-2">
         <label htmlFor="fencer-postcode" className="sr-only">
-          Your postcode
+          Town or postcode
         </label>
         <input
           id="fencer-postcode"
           name="postcode"
           type="text"
-          inputMode="numeric"
-          maxLength={4}
+          maxLength={40}
           defaultValue={postcodeRaw}
-          placeholder="Your postcode"
+          placeholder="Town or postcode"
           className="min-h-12 w-full min-w-0 flex-1 rounded-xl border border-neutral-400 bg-white px-4 text-lg"
         />
         <button
@@ -257,6 +277,13 @@ export default async function FencingBrowse({
             >
               Post a fencing job
             </Link>
+            {aroundOrange && (
+              <p className="mt-3 text-base">
+                <Link href="/guides/orange-fencing" className="font-semibold text-white underline">
+                  What to check before the fencer arrives
+                </Link>
+              </p>
+            )}
           </aside>
 
           {ownerFull && ownerFull.length > 0 && (

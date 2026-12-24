@@ -54,7 +54,7 @@ new screens on straight away**: there is no other step. Undo notes are at the to
 18 Jan got 90 more days (235 found online, 3 owner-posted). Nothing else was changed. The next
 listing expires on 24 Mar 2027.
 
-**Merged with the trust hotfix (PR 34) on 22 Dec, then the People page fixes (PR 35) and the 20-email limit (PR 36) on 23 Dec.** Where
+**Merged with the trust hotfix (PR 34) on 22 Dec, then the People page fixes (PR 35) and the 20-email limit (PR 36) on 23 Dec, and the sales queue, town search and guide (PR 37) on 24 Dec.** Where
 they disagreed: `main` decides who counts as an owner, whose phone or email shows and when a page
 points to an enquiry form; this branch decides the wording. Also:
 - The best three now leave out anyone `outreachMarks()` finds: do not contact covers the same
@@ -62,6 +62,10 @@ points to an enquiry form; this branch decides the wording. Also:
 - Deleting an account also removes a fencer's confirmation, number and photo files. "Don't show me"
   stays.
 - `/profile/<id>` shows when a fencer has confirmed, and ends with "Is this you?" like a listing.
+- The fencers page has PR 37's town search, and shows a business listed twice once. A confirmed
+  fencer's listing always wins over its copy (`lib/fencer-duplicates.ts`).
+- The phone menu is this branch's, now used up to 1024px wide.
+- PR 37's "Claim free" link at the top of a listing is gone: "Is this you?" is at the bottom only.
 
 **Tested:** unit tests, both migrations on a throwaway Postgres, who can read and write the live
 tables, and the whole path in a browser against `scripts/fake-supabase`. Not tested: a real phone

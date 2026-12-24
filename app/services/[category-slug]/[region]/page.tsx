@@ -20,6 +20,7 @@ import { logSearch } from "@/lib/analytics";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
 import FencingBrowse from "@/components/browse/FencingBrowse";
 import { FENCING_CATEGORY } from "@/lib/fencers";
+import { deduplicateDirectoryListings } from "@/lib/directory-records";
 
 export const dynamic = "force-dynamic";
 
@@ -100,8 +101,8 @@ export default async function ServiceRegionPage({
     .from("listings")
     .select(
       `
-      anonymised_id, slug, kind, title, description, postcode, state, created_at,
-      data_source, source_platform,
+      id, anonymised_id, slug, kind, title, description, postcode, state, created_at,
+      user_id, business_id, data_source, source_platform, source_url,
       category:categories(slug, label),
       business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb),
       service_details!inner(direction)
@@ -110,12 +111,16 @@ export default async function ServiceRegionPage({
     .in("kind", ["service_offering", "service_request"])
     .eq("category_id", cat.id)
     .eq("status", "active")
+    .is("canonical_listing_id", null)
     .gt("expires_at", new Date().toISOString())
     .in("postcode", region.postcodes)
     .order("created_at", { ascending: false })
     .limit(LIMIT);
 
-  const rows = filterRuralRecords(listings ?? []);
+  const rows = deduplicateDirectoryListings(
+    filterRuralRecords(listings ?? [])
+  ).uniqueListings;
+
   await logSearch({
     vertical: "service",
     filters: { category: cat.slug, region: p.region },
@@ -156,7 +161,7 @@ export default async function ServiceRegionPage({
       <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">{heading}</h1>
       <p className="mt-2 max-w-2xl text-sm text-neutral-700">
         {rows.length > 0
-          ? `${rows.length} listed around ${region.region_name}. Call, text, or ask for a quote directly — no account needed.`
+          ? `${rows.length} listed around ${region.region_name}. Ask for a quote or contact claimed businesses directly — no account needed.`
           : `Nothing listed around ${region.region_name} yet.`}
       </p>
 
@@ -191,6 +196,7 @@ export default async function ServiceRegionPage({
                       postcode: l.postcode,
                       state: l.state,
                       created_at: l.created_at,
+                      user_id: l.user_id,
                       category: Array.isArray(l.category) ? l.category[0] ?? null : l.category,
                       data_source: l.data_source,
                       source_platform: l.source_platform,

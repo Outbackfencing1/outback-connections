@@ -14,6 +14,7 @@ import {
   type MatchCandidate,
 } from "@/lib/fencers";
 import { distanceLabel, knownPostcode, postcodesWithin, roadKm, townFor } from "@/lib/postcode-coords";
+import { oncePerFencer } from "@/lib/fencer-duplicates";
 import { SAMPLE_FENCERS } from "@/lib/sample-fencers";
 
 const TODAY = "2026-12-22";
@@ -154,6 +155,33 @@ describe("who's best for a job", () => {
   it("activity has a limit, so a far-off fencer can't take over a district", () => {
     expect(headStartKm({ jobs_done: 500, last_active_on: TODAY }, TODAY)).toBe(60);
     expect(headStartKm({ jobs_done: 0, last_active_on: "2026-06-01", unanswered: 50 }, TODAY)).toBe(-45);
+  });
+});
+
+describe("one fencer listed twice", () => {
+  const row = (id: string, title: string, over: object = {}) => ({
+    id,
+    title,
+    postcode: "2800",
+    kind: "service_offering",
+    category: { slug: "fencing-contractor" },
+    ...over,
+  });
+  const twice = [
+    row("a", "Fixture Bros Fencing"),
+    row("b", "Fixture Bros Contracting", { source_url: "https://fixture.example/" }),
+    row("c", "Somebody Else Fencing"),
+  ];
+  const ids = (confirmed: string[]) => oncePerFencer(twice, new Set(confirmed)).map((r) => r.id);
+  it("shows the stronger listing once", () => {
+    expect(ids([])).toEqual(["b", "c"]);
+  });
+  it("keeps the confirmed one, even when the copy looks stronger", () => {
+    expect(ids(["a"])).toEqual(["a", "c"]);
+  });
+  it("never joins farmers' job requests", () => {
+    const jobs = [row("j1", "New boundary fence", { kind: "service_request" }), row("j2", "New boundary fence", { kind: "service_request" })];
+    expect(oncePerFencer(jobs, new Set())).toHaveLength(2);
   });
 });
 

@@ -216,6 +216,10 @@ function test(value, expr) {
   if (value === null || value === undefined) return false;
   if (op === "eq") return same(value, arg);
   if (op === "neq") return !same(value, arg);
+  if (op === "like" || op === "ilike") {
+    const pattern = arg.split("%").map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+    return new RegExp(`^${pattern}$`, op === "ilike" ? "i" : "").test(String(value));
+  }
   if (op === "in") return arg.slice(1, -1).split(",").map((s) => s.replace(/^"|"$/g, "")).includes(String(value));
   const c = cmp(value, arg);
   return { gt: c > 0, gte: c >= 0, lt: c < 0, lte: c <= 0 }[op] ?? true;
@@ -230,8 +234,13 @@ function matching(table, params) {
     if (CONTROL.has(key)) continue;
     if (key.includes(".")) {
       const [other, col] = key.split(".");
-      const link = Object.values(LINKS[table] ?? {}).find((l) => l[0] === other);
-      if (link) rows = rows.filter((r) => db[other].some((o) => o[link[2]] === r[link[1]] && test(o[col], expr)));
+      // Asked for by the other table's name or by the name the query gave it.
+      const [alias, link] = Object.entries(LINKS[table] ?? {}).find(([a, l]) => a === other || l[0] === other) ?? [];
+      if (link) {
+        rows = rows.filter((r) =>
+          r[alias] ? test(r[alias][col], expr) : db[link[0]].some((o) => o[link[2]] === r[link[1]] && test(o[col], expr))
+        );
+      }
       continue;
     }
     if (known && !known.has(key)) throw new BadRequest(`column ${table}.${key} does not exist`);
@@ -256,7 +265,8 @@ export function rest(table, method, params, headers, body, isService) {
       const order = params.get("order")?.split(",")[0]?.split(".");
       if (order) rows = [...rows].sort((a, b) => (cmp(a[order[0]], b[order[0]]) || 0) * (order[1] === "desc" ? -1 : 1));
       const total = rows.length;
-      if (params.get("limit")) rows = rows.slice(0, Number(params.get("limit")));
+      const skip = Number(params.get("offset") ?? 0);
+      if (params.get("limit")) rows = rows.slice(skip, skip + Number(params.get("limit")));
       rows = rows.map((r) => project(table, r, select)).filter(Boolean);
       if (single) return rows.length === 1 ? { status: 200, body: rows[0] } : { status: 406, body: { code: "PGRST116", details: `The result contains ${rows.length} rows` } };
       return { status: 200, body: method === "HEAD" ? null : rows, headers: { "content-range": `0-${Math.max(rows.length - 1, 0)}/${total}` } };

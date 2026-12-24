@@ -89,8 +89,10 @@ export default async function EnquiriesPage({
   const { data } = await query;
   const rows = (data ?? []) as Row[];
 
-  // Contractor private contact (from the source record) so the team can
-  // forward without leaving this page. Service role; admin-only page.
+  // Contractor contact so the team can forward without leaving this page:
+  // private listing_sources.raw_payload for unclaimed rows (rule 2), and the
+  // listing/business columns for owner-claimed ones.
+  // Service role; admin/staff-only page.
   const admin = createAdminClient();
   const privateContact = new Map<string, PrivateContact>();
   if (admin && rows.length > 0) {
@@ -120,6 +122,27 @@ export default async function EnquiriesPage({
       );
       privateContact.set(id, contactFromRawPayloads([...own, ...others].map((s) => s.raw_payload)));
     }
+
+    const bizIds = Array.from(new Set(bizByListing.values()));
+    if (bizIds.length > 0) {
+      const { data: bizRows } = await admin
+        .from("businesses")
+        .select("id, contact_phone, contact_email")
+        .in("id", bizIds);
+      const bizContact = new Map(
+        (bizRows ?? []).map((b) => [
+          b.id as string,
+          { phone: b.contact_phone as string | null, email: b.contact_email as string | null },
+        ])
+      );
+      for (const [lid, bizId] of bizByListing) {
+        const b = bizContact.get(bizId);
+        if (!b) continue;
+        const cur = privateContact.get(lid) ?? { phone: null, email: null };
+        privateContact.set(lid, { phone: b.phone ?? cur.phone, email: b.email ?? cur.email });
+      }
+    }
+
     const { data: owned } = await admin
       .from("listings")
       .select("id, contact_phone, contact_email")

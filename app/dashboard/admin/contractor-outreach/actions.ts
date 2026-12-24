@@ -9,6 +9,7 @@ import { buildClaimInviteEmail } from "@/lib/claim-invite-email";
 const BASE_URL =
   process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
 const INVITE_COOLDOWN_DAYS = 14;
+const OUTREACH_RETRY_DEDUPE_MINUTES = 15;
 const inFlightClaimInvites = new Set<string>();
 
 const StatusSchema = z.enum([
@@ -70,6 +71,7 @@ export type OutreachHistoryRow = {
   note: string | null;
   next_follow_up_at: string | null;
   assigned_to: string | null;
+  created_by?: string | null;
   created_at: string;
 };
 
@@ -93,9 +95,41 @@ export async function recordOutreach(
     .select("is_admin, is_staff")
     .eq("user_id", userData.user.id)
     .maybeSingle();
-  if (!(profile?.is_admin || profile?.is_staff)) return { ok: false, message: "Staff and admins only." };
+  if (!(profile?.is_admin || profile?.is_staff)) {
+    return { ok: false, message: "Staff and admins only." };
+  }
 
   const value = parsed.data;
+
+  // Ignore a repeated click or retry of the same save within 15 minutes. A second
+  // contact with a different note or status is real work and is always saved.
+  if (["called", "emailed", "sms", "whatsapp"].includes(value.action)) {
+    const windowStartIso = new Date(
+      Date.now() - OUTREACH_RETRY_DEDUPE_MINUTES * 60 * 1000
+    ).toISOString();
+    const { data: recentSameAction } = await supabase
+      .from("business_outreach_events")
+      .select("id, note, outreach_status")
+      .eq("business_id", value.businessId)
+      .eq("action", value.action)
+      .eq("actor_user_id", userData.user.id)
+      .gte("created_at", windowStartIso)
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    const last = recentSameAction?.[0];
+    if (
+      last &&
+      (last.note ?? "") === (value.note ?? "") &&
+      (!value.status || last.outreach_status === value.status)
+    ) {
+      return {
+        ok: true,
+        message: `Already logged this ${value.action} action within the last ${OUTREACH_RETRY_DEDUPE_MINUTES} minutes (duplicate click ignored).`,
+      };
+    }
+  }
+
   // This must use the signed-in user's client: the RPC checks auth.uid() and
   // current_user_is_admin() itself before its SECURITY DEFINER write.
   const { error } = await supabase.rpc("record_contractor_outreach", {
@@ -114,11 +148,15 @@ export async function recordOutreach(
   }
 
   revalidatePath("/dashboard/admin/contractor-outreach");
+  revalidatePath("/dashboard/admin/hub-queue");
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/admin/daily-report");
+
   return {
     ok: true,
     message:
       ["called", "emailed", "sms", "whatsapp"].includes(value.action)
-        ? "Contact recorded."
+        ? "Contact recorded under your staff account."
         : value.action === "status_changed" || value.action === "joined"
           ? "Status updated."
           : "Outreach details saved.",
@@ -142,12 +180,14 @@ export async function getOutreachHistory(
     .select("is_admin, is_staff")
     .eq("user_id", userData.user.id)
     .maybeSingle();
-  if (!(profile?.is_admin || profile?.is_staff)) return { ok: false, message: "Staff and admins only." };
+  if (!(profile?.is_admin || profile?.is_staff)) {
+    return { ok: false, message: "Staff and admins only." };
+  }
 
   const { data, error } = await supabase
     .from("business_outreach_events")
     .select(
-      "id, action, contact_method, outreach_status, note, next_follow_up_at, assigned_to, created_at"
+      "id, action, contact_method, outreach_status, note, next_follow_up_at, assigned_to, created_by:actor_user_id, created_at"
     )
     .eq("business_id", parsed.data)
     .order("created_at", { ascending: false })
@@ -286,6 +326,9 @@ export async function sendClaimInvite(businessId: string): Promise<RecordOutreac
     }
 
     revalidatePath("/dashboard/admin/contractor-outreach");
+    revalidatePath("/dashboard/admin/hub-queue");
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/admin/daily-report");
     return { ok: true, message: `Invite emailed to ${row.contact_email}.` };
   } finally {
     inFlightClaimInvites.delete(id);

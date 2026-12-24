@@ -84,9 +84,14 @@ export default function MobileMenu({
               </form>
             </>
           ) : (
-            <Link href="/signin" className={row}>
-              Sign in
-            </Link>
+            <>
+              <Link href="/signin" className={row}>
+                Sign in
+              </Link>
+              <Link href="/signup" className={row}>
+                Join free
+              </Link>
+            </>
           )}
         </div>
       </nav>

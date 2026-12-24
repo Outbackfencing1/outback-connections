@@ -146,7 +146,7 @@ async function loadFencers(admin: SupabaseClient, where: { near: string } | { id
       console.error("[fencers] category lookup failed:", error?.message ?? "not found");
       return null;
     }
-    listings = listings.eq("category_id", category.id).in("postcode", postcodes);
+    listings = listings.eq("category_id", category.id).is("canonical_listing_id", null).in("postcode", postcodes);
   }
 
   const [rows, confirmed, stopped, marks, quiet] = await Promise.all([

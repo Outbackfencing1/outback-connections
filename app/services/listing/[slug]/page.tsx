@@ -32,7 +32,7 @@ import {
 import { logEvent } from "@/lib/analytics";
 import { publicBusinessContact } from "@/lib/trust";
 import { responseLine } from "@/lib/enquiry-outcome";
-import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
+import { ENQUIRY_ANCHOR, enquiryNoticeFrom } from "@/lib/enquiry-fallback";
 import { confirmedFor } from "@/lib/fencer-store";
 import { isPracticeMode } from "@/lib/practice-mode";
 import { sampleBySlug } from "@/lib/sample-fencers";
@@ -55,7 +55,7 @@ export async function generateMetadata({
   let { data } = await supabase
     .from("listings")
     .select(
-      `title, description, postcode, state, kind, status, data_source, category:categories(label), business:businesses(suburb, claim_status)`
+      `title, description, postcode, state, kind, status, user_id, data_source, category:categories(label), business:businesses(suburb, claim_status, claimed_by)`
     )
     .eq("slug", slug)
     .in("kind", ["service_offering", "service_request"])
@@ -67,7 +67,7 @@ export async function generateMetadata({
       const fb = await admin
         .from("listings")
         .select(
-          `title, description, postcode, state, kind, status, data_source, category:categories(label), business:businesses(suburb, claim_status)`
+          `title, description, postcode, state, kind, status, user_id, data_source, category:categories(label), business:businesses(suburb, claim_status, claimed_by)`
         )
         .eq("slug", slug)
         .in("kind", ["service_offering", "service_request"])
@@ -101,7 +101,7 @@ export async function generateMetadata({
       suburb: biz?.suburb ?? null,
       state: data.state,
       postcode: data.postcode,
-      unclaimed: data.data_source === "scraped" && (!biz || biz.claim_status === "unclaimed"),
+      unclaimed: data.data_source === "scraped" && !publicBusinessContact(biz).ownerControlled,
     });
   } else {
     description = buildDescription(data.description);
@@ -124,7 +124,9 @@ export default async function ServiceDetailPage({
   const { slug } = await params;
   const sample = isPracticeMode() ? sampleBySlug(slug) : null;
   if (sample) return <SampleFencerPage fencer={sample} />;
-  const enquiryNotice = enquiryNoticeFrom(await searchParams);
+  const resolvedSearchParams = await searchParams;
+  const enquiryNotice = enquiryNoticeFrom(resolvedSearchParams);
+  const openQuoteByDefault = resolvedSearchParams.quote === "1";
   const supabase = createClient();
   const { data: userData } = await supabase.auth.getUser();
   const viewer = userData.user;
@@ -292,6 +294,9 @@ export default async function ServiceDetailPage({
     ])
   );
 
+  const isFencingCategory =
+    cat?.slug === "fencing-contractor" || cat?.slug === "fencing-labour";
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
       <JsonLd data={jsonLdBlocks} />
@@ -347,49 +352,61 @@ export default async function ServiceDetailPage({
           browseHref={cat ? `/services/${cat.slug}` : "/services"}
         />
       ) : (
-        /* Top 1-Click Direct Contact Bar — only for claimed/member-confirmed contacts */
-        (phoneDigits || resolvedEmail || resolvedWebsite) && (
-          <div className="mt-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-green-300 bg-green-50/70 p-3.5 shadow-sm">
-            {phoneDigits && (
-              <a
-                href={`tel:${phoneDigits}`}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-green-800"
-              >
-                📞 Call {resolvedPhone}
-              </a>
-            )}
-            {phoneDigits && /^(\+?614|04)\d{8}$/.test(phoneDigits) && (
-              <a
-                href={`sms:${phoneDigits}?body=${encodeURIComponent(
-                  `Hi ${listing.title}, saw your listing on Outback Connections (${listing.postcode}) — are you available for a quote?`
-                )}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-green-700 bg-white px-3.5 py-2 text-sm font-bold text-green-900 shadow-sm hover:bg-green-100"
-              >
-                💬 SMS
-              </a>
-            )}
-            {resolvedEmail && (
-              <a
-                href={`mailto:${resolvedEmail}?subject=${encodeURIComponent(
-                  `Enquiry via Outback Connections: ${listing.title}`
-                )}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700"
-              >
-                ✉️ Email
-              </a>
-            )}
-            {resolvedWebsite && (
-              <a
-                href={resolvedWebsite}
-                target="_blank"
-                rel="nofollow noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700"
-              >
-                🌐 Website →
-              </a>
-            )}
+        /* Top 1-Click Action Bar — immediate quote jump for all active service offerings,
+           plus owner-confirmed direct phone/SMS/email when claimed */
+        (!isOwner && listing.kind === "service_offering") ||
+        (!isUnclaimedScraped && (phoneDigits || resolvedEmail || resolvedWebsite)) ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-green-300 bg-green-50/70 p-3.5 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {!isOwner && listing.kind === "service_offering" && (
+                <a
+                  href={`#${ENQUIRY_ANCHOR}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-green-800"
+                >
+                  Get a quote ↓
+                </a>
+              )}
+              {!isUnclaimedScraped && phoneDigits && (
+                <a
+                  href={`tel:${phoneDigits}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-green-700 bg-white px-4 py-2 text-sm font-bold text-green-900 shadow-sm hover:bg-green-100"
+                >
+                  📞 Call {resolvedPhone}
+                </a>
+              )}
+              {!isUnclaimedScraped && phoneDigits && /^(\+?614|04)\d{8}$/.test(phoneDigits) && (
+                <a
+                  href={`sms:${phoneDigits}?body=${encodeURIComponent(
+                    `Hi ${listing.title}, saw your listing on Outback Connections (${listing.postcode}) — are you available for a quote?`
+                  )}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-green-700 bg-white px-3.5 py-2 text-sm font-bold text-green-900 shadow-sm hover:bg-green-100"
+                >
+                  💬 SMS
+                </a>
+              )}
+              {!isUnclaimedScraped && resolvedEmail && (
+                <a
+                  href={`mailto:${resolvedEmail}?subject=${encodeURIComponent(
+                    `Enquiry via Outback Connections: ${listing.title}`
+                  )}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700"
+                >
+                  ✉️ Email
+                </a>
+              )}
+              {resolvedWebsite && (
+                <a
+                  href={resolvedWebsite}
+                  target="_blank"
+                  rel="nofollow noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold text-neutral-900 shadow-sm hover:border-green-700"
+                >
+                  🌐 Website →
+                </a>
+              )}
+            </div>
           </div>
-        )
+        ) : null
       )}
 
       {responded && !isExpiredOrFilled && (
@@ -455,6 +472,8 @@ export default async function ServiceDetailPage({
                 claimed={!isUnclaimedScraped}
                 returnTo={`/services/listing/${listing.slug}`}
                 notice={enquiryNotice}
+                formContext={isFencingCategory ? "fencing_service" : "general_service"}
+                defaultOpen={openQuoteByDefault}
               />
             </section>
           )}

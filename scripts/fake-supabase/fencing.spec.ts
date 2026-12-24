@@ -98,6 +98,36 @@ test("before anyone is confirmed: plain list, right heading, no private numbers"
   await noSideways(page);
 });
 
+test("search by town or village, one row per fencer, and the Orange guide", async ({ page }) => {
+  await page.goto(PAGE);
+  // Listed on two sites, shown once.
+  await expect(page.getByText(/Test Fencing Asked To Be Left Alone/i)).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "What to check before the fencer arrives" })).toHaveAttribute("href", "/guides/orange-fencing");
+  const search = async (words: string) => {
+    await page.getByLabel("Town or postcode").fill(words);
+    await page.getByRole("button", { name: "Search" }).click();
+  };
+  await search("Molong");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/near Molong 2866/);
+  await expect(page.locator("section", { has: page.locator("#other-fencers") }).getByRole("link").first()).toContainText("Test Fencing Two");
+  // Not a town we know by name, but somebody listed is based there.
+  await patch("businesses", { id: "b0000000-0000-4000-8000-0000000000f4" }, { suburb: "Fixture Creek" });
+  await search("fixture creek");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/near Fixture Creek 2794/);
+  await patch("businesses", { id: "b0000000-0000-4000-8000-0000000000f4" }, { suburb: "Cowra" });
+  await search("nowhere at all");
+  await expect(page.getByText(/Postcodes are numbers, like 2800, or type a town/)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/near Orange/);
+  await noSideways(page);
+});
+
+test("Is this you? is asked once on a listing, at the bottom", async ({ page }) => {
+  await page.goto("/services/listing/test-fencer-1");
+  await expect(page.getByRole("link", { name: "Get a quote ↓" })).toBeVisible();
+  await expect(page.getByText(/Is this your business/i)).toHaveCount(0);
+  await expect(page.getByText(/Is this you\?/)).toHaveCount(1);
+});
+
 test("a page from public information ends with Is this you?", async ({ page }) => {
   await page.goto("/services/listing/test-fencer-1");
   await expect(page.getByText(/wasn't posted by the business/i)).toBeVisible();

@@ -163,7 +163,9 @@ export async function addDirectoryEntry(formData: FormData): Promise<DirectoryAd
   const listingId = out.listing_id;
   if (!listingId) return { ok: false, errors: { _: "The database didn't return a listing id." } };
 
-  // Tell the detail page whether the source link is the exact page or a search.
+  // Record server-authenticated actor attribution (gate.userId) and public_source_checked_at
+  // timestamp in metadata so staff output and 60-day freshness gates are measured from real evidence.
+  const nowIso = new Date().toISOString();
   const { data: row } = await admin
     .from("listings")
     .select("slug, kind, metadata")
@@ -173,13 +175,27 @@ export async function addDirectoryEntry(formData: FormData): Promise<DirectoryAd
     row?.metadata && typeof row.metadata === "object" ? (row.metadata as Record<string, unknown>) : {};
   await admin
     .from("listings")
-    .update({ metadata: { ...existingMeta, source_url_kind: built.urlKind } })
+    .update({
+      metadata: {
+        ...existingMeta,
+        source_url_kind: built.urlKind,
+        // Credit goes to whoever created the listing, so an update never moves it.
+        ...(out.listing_action === "created"
+          ? { added_by_staff_id: gate.userId, added_via: "directory_add" }
+          : {}),
+        public_source_checked_at: nowIso,
+        last_verified_at: nowIso,
+      },
+    })
     .eq("id", listingId);
   if (["updated", "reclassified"].includes(out.listing_action ?? "")) {
     await keepDirectoryChecks(admin, [listingId]);
   }
 
   revalidatePath(r.vertical === "service" ? "/services" : r.vertical === "job" ? "/jobs" : "/freight");
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/admin/hub-queue");
+  revalidatePath("/dashboard/admin/daily-report");
 
   return {
     ok: true,

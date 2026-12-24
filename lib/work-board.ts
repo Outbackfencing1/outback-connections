@@ -119,6 +119,166 @@ export function jobDirectionBadge(direction: string | null | undefined): {
   return { label: "Hiring", isWorker: false };
 }
 
+export interface JobEligibilityCandidate {
+  id?: string | null;
+  slug?: string | null;
+  title?: string | null;
+  description?: string | null;
+  kind?: string | null;
+  status?: string | null;
+  data_source?: string | null;
+  source_platform?: string | null;
+  source_url?: string | null;
+  user_id?: string | null;
+  postcode?: string | null;
+  state?: string | null;
+  metadata?: Record<string, unknown> | null;
+  category?:
+    | { slug?: string | null; label?: string | null; pillar?: string | null }
+    | Array<{ slug?: string | null; label?: string | null; pillar?: string | null }>
+    | null;
+  business?:
+    | { claim_status?: string | null; claimed_by?: string | null }
+    | Array<{ claim_status?: string | null; claimed_by?: string | null }>
+    | null;
+  job_details?:
+    | {
+        direction?: string | null;
+        work_type?: string | null;
+        pay_type?: string | null;
+        pay_amount?: number | null;
+        start_date?: string | null;
+        duration_text?: string | null;
+        tickets?: string[] | null;
+      }
+    | Array<{
+        direction?: string | null;
+        work_type?: string | null;
+        pay_type?: string | null;
+        pay_amount?: number | null;
+        start_date?: string | null;
+        duration_text?: string | null;
+        tickets?: string[] | null;
+      }>
+    | null;
+}
+
+export interface JobEligibilityEvaluation {
+  eligibleAsVacancyOrWorkerPost: boolean;
+  classification:
+    | "confirmed_vacancy_or_worker_post"
+    | "unconfirmed_scraped_employer_profile"
+    | "category_pillar_mismatch"
+    | "inactive_or_non_job";
+  reason: string;
+  recommendedReviewAction: string;
+}
+
+const GENERIC_DIRECTORY_TEMPLATE_RE =
+  /operates as a local .* servicing .* Request a direct quote or claim this business profile|Connect directly with .* for rural property work, contracting, and local quotes/i;
+
+/**
+ * Single source of truth across homepage counts, /jobs browse, /jobs/[slug], and
+ * admin dashboards for whether a `kind = 'job'` row is a genuine published vacancy /
+ * worker availability post vs an unconfirmed scraped employer directory profile.
+ */
+export function evaluateJobListingEligibility(
+  row: JobEligibilityCandidate
+): JobEligibilityEvaluation {
+  if (row.kind && row.kind !== "job") {
+    return {
+      eligibleAsVacancyOrWorkerPost: false,
+      classification: "inactive_or_non_job",
+      reason: `Listing kind is '${row.kind}', not 'job'.`,
+      recommendedReviewAction: "Keep in its own vertical.",
+    };
+  }
+
+  const cat = Array.isArray(row.category) ? row.category[0] ?? null : row.category ?? null;
+  if (cat?.pillar && cat.pillar !== "jobs") {
+    return {
+      eligibleAsVacancyOrWorkerPost: false,
+      classification: "category_pillar_mismatch",
+      reason: `Linked category '${cat.slug ?? cat.label ?? "unknown"}' belongs to pillar '${cat.pillar}', not 'jobs'.`,
+      recommendedReviewAction:
+        "Reclassify listing kind from 'job' to 'service_offering' (preserving business & slug redirect) after owner review.",
+    };
+  }
+
+  const jd = Array.isArray(row.job_details)
+    ? row.job_details[0] ?? null
+    : row.job_details ?? null;
+  const biz = Array.isArray(row.business) ? row.business[0] ?? null : row.business ?? null;
+
+  const isOwnerPostedOrClaimed = Boolean(
+    row.user_id ||
+      row.data_source === "manual" ||
+      row.data_source === "first_party" ||
+      row.data_source === "claimed" ||
+      biz?.claim_status === "claimed" ||
+      biz?.claim_status === "trusted" ||
+      biz?.claimed_by
+  );
+
+  const hasSpecificVacancyDetails = Boolean(
+    jd?.work_type ||
+      jd?.pay_type ||
+      (jd?.pay_amount !== null && jd?.pay_amount !== undefined) ||
+      jd?.start_date ||
+      jd?.duration_text ||
+      (Array.isArray(jd?.tickets) && jd.tickets.length > 0)
+  );
+
+  const meta =
+    row.metadata && typeof row.metadata === "object" ? row.metadata : {};
+  const isDirectoryEntryFlag = meta.directory_entry === true;
+  const isGoogleMapsScrape = row.source_platform === "google_maps";
+  const hasGenericDirectoryDescription = GENERIC_DIRECTORY_TEMPLATE_RE.test(
+    row.description ?? ""
+  );
+
+  if (
+    row.data_source === "scraped" &&
+    !isOwnerPostedOrClaimed &&
+    (isDirectoryEntryFlag || isGoogleMapsScrape || hasGenericDirectoryDescription) &&
+    !hasSpecificVacancyDetails
+  ) {
+    return {
+      eligibleAsVacancyOrWorkerPost: false,
+      classification: "unconfirmed_scraped_employer_profile",
+      reason:
+        "Unconfirmed scraped employer/business directory record with generic template text and no verified vacancy details (no work type, pay, start date, or employer job notice).",
+      recommendedReviewAction:
+        "Hold in Job Review Queue: verify whether employer has a current vacancy or reclassify to rural business/service directory without deleting history.",
+    };
+  }
+
+  return {
+    eligibleAsVacancyOrWorkerPost: true,
+    classification: "confirmed_vacancy_or_worker_post",
+    reason: "Eligible job vacancy or worker skill listing.",
+    recommendedReviewAction: "Keep published on /jobs.",
+  };
+}
+
+export function isEligiblePublishedJobListing(row: JobEligibilityCandidate): boolean {
+  return evaluateJobListingEligibility(row).eligibleAsVacancyOrWorkerPost;
+}
+
+/**
+ * AGENTS.md rule 4: JobPosting JSON-LD only on first-party job ads. Being eligible to list
+ * as a vacancy is not provenance, so a scraped row never qualifies, even with vacancy details.
+ */
+export function canEmitJobPostingJsonLd(params: {
+  dataSource: string | null | undefined;
+  isWorkerProfile: boolean;
+  eligibleAsVacancy: boolean;
+}): boolean {
+  return (
+    params.dataSource !== "scraped" && !params.isWorkerProfile && params.eligibleAsVacancy
+  );
+}
+
 export function formatJobRate(detail: {
   pay_type?: string | null;
   pay_amount?: number | null;
