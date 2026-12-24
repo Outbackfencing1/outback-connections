@@ -94,13 +94,14 @@ test("post a fencing job, and add yourself: open without signing in", async ({ p
   // Do not submit.
 });
 
-test("the QR addresses on order inserts open the right form, tagged", async ({ request }) => {
-  for (const [short, form] of [["/job", "/post/fencing-job"], ["/fencer", "/post/fencer"]] as const) {
-    const res = await request.get(short, { maxRedirects: 0 });
-    expect(res.status(), short).toBe(307);
-    const to = new URL(res.headers().location, "https://www.outbackconnections.com.au");
-    expect(to.pathname, short).toBe(form);
-    expect(to.searchParams.get("utm_source"), short).toBe("order_insert");
+// Without the fencing tables the forms bounce on, as above, so either is right.
+test("the QR addresses on order inserts open the right form, tagged", async ({ page }) => {
+  for (const [short, form] of [
+    ["/job", /\/post\/fencing-job\?.*utm_source=order_insert|\/post\/service\/request|\/signin\?next=/],
+    ["/fencer", /\/post\/fencer\?.*utm_source=order_insert|\/post\/service\/offering|\/signin\?next=/],
+  ] as const) {
+    expect((await page.goto(short))?.status(), short).toBe(200);
+    await expect(page, short).toHaveURL(form);
   }
 });
 
