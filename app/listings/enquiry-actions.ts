@@ -84,8 +84,10 @@ export async function submitEnquiry(formData: FormData): Promise<EnquiryResult> 
 
   const inFlightKey = [
     listingId,
+    v.value.name,
     v.value.phone ?? "",
     (v.value.email ?? "").toLowerCase(),
+    v.value.postcode ?? "",
     v.value.message,
   ].join("::");
 
@@ -131,8 +133,12 @@ async function processVerifiedEnquiry({
     .gte("created_at", dedupeSince)
     .order("created_at", { ascending: false })
     .limit(1);
-  if (validated.phone) dupQuery = dupQuery.eq("phone", validated.phone);
-  else if (validated.email) dupQuery = dupQuery.eq("email", validated.email);
+  // Every detail must match. Someone fixing a wrong email or postcode is sending a
+  // correction, and it has to reach staff.
+  for (const field of ["name", "phone", "email", "postcode"] as const) {
+    const value = validated[field];
+    dupQuery = value === null ? dupQuery.is(field, null) : dupQuery.eq(field, value);
+  }
   const { data: existingDup } = await dupQuery.maybeSingle();
   if (existingDup?.anonymised_id) {
     return {

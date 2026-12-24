@@ -58,6 +58,10 @@ function makeEnquiryQuery() {
       filters.push((r) => r[col] === val);
       return builder;
     },
+    is: (col: keyof StoredEnquiry, val: null) => {
+      filters.push((r) => r[col] === val);
+      return builder;
+    },
     neq: (col: keyof StoredEnquiry, val: unknown) => {
       filters.push((r) => r[col] !== val);
       return builder;
@@ -221,6 +225,18 @@ describe("submitEnquiry reliability, dedupe & notification fallback", () => {
     expect(retry).toEqual(first);
     expect(state.enquiries).toHaveLength(1);
     expect(state.emailImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves and sends a resubmission that corrects a contact detail", async () => {
+    await submitEnquiry(makeFormData({ email: "farmre@example.test" }));
+    await submitEnquiry(makeFormData({ email: "farmer@example.test" }));
+    await submitEnquiry(makeFormData({ email: "farmer@example.test", postcode: "2795" }));
+    expect(state.enquiries.map((e) => [e.email, e.postcode])).toEqual([
+      ["farmre@example.test", "2800"],
+      ["farmer@example.test", "2800"],
+      ["farmer@example.test", "2795"],
+    ]);
+    expect(state.emailImpl).toHaveBeenCalledTimes(3);
   });
 
   it("retains enquiry at status='new' and records failure note when team email returns 500", async () => {
