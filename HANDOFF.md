@@ -32,6 +32,8 @@ an SMS service; both are gone from this branch.)
 - **Get the mesh and pickets priced:** emails Daryl the metres, place, name and number, with consent.
 - **Five counts** on the dashboard and `/dashboard/admin/fencing-jobs`: started, posted, tapped
   Text, fencer replied, job done. We can see a tap, not whether the text was sent.
+- **QR addresses for order inserts:** `/job` opens the job form and `/fencer` opens "add yourself",
+  both tagged `order_insert` (`next.config.mjs`). Taken from PR 31, which this replaces.
 - **"Unclaimed"** is gone from everything people read. The stored value `unclaimed` stays.
   Unconfirmed profiles end with "Listed from public information. Is this you?"
 - **Phone menu** is one row (`components/MobileMenu.tsx`) and works without JavaScript.

@@ -94,6 +94,16 @@ test("post a fencing job, and add yourself: open without signing in", async ({ p
   // Do not submit.
 });
 
+test("the QR addresses on order inserts open the right form, tagged", async ({ request }) => {
+  for (const [short, form] of [["/job", "/post/fencing-job"], ["/fencer", "/post/fencer"]] as const) {
+    const res = await request.get(short, { maxRedirects: 0 });
+    expect(res.status(), short).toBe(307);
+    const to = new URL(res.headers().location, "https://www.outbackconnections.com.au");
+    expect(to.pathname, short).toBe(form);
+    expect(to.searchParams.get("utm_source"), short).toBe("order_insert");
+  }
+});
+
 test("a made-up job link leads nowhere", async ({ page }) => {
   expect((await page.goto("/j/AAAAAAAAAAAA"))?.status()).toBe(404);
 });
