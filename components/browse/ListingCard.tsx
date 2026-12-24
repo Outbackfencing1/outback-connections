@@ -3,6 +3,7 @@
 // claimed it. Scraped contacts stay private, and contacts typed into a posting
 // form are for signed-in users on the listing page.
 import Link from "next/link";
+import { ENQUIRY_ANCHOR } from "@/lib/enquiry-fallback";
 import { kindLabel, listingHref, relativeTime, teaser } from "@/lib/format";
 import { formatListingDescription } from "@/lib/seo";
 import { formatPhoneHref, isAustralianMobile, publicBusinessContact } from "@/lib/trust";
@@ -26,6 +27,7 @@ type Listing = {
   postcode: string;
   state: string | null;
   created_at: string;
+  user_id?: string | null;
   category: { slug: string; label: string } | null;
   data_source?: string | null;
   source_platform?: string | null;
@@ -70,9 +72,10 @@ export default function ListingCard({ listing }: { listing: Listing }) {
   const suburb = listing.suburb || listing.business?.suburb || null;
 
   const jobMeta = listing.job_meta ?? null;
-  const dirBadge = listing.kind === "job" && jobMeta?.direction
-    ? jobDirectionBadge(jobMeta.direction)
-    : null;
+  const dirBadge =
+    listing.kind === "job" && jobMeta?.direction
+      ? jobDirectionBadge(jobMeta.direction)
+      : null;
   const rateText = jobMeta ? formatJobRate(jobMeta) : null;
   const radiusText = jobMeta ? travelRadiusLabel(jobMeta.travel_willingness) : null;
   const workTypeText = jobMeta?.work_type
@@ -103,9 +106,6 @@ export default function ListingCard({ listing }: { listing: Listing }) {
   return (
     <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm transition hover:border-green-700 hover:shadow-md">
       <Link href={href} className="block group">
-        {/* Phones: title on its own lines, badges wrap below it. From sm up:
-            title left, badges right. Long or unbroken names wrap, never push
-            the card (or the page) sideways. */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
           <h3 className="min-w-0 text-base font-semibold text-neutral-900 group-hover:text-green-800 [overflow-wrap:anywhere] sm:text-lg">
             {listing.title}
@@ -219,8 +219,9 @@ export default function ListingCard({ listing }: { listing: Listing }) {
         </p>
       </Link>
 
-      {/* Contact buttons (owner-claimed businesses only) and website link */}
-      {(phoneHref || email || website) && (
+      {/* Contact buttons (owner-claimed businesses only), website link, and a
+          quote request for service offerings, which we route to the business. */}
+      {(phoneHref || email || website || listing.kind === "service_offering") && (
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3">
           <div className="flex flex-wrap items-center gap-2">
             {phoneHref && (
@@ -262,12 +263,22 @@ export default function ListingCard({ listing }: { listing: Listing }) {
               </a>
             )}
           </div>
-          <Link
-            href={href}
-            className="text-xs font-semibold text-green-800 hover:underline"
-          >
-            View details →
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {listing.kind === "service_offering" && (
+              <Link
+                href={`${href}?quote=1#${ENQUIRY_ANCHOR}`}
+                className="inline-flex items-center rounded-lg bg-green-700 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-800"
+              >
+                Get a quote →
+              </Link>
+            )}
+            <Link
+              href={href}
+              className="text-xs font-semibold text-green-800 hover:underline"
+            >
+              View details →
+            </Link>
+          </div>
         </div>
       )}
     </div>

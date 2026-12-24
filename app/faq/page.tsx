@@ -18,7 +18,7 @@ const FAQ_SCHEMA_ITEMS = [
   {
     question: "Is it really free?",
     answer:
-      "Yes. Free to browse, free to ask for quotes, free to post. No lead fees, no paid placement, no premium tiers.",
+      "Yes. Everyone can post, browse and ask for quotes for free. Selected practical guides may carry a clearly labelled advertisement that helps fund the service. Payment never changes who appears in directory results, reviews, or verification — no lead fees and no paid rankings.",
   },
   {
     question: "Where do the listings come from?",
@@ -64,8 +64,10 @@ export default function FaqPage() {
         </Q>
 
         <Q q="Is it really free?">
-          Yes. Free to browse, free to ask for quotes, free to post. No lead
-          fees, no paid placement, no premium tiers.
+          Yes. Everyone can post, browse and ask for quotes for free. Selected
+          practical guides may carry a clearly labelled advertisement that helps
+          fund the service. Payment never changes who appears in directory
+          results, reviews, or verification — no lead fees and no paid rankings.
         </Q>
 
         <Q q="Where do the listings come from?">

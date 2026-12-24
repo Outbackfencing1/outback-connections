@@ -15,8 +15,10 @@ import {
   buildSpecificTrustChecks,
   contractorEquipmentLabel,
   dealTypeLabel,
+  filterValidInsuranceBadges,
   formatAbn,
   formatBelievableAvailability,
+  formatExperienceYearsLabel,
   publicBio,
   formatPhoneHref,
   insuranceBadgeLabel,
@@ -131,9 +133,7 @@ export default async function VendorTrustSection({
     responded: summary.enquiry_responded,
   });
 
-  const insurances = Array.isArray(summary.insurances_held)
-    ? summary.insurances_held
-    : [];
+  const insurances = filterValidInsuranceBadges(summary.insurances_held);
   const roles = Array.isArray(summary.role_tags) ? summary.role_tags : [];
   const services = Array.isArray(summary.services_offered)
     ? summary.services_offered
@@ -170,6 +170,11 @@ export default async function VendorTrustSection({
   const abn = showContact ? summary.abn : null;
   const abnChecked = showContact && summary.abn_verified;
   const formattedAbn = formatAbn(abn);
+  const experienceLabel = formatExperienceYearsLabel({
+    yearsInDistrict: summary.years_in_district,
+    abn,
+    name: vendorName,
+  });
 
   // Any enquiry form is on a listing page, so without a listing there is none.
   const hasListing = summary.active_listings_count > 0;
@@ -292,9 +297,7 @@ export default async function VendorTrustSection({
                 {summary.postcode
                   ? `${summary.postcode}${summary.state ? ` ${summary.state}` : ""}`
                   : "Regional NSW"}
-                {summary.years_in_district
-                  ? ` · ${summary.years_in_district}+ yrs in district`
-                  : ""}
+                {experienceLabel ? ` · ${experienceLabel}` : ""}
                 {formattedAbn ? ` · ABN ${formattedAbn}` : ""}
                 {memberSinceText ? ` · Listed ${memberSinceText}` : ""}
               </p>

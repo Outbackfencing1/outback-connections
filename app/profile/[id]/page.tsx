@@ -7,6 +7,7 @@ import ShareListingBar from "@/components/detail/ShareListingBar";
 import JsonLd from "@/components/seo/JsonLd";
 import { breadcrumbJsonLd, localBusinessJsonLd } from "@/lib/seo";
 import { publicBusinessContact, type VendorTrustSummary } from "@/lib/trust";
+import { isEligiblePublishedJobListing } from "@/lib/work-board";
 
 export const dynamic = "force-dynamic";
 
@@ -85,10 +86,10 @@ export default async function PublicVendorProfilePage({
     .select(
       `
       id, anonymised_id, slug, kind, side, title, description, postcode, state, created_at,
-      data_source, source_platform,
-      category:categories(slug, label),
+      user_id, data_source, source_platform, source_url, metadata,
+      category:categories(slug, label, pillar),
       business:businesses(claim_status, claimed_by, contact_phone, contact_email, website_url, suburb),
-      job_details(direction, work_type, pay_type, pay_amount, tickets, travel_willingness, experience_years)
+      job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
     `
     )
     .eq("status", "active")
@@ -108,26 +109,36 @@ export default async function PublicVendorProfilePage({
   }
 
   const { data: rawListings } = await listingsQuery;
-  const listings = (rawListings ?? []).map((r) => {
-    const cat = Array.isArray(r.category) ? r.category[0] ?? null : r.category;
-    const biz = Array.isArray(r.business) ? r.business[0] ?? null : r.business;
-    const jd = Array.isArray(r.job_details) ? r.job_details[0] ?? null : r.job_details;
-    return {
-      anonymised_id: r.anonymised_id,
-      slug: r.slug,
-      kind: r.kind,
-      title: r.title,
-      description: r.description,
-      postcode: r.postcode,
-      state: r.state ?? null,
-      created_at: r.created_at,
-      category: cat,
-      data_source: r.data_source,
-      source_platform: r.source_platform,
-      business: biz,
-      job_meta: jd ?? null,
-    };
-  });
+  // A scraped employer record with no confirmed vacancy isn't a job ad, so it
+  // doesn't appear among this profile's listings.
+  const listings = (rawListings ?? [])
+    .filter((r) => (r.kind === "job" ? isEligiblePublishedJobListing(r) : true))
+    .map((r) => {
+      const cat = Array.isArray(r.category) ? r.category[0] ?? null : r.category;
+      const biz = Array.isArray(r.business) ? r.business[0] ?? null : r.business;
+      const jd = Array.isArray(r.job_details) ? r.job_details[0] ?? null : r.job_details;
+      return {
+        anonymised_id: r.anonymised_id,
+        slug: r.slug,
+        kind: r.kind,
+        title: r.title,
+        description: r.description,
+        postcode: r.postcode,
+        state: r.state ?? null,
+        created_at: r.created_at,
+        user_id: r.user_id,
+        category: cat ? { slug: cat.slug, label: cat.label } : null,
+        data_source: r.data_source,
+        source_platform: r.source_platform,
+        business: biz,
+        job_meta: jd
+          ? {
+              ...jd,
+              duration: jd.duration_text ?? null,
+            }
+          : null,
+      };
+    });
 
   const fallbackTitle =
     bizRow?.trading_name ||
@@ -227,4 +238,3 @@ export default async function PublicVendorProfilePage({
     </div>
   );
 }
-

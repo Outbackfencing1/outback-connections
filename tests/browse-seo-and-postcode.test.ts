@@ -12,6 +12,10 @@ import {
   socialMeta,
 } from "@/lib/seo";
 import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
+import { POSTCODE_REGION_OVERRIDES } from "@/lib/regions";
+import { COMMODITY_GROUPS } from "@/lib/sale";
+import { QUICK_COMMODITIES } from "@/components/home/RuralMarketplaceHub";
+import { resolvePublicContactVisibility } from "@/lib/trust";
 import { postedVerb } from "@/lib/format";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
 
@@ -170,10 +174,55 @@ describe("checkPostcodeInput", () => {
     expect(postcodeFilterValue(checkPostcodeInput("abc"))).toBe("");
   });
 
+  it("resolves rural Australian town names (Orange, Molong, Wagga) to their postcodes", () => {
+    expect(checkPostcodeInput("Orange")).toEqual({
+      kind: "town",
+      value: "2800",
+      townLabel: "Orange",
+      state: "NSW",
+    });
+    expect(checkPostcodeInput("Molong, NSW")).toEqual({
+      kind: "town",
+      value: "2866",
+      townLabel: "Molong",
+      state: "NSW",
+    });
+    expect(postcodeFilterValue(checkPostcodeInput("Orange"))).toBe("2800");
+    expect(postcodeFilterValue(checkPostcodeInput("Wagga"))).toBe("2650");
+  });
+
   it("treats blank as no filter", () => {
     expect(checkPostcodeInput("")).toEqual({ kind: "none" });
     expect(checkPostcodeInput(undefined)).toEqual({ kind: "none" });
     expect(postcodeFilterValue(checkPostcodeInput("2800"))).toBe("2800");
+  });
+});
+
+describe("Central West region overrides, commodity codes & unclaimed badge alignment", () => {
+  it("groups Molong (2866) and Blayney (2799) with Orange rather than Dubbo, and Mudgee (2850) with Lithgow - Mudgee", () => {
+    expect(POSTCODE_REGION_OVERRIDES["2866"]).toEqual({ region_name: "Orange", state: "NSW" });
+    expect(POSTCODE_REGION_OVERRIDES["2799"]).toEqual({ region_name: "Orange", state: "NSW" });
+    expect(POSTCODE_REGION_OVERRIDES["2850"]).toEqual({ region_name: "Lithgow - Mudgee", state: "NSW" });
+    expect(POSTCODE_REGION_OVERRIDES["2870"]).toEqual({ region_name: "Lachlan Valley", state: "NSW" });
+  });
+
+  it("keeps every QUICK_COMMODITIES code aligned with canonical COMMODITY_GROUPS codes", () => {
+    const validCodes = new Set(
+      COMMODITY_GROUPS.flatMap((g) => g.options.map((o) => o.code))
+    );
+    for (const item of QUICK_COMMODITIES) {
+      expect(validCodes.has(item.code), `Invalid quick commodity code: ${item.code}`).toBe(true);
+    }
+  });
+
+  it("includes 'Unclaimed' in unclaimed ownershipBadgeLabel so public cards stay explicit", () => {
+    const vis = resolvePublicContactVisibility({
+      dataSource: "scraped",
+      claimStatus: "unclaimed",
+      contactPhone: "0400123456",
+    });
+    expect(vis.ownershipBadgeLabel).toContain("Unclaimed");
+    expect(vis.publicPhone).toBeNull();
   });
 });
 
