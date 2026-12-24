@@ -949,7 +949,9 @@ function addEventToCounters(
 /**
  * Classifies outreach events by server-authenticated actor (`created_by`), separates
  * `profile_claimed` outcomes from outbound touches, and suppresses retry/repeated clicks
- * on the same business + category + actor within `dedupeWindowMinutes` (default 15 mins).
+ * within `dedupeWindowMinutes` (default 15 mins). A contact (call, email, SMS, WhatsApp) is
+ * a retry only when its action, note and status match the last one, the same rule
+ * recordOutreach saves by. Other events match on business + category + actor.
  */
 export function classifyAndDeduplicateOutreachEvents(
   events: readonly RawOutreachEventRow[],
@@ -968,6 +970,8 @@ export function classifyAndDeduplicateOutreachEvents(
   );
 
   const lastSeenByKey = new Map<string, number>();
+  const lastContactByKey = new Map<string, { details: string; ts: number }>();
+  const inviteStatusOnlyByKey = new Map<string, number>();
   const lastNoteByBusiness = new Map<string, string>();
   const windowMs = dedupeWindowMinutes * 60 * 1000;
   let duplicatesSuppressedCount = 0;
@@ -989,8 +993,29 @@ export function classifyAndDeduplicateOutreachEvents(
     const dedupeKey = `${ev.business_id}::${category}::${actorKey}`;
     const ts = new Date(ev.created_at).getTime();
 
-    const prevTs = lastSeenByKey.get(dedupeKey);
-    if (prevTs !== undefined && ts - prevTs >= 0 && ts - prevTs <= windowMs) {
+    const isRecent = (prev: number | undefined) =>
+      prev !== undefined && ts - prev >= 0 && ts - prev <= windowMs;
+
+    const action = (ev.action ?? "").toLowerCase();
+    let isRepeat: boolean;
+    if (["called", "emailed", "sms", "whatsapp"].includes(action)) {
+      const contactKey = `${ev.business_id}::${action}::${actorKey}`;
+      const details = JSON.stringify([ev.note ?? "", ev.outreach_status ?? ""]);
+      const prev = lastContactByKey.get(contactKey);
+      isRepeat = prev?.details === details && isRecent(prev.ts);
+      if (!isRepeat) lastContactByKey.set(contactKey, { details, ts });
+      // "Invite sent" was marked first, then the message was logged: one contact.
+      if (!isRepeat && isRecent(inviteStatusOnlyByKey.get(dedupeKey))) {
+        inviteStatusOnlyByKey.delete(dedupeKey);
+        isRepeat = true;
+      }
+    } else {
+      isRepeat = isRecent(lastSeenByKey.get(dedupeKey));
+      if (!isRepeat && category === "invitation_sent") {
+        inviteStatusOnlyByKey.set(dedupeKey, ts);
+      }
+    }
+    if (isRepeat) {
       duplicatesSuppressedCount += 1;
       continue;
     }

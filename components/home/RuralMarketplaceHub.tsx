@@ -49,8 +49,8 @@ sb
         `
         id, slug, kind, title, description, postcode, state, user_id, data_source, source_platform, source_url, metadata,
         category:categories(slug, label, pillar),
-        business:businesses(claim_status),
-        job_details(tickets)
+        business:businesses(claim_status, website_url),
+        job_details(direction, work_type, pay_type, pay_amount, start_date, duration_text, accommodation_provided, tickets, travel_willingness, experience_years)
       `
       )
       .eq("kind", "job")

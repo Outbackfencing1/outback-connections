@@ -195,6 +195,38 @@ describe("Audit Fixes & Rural Hub Growth Coordinator Operating System", () => {
     expect(summary.byAli.outboundTouchesTotal).toBe(2);
   });
 
+  it("3b. Separate contacts within 15 minutes each count; marking 'invite sent' beside one does not", () => {
+    const summarise = (
+      rows: Array<{ action: string; note?: string; outreach_status?: string }>
+    ) =>
+      classifyAndDeduplicateOutreachEvents(
+        rows.map((r, i) => ({
+          id: `ev-${i}`,
+          business_id: "biz-orange-1",
+          outreach_status: "invite_sent",
+          created_by: "ali-uid-1",
+          created_at: `2026-10-21T03:0${i}:00.000Z`,
+          ...r,
+        })),
+        new Set(["ali-uid-1"]),
+        new Set(["ali-uid-1"])
+      ).byAli;
+
+    expect(summarise([{ action: "emailed" }, { action: "sms" }]).invitationsSent).toBe(2);
+    expect(
+      summarise([
+        { action: "called", note: "No answer", outreach_status: "attempted" },
+        { action: "called", note: "No answer on the mobile", outreach_status: "attempted" },
+        { action: "called", note: "No answer on the mobile", outreach_status: "attempted" },
+      ]).callsAttempted
+    ).toBe(2);
+    expect(summarise([{ action: "emailed" }, { action: "status_changed" }]).invitationsSent).toBe(1);
+    expect(
+      summarise([{ action: "status_changed" }, { action: "emailed" }, { action: "sms" }])
+        .invitationsSent
+    ).toBe(2);
+  });
+
   it("4. Time windowing: 'Today' and 'This week' use Australia/Sydney calendar boundaries rather than rolling UTC windows", () => {
     // 2026-10-21 10:30 AEDT (UTC+11) = 2026-10-20T23:30:00.000Z (Wednesday in Sydney, Tuesday in UTC!)
     const wedMorningSydney = new Date("2026-10-20T23:30:00.000Z");
