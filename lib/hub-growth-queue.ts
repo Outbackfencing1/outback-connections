@@ -1163,25 +1163,25 @@ export function evaluateTownCategoryReadiness(params: {
     }
 
     const meta = row.metadata ?? {};
-    const freshnessIso =
-      row.owner_confirmed_at ??
-      row.claimed_at ??
-      biz?.claimed_at ??
-      row.last_verified_at ??
-      row.public_source_checked_at ??
-      (typeof meta.public_source_checked_at === "string"
-        ? meta.public_source_checked_at
-        : null) ??
-      (typeof meta.last_verified_at === "string" ? meta.last_verified_at : null) ??
-      null;
+    // Any of these confirms the business, so the latest one decides. A renewal check
+    // (/dashboard/admin/expiring) counts only when staff found the business trading.
+    const confirmedAtMs = [
+      row.owner_confirmed_at,
+      row.claimed_at,
+      biz?.claimed_at,
+      row.last_verified_at,
+      row.public_source_checked_at,
+      meta.public_source_checked_at,
+      meta.last_verified_at,
+      meta.last_check_result === "trading" ? meta.last_checked_at : null,
+    ]
+      .map((v) => (typeof v === "string" ? new Date(v).getTime() : Number.NaN))
+      .filter((ms) => !Number.isNaN(ms));
 
-    if (!freshnessIso) {
+    if (confirmedAtMs.length === 0) {
       missingFreshnessTimestampCount += 1;
-    } else {
-      const ageMs = now.getTime() - new Date(freshnessIso).getTime();
-      if (Number.isNaN(ageMs) || ageMs > sixtyDaysMs) {
-        staleOver60DaysCount += 1;
-      }
+    } else if (now.getTime() - Math.max(...confirmedAtMs) > sixtyDaysMs) {
+      staleOver60DaysCount += 1;
     }
   }
 

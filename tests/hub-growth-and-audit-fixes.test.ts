@@ -296,6 +296,37 @@ describe("Audit Fixes & Rural Hub Growth Coordinator Operating System", () => {
     expect(nullSourceUnclaimedEval.publicSourceCheckedCount).toBe(1);
   });
 
+  it("counts a renewal check as fresh only when staff found the business trading", () => {
+    const freshness = (metadata: Record<string, unknown>, claimed_at: string | null = null) =>
+      evaluateTownCategoryReadiness({
+        town: "Forbes",
+        postcode: "2871",
+        categorySlug: "fencing-contractor",
+        categoryLabel: "Fencing Contractors",
+        minimumRequired: 1,
+        listings: [
+          {
+            id: "f1",
+            slug: "forbes-1",
+            title: "Forbes Fencer 1",
+            postcode: "2871",
+            source_url: "https://forbesfencer1.com.au",
+            claimed_at,
+            metadata,
+          },
+        ],
+        now: new Date("2026-12-24T00:00:00Z"),
+      }).checks.find((c) => c.key === "freshness_60_days")!.status;
+
+    const today = "2026-12-23T22:00:00Z";
+    const old = "2026-06-01T00:00:00Z";
+    expect(freshness({ last_check_result: "trading", last_checked_at: today })).toBe("passed");
+    expect(freshness({ last_check_result: "not_found", last_checked_at: today })).toBe("not_checked");
+    expect(freshness({ last_check_result: "trading", last_checked_at: old })).toBe("failed");
+    // An old claim date does not hide today's check.
+    expect(freshness({ last_check_result: "trading", last_checked_at: today }, old)).toBe("passed");
+  });
+
   it("7. Freshness and QA gates: missing freshness timestamps and missing QA check records produce 'not_checked', never 'passed'", () => {
     const cellEval = evaluateTownCategoryReadiness({
       town: "Forbes",
