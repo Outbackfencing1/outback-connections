@@ -286,7 +286,9 @@ svc
 
   let aliAdditionsToday = 0;
   let aliAdditionsThisWeek = 0;
+  let aliAwaitingSourceThisWeek = 0;
   let otherStaffAdditionsThisWeek = 0;
+  let otherStaffAwaitingSourceThisWeek = 0;
   let bulkSeedAdditionsThisWeek = 0;
   let customerSelfServiceAdditionsThisWeek = 0;
   let unattributedAdditionsThisWeek = 0;
@@ -308,8 +310,14 @@ svc
       aliUserIds,
       staffUserIds
     );
-    if (attr.actorBucket === "ali") aliAdditionsThisWeek += 1;
-    else if (attr.actorBucket === "other_staff") otherStaffAdditionsThisWeek += 1;
+    // The row is labelled "Verified", so staff additions still waiting on a source are shown apart.
+    if (attr.actorBucket === "ali") {
+      if (attr.isVerifiedAddition) aliAdditionsThisWeek += 1;
+      else aliAwaitingSourceThisWeek += 1;
+    } else if (attr.actorBucket === "other_staff") {
+      if (attr.isVerifiedAddition) otherStaffAdditionsThisWeek += 1;
+      else otherStaffAwaitingSourceThisWeek += 1;
+    }
     else if (attr.actorBucket === "bulk_import_or_seed") bulkSeedAdditionsThisWeek += 1;
     else if (attr.actorBucket === "customer_self_service") customerSelfServiceAdditionsThisWeek += 1;
     else unattributedAdditionsThisWeek += 1;
@@ -751,8 +759,20 @@ svc
                 </td>
                 <td className="px-3 py-2.5 font-bold text-green-900">
                   {aliAdditionsToday} today · {aliAdditionsThisWeek} this week
+                  {aliAwaitingSourceThisWeek > 0 && (
+                    <span className="block font-normal text-neutral-600">
+                      {aliAwaitingSourceThisWeek} more need a source link
+                    </span>
+                  )}
                 </td>
-                <td className="px-3 py-2.5">{otherStaffAdditionsThisWeek}</td>
+                <td className="px-3 py-2.5">
+                  {otherStaffAdditionsThisWeek}
+                  {otherStaffAwaitingSourceThisWeek > 0 && (
+                    <span className="block text-neutral-600">
+                      {otherStaffAwaitingSourceThisWeek} more need a source link
+                    </span>
+                  )}
+                </td>
                 <td className="px-3 py-2.5">{customerSelfServiceAdditionsThisWeek}</td>
                 <td className="px-3 py-2.5 text-neutral-500">
                   {bulkSeedAdditionsThisWeek} seed · {unattributedAdditionsThisWeek} unattributed

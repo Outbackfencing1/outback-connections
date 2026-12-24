@@ -179,7 +179,7 @@ svc
         aliUserIds,
         staffUserIds
       );
-      if (attr.actorBucket === "ali") aliAdditionsThisWeek += 1;
+      if (attr.actorBucket === "ali" && attr.isVerifiedAddition) aliAdditionsThisWeek += 1;
     }
 
     activeJobsCount = rows.filter((r) => {
@@ -352,7 +352,7 @@ svc
                 </div>
                 <div className="flex flex-wrap gap-2 text-xs">
                   <span className="rounded bg-neutral-100 px-2.5 py-1 font-semibold">
-                    Ali Additions (Today / Week): {aliAdditionsToday} / {aliAdditionsThisWeek}{" "}
+                    Ali Verified Additions (Today / Week): {aliAdditionsToday} / {aliAdditionsThisWeek}{" "}
                     <span className="font-normal text-neutral-500">
                       (Whole-site week: {siteAdditionsThisWeek})
                     </span>
