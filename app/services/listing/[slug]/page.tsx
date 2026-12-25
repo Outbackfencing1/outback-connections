@@ -1,3 +1,4 @@
+import { expiryText } from "@/lib/listing-expiry";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -197,6 +198,11 @@ export default async function ServiceDetailPage({
   const publicContact = publicBusinessContact(business);
   const isUnclaimedScraped =
     listing.data_source === "scraped" && !publicContact.ownerControlled;
+  // A profile nobody runs yet stays up until it's claimed, so it has no date to show.
+  const expiry =
+    isUnclaimedScraped && listing.kind === "service_offering" && !isExpiredOrFilled
+      ? null
+      : expiryText(listing.expires_at, isExpiredOrFilled);
   const trustBadge = publicContact.ownerControlled ? "Claimed by the owner" : null;
   const responded = responseLine(responseStats as { answered?: number; responded?: number } | null);
 
@@ -323,10 +329,8 @@ export default async function ServiceDetailPage({
         {cat?.label ?? "—"} ·{" "}
         {resolvedSuburb ? `${resolvedSuburb}, ` : ""}
         {listing.state ? `${listing.postcode} ${listing.state}` : `Postcode ${listing.postcode}`}{" "}
-        · {postedVerb(listing.data_source)} {relativeTime(listing.created_at)} ·{" "}
-        {isExpiredOrFilled
-          ? `Expired ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`
-          : `Expires ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`}
+        · {postedVerb(listing.data_source)} {relativeTime(listing.created_at)}
+        {expiry && ` · ${expiry}`}
       </p>
 
       {isExpiredOrFilled ? (
