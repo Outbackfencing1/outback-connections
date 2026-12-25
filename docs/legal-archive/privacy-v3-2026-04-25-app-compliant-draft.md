@@ -3,7 +3,8 @@
 - **Version:** `v3-2026-04-25-app-compliant-draft`
 - **Effective from:** 25 April 2026
 - **Source path at time of writing:** `app/privacy/page.tsx`
-- **Status:** **Current** (still served on `/privacy` as of 26 April 2026)
+- **Status:** Superseded 26 December 2026. Its last published wording is
+  the page source at git commit `d834650`.
 
 This file is the authoritative wording of the version named above. Any
 user who consented to this version agreed to the text described here.

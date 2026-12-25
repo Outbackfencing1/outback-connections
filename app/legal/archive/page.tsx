@@ -15,10 +15,17 @@ const VERSIONS: Array<{
 }> = [
   {
     kind: "Privacy notice",
+    version: "v4-2026-12-26-ad-results-draft",
+    effective: "26 December 2026",
+    archivePath: "docs/legal-archive/privacy-v4-2026-12-26-ad-results-draft.md",
+    isCurrent: true,
+  },
+  {
+    kind: "Privacy notice",
     version: "v3-2026-04-25-app-compliant-draft",
     effective: "25 April 2026",
     archivePath: "docs/legal-archive/privacy-v3-2026-04-25-app-compliant-draft.md",
-    isCurrent: true,
+    isCurrent: false,
   },
   {
     kind: "Terms",
@@ -43,10 +50,17 @@ const VERSIONS: Array<{
   },
   {
     kind: "Cookies notice",
+    version: "v4-2026-12-26-ad-results-draft",
+    effective: "26 December 2026",
+    archivePath: "docs/legal-archive/cookies-v4-2026-12-26-ad-results-draft.md",
+    isCurrent: true,
+  },
+  {
+    kind: "Cookies notice",
     version: "v3-2026-04-25-marketplace-draft",
     effective: "25 April 2026",
     archivePath: "docs/legal-archive/cookies-v3-2026-04-25-marketplace-draft.md",
-    isCurrent: true,
+    isCurrent: false,
   },
 ];
 

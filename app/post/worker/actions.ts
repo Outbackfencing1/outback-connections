@@ -4,6 +4,7 @@
 // photos. No account. Nothing shows until a person on our team has had a look
 // (/dashboard/admin/fencing-jobs), because anyone can type anyone's number.
 import { headers } from "next/headers";
+import { recordAdResult } from "@/lib/ad-results";
 import { cleanPhotos, photosFrom, savePhotos } from "@/lib/fencer-photos";
 import { listingWithMobile } from "@/lib/fencer-store";
 import { skillLabel } from "@/lib/fencers";
@@ -115,6 +116,7 @@ export async function addWorker(formData: FormData): Promise<AddResult> {
     await admin.from("listings").delete().eq("id", listing.id);
     return no(TROUBLE);
   }
+  await recordAdResult("worker");
   const saved = await savePhotos(admin, listing.id, photos.photos);
   await tellTeam(
     `New person to check: ${v.name}, ${placeOf(v.postcode)}`,

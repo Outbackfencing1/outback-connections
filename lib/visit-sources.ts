@@ -7,6 +7,8 @@
 // can carry search terms or an email address), and only the three utm_ tags,
 // cleaned. Nothing is read from or written to a cookie or browser storage.
 
+import { adClickFrom } from "@/lib/ad-click";
+
 export type VisitEntry = {
   /** The first page of a visit from outside the site (or typed in). */
   entry: true;
@@ -94,6 +96,12 @@ export function buildVisitPayload(args: {
   for (const k of UTM_KEYS) {
     const v = cleanTag(url.searchParams.get(k));
     if (v) out[k] = v;
+  }
+  // A Google ad whose link was never tagged would count as a free Google visit.
+  // The click ID itself is not kept here.
+  if (!out.utm_source && adClickFrom(url.searchParams)) {
+    out.utm_source = "google";
+    out.utm_medium = "cpc";
   }
   return out;
 }

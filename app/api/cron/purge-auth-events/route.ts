@@ -40,6 +40,13 @@ export async function GET(req: NextRequest) {
   const { error: fixError } = await admin.rpc("purge_old_fix_requests");
   if (fixError && fixError.code !== "PGRST202") console.error("[cron] purge_old_fix_requests failed:", fixError.message);
 
+  // Ad click IDs. Google stops taking them after 90 days.
+  const { error: adError } = await admin
+    .from("ad_results")
+    .delete()
+    .lt("created_at", new Date(Date.now() - 180 * 86_400_000).toISOString());
+  if (adError && adError.code !== "PGRST205") console.error("[cron] ad_results purge failed:", adError.message);
+
   return NextResponse.json({
     ok: true,
     deleted: data,

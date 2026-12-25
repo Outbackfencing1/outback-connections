@@ -5,6 +5,8 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import LockdownBanner from "@/components/LockdownBanner";
 import HumanPing from "@/components/HumanPing";
+import AdOk from "@/components/AdOk";
+import NoticeUpdate from "@/components/NoticeUpdate";
 import { organizationJsonLd, jsonLdScript, socialMeta } from "@/lib/seo";
 
 const baseUrl =
@@ -40,10 +42,12 @@ export default function RootLayout({
         <div className="flex min-h-dvh flex-col">
           <LockdownBanner />
           <Header />
+          <NoticeUpdate />
           <main className="flex-1">{children}</main>
           <Footer />
         </div>
         <HumanPing />
+        <AdOk />
       </body>
     </html>
   );
