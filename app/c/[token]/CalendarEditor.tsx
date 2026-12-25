@@ -85,7 +85,7 @@ export default function CalendarEditor({
                   aria-label={`${full ? "Free" : "Book"} the week of ${w.label}`}
                   className="min-h-11 rounded-lg border border-neutral-400 bg-white px-3 text-sm font-semibold text-neutral-900 active:bg-neutral-100"
                 >
-                  {full ? "Free this week up" : "Booked all week"}
+                  {full ? "Mark all free" : "Mark all booked"}
                 </button>
               </div>
               <div className="mt-2 grid grid-cols-7 gap-1">

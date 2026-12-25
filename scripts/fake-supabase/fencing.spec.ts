@@ -51,7 +51,13 @@ async function as(context: BrowserContext, who: "member" | "staff" | "admin") {
 }
 async function noSideways(page: Page) {
   const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-  expect(w[0], "page scrolls sideways").toBeLessThanOrEqual(w[1]);
+  const wide = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5)
+      .map((e) => `${e.tagName}.${e.className} "${(e.textContent ?? "").slice(0, 40)}" ${Math.round(e.getBoundingClientRect().right)}`.slice(0, 200))
+      .slice(0, 6)
+  );
+  expect(w[0], `page scrolls sideways: ${wide.join(" | ")}`).toBeLessThanOrEqual(w[1]);
 }
 
 /** A small real JPEG with an EXIF block that says "GPS-SECRET". */

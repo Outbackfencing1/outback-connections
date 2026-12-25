@@ -40,7 +40,8 @@ const fencer = (n, title, suburb, postcode) => ({
   slug: `test-fencer-${n}`,
   kind: "service_offering",
   title,
-  description: "Fixture fencer. Not a real business.",
+  // What the database wrote for every page we made: filler, never shown.
+  description: `${title} operates as a local fencing contractor servicing ${suburb} and surrounding regional properties.`,
   postcode,
   state: "NSW",
   status: "active",

@@ -52,7 +52,7 @@ export default function MobileMenu({
 
   return (
     <details ref={menu} className="relative">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-neutral-400 bg-white px-3 text-base font-semibold text-neutral-900 max-[350px]:px-2 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-neutral-400 bg-white px-3 text-base font-semibold text-neutral-900 max-[350px]:px-2 max-[350px]:text-sm [&::-webkit-details-marker]:hidden">
         <svg aria-hidden="true" width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <path d="M1 1h14M1 6h14M1 11h14" />
         </svg>
