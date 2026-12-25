@@ -7,8 +7,8 @@ export const metadata = {
     "What we collect, why, how long we keep it, and how to delete it. APP-compliant working draft.",
 };
 
-const POLICY_VERSION = "v3-2026-04-25-app-compliant-draft";
-const LAST_UPDATED = "22 December 2026";
+const POLICY_VERSION = "v4-2026-12-26-ad-results-draft";
+const LAST_UPDATED = "26 December 2026";
 
 export default function PrivacyPage() {
   return (
@@ -60,8 +60,7 @@ export default function PrivacyPage() {
       <section className="mt-8 space-y-3">
         <h2 className="text-xl font-bold">Anonymity and pseudonyms (APP 2)</h2>
         <p className="text-neutral-800">
-          You can browse listings without giving us any personal
-          information. You can also post a fencing job without an account or your
+          You can browse listings without telling us who you are. You can also post a fencing job without an account or your
           name. To post any other listing you must sign up with
           an email address; we don&apos;t require your real name on the
           public listing (a display name is fine).
@@ -146,12 +145,28 @@ export default function PrivacyPage() {
           request timestamps. Standard infrastructure logging from Vercel.
         </p>
         <p className="text-neutral-800">
-          <strong>Cookies:</strong> see <Link href="/cookies" className="underline">our cookies notice</Link> for the full list. Only ones the
-          site needs to work: no analytics cookies, no tracking pixels.
+          <strong>Visits:</strong> we keep our own log of listing pages opened,
+          searches (with any postcode or filter you chose), some buttons tapped,
+          the first page you landed on, and the site or ad that sent you, with
+          the time, your IP address and your browser. If you&apos;re signed in it
+          also records your account. We use it to tell people from bots, count
+          visitors and see what work is being looked for.
         </p>
         <p className="text-neutral-800">
-          We use this information to run the marketplace, prevent abuse,
-          comply with the law, and (for opt-in users) send occasional
+          <strong>Our Google ads:</strong> if you tap one, we may ask if we can
+          tell Google when it leads to a job, a quote request or someone adding
+          themselves. Only if you say yes, we keep the ad&apos;s click ID and
+          send it to Google with which of the three it was and when. We never
+          send your name, number, email or what the job is, and no Google code
+          runs on this site.
+        </p>
+        <p className="text-neutral-800">
+          <strong>Cookies:</strong> see <Link href="/cookies" className="underline">our cookies notice</Link> for the full list. Only ones the
+          site needs to work, plus the ad one above, which we ask about first.
+        </p>
+        <p className="text-neutral-800">
+          We use this information to run and improve the marketplace, prevent
+          abuse, comply with the law, see whether our ads work, and (for opt-in users) send occasional
           product updates. We don&apos;t use it for any other purpose.
         </p>
       </section>
@@ -195,9 +210,10 @@ export default function PrivacyPage() {
           Cross-border disclosure (APP 8)
         </h2>
         <p className="text-neutral-800">
-          We don&apos;t intentionally disclose your personal information
-          to anyone overseas. Our infrastructure providers may process
-          data in their global facilities:
+          Our infrastructure providers may process data in their global
+          facilities, and Google gets the ad result described above if you said
+          yes to it. We don&apos;t otherwise intentionally disclose your
+          personal information to anyone overseas.
         </p>
         <ul className="list-disc space-y-1 pl-6 text-neutral-800">
           <li>
@@ -213,6 +229,10 @@ export default function PrivacyPage() {
           <li>
             <strong>Resend</strong> (transactional email) — US-based,
             email delivery is global.
+          </li>
+          <li>
+            <strong>Google Ads</strong> — US-based. Only the ad click ID, the
+            kind of result and the time, and only if you said yes.
           </li>
         </ul>
         <p className="text-neutral-800">
@@ -335,6 +355,8 @@ export default function PrivacyPage() {
           </li>
           <li>Account info: kept until you delete your account.</li>
           <li>Server logs: typically rotated within 30 days.</li>
+          <li>Our own log of visits: we haven&apos;t set an end date for it yet.</li>
+          <li>Ad results: deleted after 180 days.</li>
           <li>
             Flag records: kept while the listing exists; cascade-deleted
             with the listing or the flagger&apos;s account.

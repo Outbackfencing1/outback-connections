@@ -3,7 +3,8 @@
 - **Version:** `v3-2026-04-25-marketplace-draft`
 - **Effective from:** 25 April 2026
 - **Source path at time of writing:** `app/cookies/page.tsx`
-- **Status:** **Current**
+- **Status:** Superseded 26 December 2026. Its last published wording is
+  the page source at git commit `d834650`.
 
 ## What it covers
 

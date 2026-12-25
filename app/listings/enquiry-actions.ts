@@ -15,6 +15,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { NOTIFICATION_TO, buildHtmlFooter, buildTextFooter, escapeHtml, sendEmail } from "@/lib/email";
 import { listingHref } from "@/lib/format";
 import { logEvent } from "@/lib/analytics";
+import { recordAdResult } from "@/lib/ad-results";
 import { regionsForPostcodes } from "@/lib/regions";
 import { resolveEnquiryDelivery, teamCopyRouting, validateEnquiry } from "@/lib/enquiries";
 import { ownerEmail } from "@/lib/owner-email";
@@ -222,6 +223,7 @@ async function processVerifiedEnquiry({
     vertical: listing.vertical ?? null,
     properties: { category: cat?.slug ?? null, claimed, postcode: validated.postcode, region_state: regionState },
   });
+  await recordAdResult("quote");
 
   const listingPath = listingHref(listing.kind, listing.slug);
   const contactLines = [

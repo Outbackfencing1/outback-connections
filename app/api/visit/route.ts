@@ -10,25 +10,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { logEvent } from "@/lib/analytics";
+import { fromOurPages } from "@/lib/from-our-pages";
 import { parseVisitPayload } from "@/lib/visit-sources";
 
 export const dynamic = "force-dynamic";
 
 const INTERNAL_COOKIE = "oc_internal";
-
-// Only our own pages send this. Browsers that predate Sec-Fetch-Site (old
-// iPhones) may send neither header and are let through.
-function fromOurPages(req: NextRequest): boolean {
-  const site = req.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin") return false;
-  const origin = req.headers.get("origin");
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === req.nextUrl.host;
-  } catch {
-    return false;
-  }
-}
 
 export async function POST(req: NextRequest) {
   if (!fromOurPages(req)) return new NextResponse(null, { status: 403 });

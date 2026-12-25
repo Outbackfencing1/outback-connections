@@ -9,6 +9,7 @@
 // connection, lockdown respected.
 import { headers } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { recordAdResult } from "@/lib/ad-results";
 import { checkAnyPost, NOT_SURE } from "@/lib/fencing-job-intake";
 import { askedFencer, createJob } from "@/lib/fencing-job-server";
 import { rememberJob } from "@/lib/job-cookie";
@@ -61,5 +62,6 @@ export async function postJob(formData: FormData): Promise<PostResult> {
   const token = await createJob(admin, v, { ip, userAgent: h.get("user-agent") }, wanted?.id ?? null);
   if (!token) return no(TROUBLE);
   await rememberJob(token);
+  await recordAdResult("job");
   return { ok: true, href: `/j/${token}` };
 }

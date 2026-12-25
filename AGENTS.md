@@ -40,6 +40,9 @@ Architecture source of truth: `SPINE-BUILD.md`. Current state: `HANDOFF.md`.
    shows on its own website, matched there by us, linked to that page, and
    switched on by an admin. Most listed fencers are one person, so a number from
    a directory, a search or Facebook never counts.
+   No tracking script from another company goes on the site, Google's included:
+   the ad account's tag collects typed emails and phone numbers by itself
+   (`docs/AD-LINKS.md`).
 3. **Farmer data.** Quote requests (`listing_enquiries`) are a farmer's
    personal details given under consent for ONE business. Staff/admin-only,
    never public, never bulk-exported, purged after 12 months. The only

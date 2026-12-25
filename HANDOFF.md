@@ -8,6 +8,25 @@ Pushing to `main` deploys production.
 
 ---
 
+## 26 Dec 2026: which Google ads worked, tagged links, honest notices (branch `feat/ad-results-and-cookies`, NOT live)
+
+Waiting on Josh to read the new wording. Off until `NEXT_PUBLIC_AD_RESULTS=on`.
+
+- **Ad results** without any Google code on the site: how, why and the switch-on steps are in `docs/AD-LINKS.md`.
+  The database step `20261226090000_ad_results.sql` is **not applied**.
+- **Links**: one line for the Google campaign's Final URL suffix, plus Facebook links. An untagged Google ad now
+  counts as `google / cpc`, not as a free Google visit.
+- **Cookies and privacy notices** (v4): the old ones said "no analytics" and that we don't track pages, but the site has
+  logged visits since June. Now they say what is logged. A strip under the header says they changed, because the
+  privacy notice promises one for 14 days. If this goes live after 4 Jan, move `SHOW_UNTIL` in
+  `components/NoticeUpdate.tsx`. The same promise includes an email to people who opted in to updates (2 on 26 Dec).
+- **Decide:** `events` and `search_queries` keep IP addresses with no end date, and the notice says so. Suggest clearing
+  the address and browser after 12 months.
+- **Making the repo private** breaks the "View frozen snapshot" links on `/legal/archive`, which open GitHub. Serve those
+  files from the site first.
+
+---
+
 ## 25 Dec 2026: any rural job, a jobs board, workers of every trade, ratings (PR 41, live 25 Dec)
 
 PR 41 carried PRs 33 and 39 with it, on Josh's "Put it live". Database steps are applied and filed under
