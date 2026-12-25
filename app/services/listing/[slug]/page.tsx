@@ -211,6 +211,11 @@ export default async function ServiceDetailPage({
   const publicContact = publicBusinessContact(business);
   const isUnclaimedScraped =
     listing.data_source === "scraped" && !publicContact.ownerControlled;
+  // A profile nobody runs yet stays up until it's claimed, so it has no date to show.
+  const expiry =
+    isUnclaimedScraped && listing.kind === "service_offering" && !isExpiredOrFilled
+      ? null
+      : expiryText(listing.expires_at, isExpiredOrFilled);
   const trustBadge = publicContact.ownerControlled ? "Claimed by the owner" : null;
   // They answered a job from their own link, or added themselves (AGENTS.md rule 1).
   const confirmed =
@@ -351,9 +356,7 @@ export default async function ServiceDetailPage({
         {resolvedSuburb ? `${resolvedSuburb}, ` : ""}
         {listing.state ? `${listing.postcode} ${listing.state}` : `Postcode ${listing.postcode}`}{" "}
         {!isUnclaimedScraped && ` · ${postedVerb(listing.data_source)} ${relativeTime(listing.created_at)}`}
-        {(isUnclaimedScraped && !isExpiredOrFilled ? [] : [expiryText(listing.expires_at, isExpiredOrFilled)])
-          .filter(Boolean)
-          .map((t) => ` · ${t}`)}
+        {expiry && ` · ${expiry}`}
       </p>}
 
       {confirmed && <ConfirmedDetails fencer={confirmed} quoteHref={jobHref ?? undefined} />}
