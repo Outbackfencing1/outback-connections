@@ -7,11 +7,10 @@ import { isMissingTable } from "@/lib/db-errors";
 import { candidates, due } from "@/lib/published-contact-store";
 import { getStaffAccess } from "@/lib/staff-access";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { checkNextSites, hideNumber, settleRequest, showMatched } from "./actions";
+import { hideNumber, settleRequest, showMatched } from "./actions";
 
 export const metadata = { title: "Listed numbers — Outback Connections", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
 
 const go = "min-h-11 rounded-xl bg-green-700 px-4 text-base font-bold text-white hover:bg-green-800";
 const quiet = "min-h-11 rounded-xl border border-neutral-400 bg-white px-4 text-sm font-semibold text-neutral-900 hover:border-green-700";
@@ -128,16 +127,12 @@ export default async function ListedNumbersPage() {
             </div>
           ))}
         </dl>
+        {waiting > 0 && <p className="mt-2 text-sm text-neutral-700">The rest get looked at by themselves, every hour.</p>}
         {noAnswer > 0 && <p className="mt-2 text-sm text-neutral-700">{noAnswer} didn&apos;t answer. We&apos;ll try those again tomorrow.</p>}
         <div className="mt-3 flex flex-wrap gap-2">
-          {waiting > 0 && (
-            <form action={checkNextSites}>
-              <button className={go}>Look at the next {Math.min(10, waiting)} websites</button>
-            </form>
-          )}
           {access.isAdmin && matched.length > showing && (
             <form action={showMatched}>
-              <button className={quiet}>Show the {matched.length - showing} matched numbers to everyone</button>
+              <button className={go}>Show the {matched.length - showing} matched numbers to everyone</button>
             </form>
           )}
         </div>

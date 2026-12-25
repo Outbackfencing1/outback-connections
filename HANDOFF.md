@@ -46,7 +46,8 @@ calendar so they can easily say when they're booked or available.
   "Next free: week of ...". After 30 days without a touch it says to ask instead. It also moves
   someone who is free soon up the best three, and someone booked for eight weeks down.
 - **Their own published number** (`/dashboard/admin/listed-numbers`): checks whether the number we hold is
-  on the business's own website. An admin then switches it on. Nothing is on by default.
+  on the business's own website. `/api/cron/check-listed-sites` looks hourly, keeps to each site's
+  robots.txt, and only notes the answer. An admin then switches it on. Nothing is on by default.
 
 **Database: applied 25 Dec** (`20261225021704`, `065006`, `065111`). Each has its undo at the top. The first one also puts back profiles that ran out.
 
