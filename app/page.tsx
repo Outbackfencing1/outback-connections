@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { unstable_cache } from "next/cache";
+import { createAnonClient } from "@/lib/supabase/anon";
 import { createClient } from "@/lib/supabase/server";
 import { getCountsByPillar, type PillarStats } from "@/lib/category-counts";
 import { kindLabel, listingHref, postedVerb, relativeTime } from "@/lib/format";
@@ -28,12 +30,28 @@ export const metadata = {
 
 export const dynamic = "force-dynamic";
 
+// The three totals need every live listing, so keep them for a minute rather than
+// read the lot for each visitor. A failed read throws, so it is never kept.
+const readLiveStats = unstable_cache(fetchLiveStats, ["home-live-stats-v1"], {
+  revalidate: 60,
+  tags: ["category-counts"],
+});
+
 async function getLiveStats() {
-  const supabase = createClient();
+  try {
+    return await readLiveStats();
+  } catch (e) {
+    console.error("[home] stats failed:", e instanceof Error ? e.message : e);
+    return { active: 0, recent: 0, postcodes: 0 };
+  }
+}
+
+async function fetchLiveStats() {
+  const supabase = createAnonClient();
   const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const nowIso = new Date().toISOString();
 
-  const { data: rows } = await fetchAllRows((first, last) =>
+  const { data: rows, error } = await fetchAllRows((first, last) =>
 supabase
     .from("listings")
     .select(
@@ -52,6 +70,8 @@ supabase
     .order("id")
     .range(first, last)
   );
+
+  if (error) throw new Error(error.message);
 
   const eligibleRows = (rows ?? []).filter((r) => {
     if (!isRuralPostcode(r.postcode, r.state)) return false;
