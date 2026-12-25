@@ -22,6 +22,10 @@
       "schedule": "0 4 * * *"
     },
     {
+      "path": "/api/cron/check-listed-sites",
+      "schedule": "10 * * * *"
+    },
+    {
       "path": "/api/cron/shopify-sales-sync",
       "schedule": "0 20 * * 0"
     },

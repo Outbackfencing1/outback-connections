@@ -46,7 +46,8 @@ calendar so they can easily say when they're booked or available.
   "Next free: week of ...". After 30 days without a touch it says to ask instead. It also moves
   someone who is free soon up the best three, and someone booked for eight weeks down.
 - **Their own published number** (`/dashboard/admin/listed-numbers`): checks whether the number we hold is
-  on the business's own website. An admin then switches it on. Nothing is on by default.
+  on the business's own website. `/api/cron/check-listed-sites` looks hourly, keeps to each site's
+  robots.txt, and only notes the answer. An admin then switches it on. Nothing is on by default.
 
 **Database: three drafts, NOT applied**, in `supabase/migrations/_drafts/` (`20261225150000`,
 `150100`, `150200`). The code works without them: no calendar, no numbers, and Fix or remove asks

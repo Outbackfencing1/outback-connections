@@ -1,7 +1,8 @@
 // lib/published-contact-check.ts
-// Opens a listed business's own website and looks for the number we hold. Staff
-// start it, ten sites at a time. It reads the home page and at most three
-// contact pages, and says who we are.
+// Opens a listed business's own website and looks for the number we hold. Runs
+// by itself from /api/cron/check-listed-sites. It reads robots.txt first and
+// keeps to it, then the home page and at most three contact pages, one at a
+// time with a pause between, and says who we are. It never leaves their site.
 import "server-only";
 import { lookup } from "node:dns";
 import { request as httpRequest, type IncomingMessage } from "node:http";
@@ -10,10 +11,16 @@ import { isIP, type LookupFunction } from "node:net";
 import type { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip } from "node:zlib";
 import { contactLinks, couldBeTheirOwnSite, hostOf, phoneOnPage, plainPhone } from "@/lib/published-contact";
+import { NO_RULES, parseRobots, type Robots } from "@/lib/robots-txt";
 
 const AGENT = "OutbackConnections contact check (https://www.outbackconnections.com.au/about)";
 const TIMEOUT_MS = 8_000;
 const MAX_BYTES = 1_500_000;
+const PAUSE_MS = 1_500;
+/** A site that wants longer than this between pages gets its home page read and no more. */
+const LONGEST_DELAY_S = 5;
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export type SiteCheck =
   | { result: "on_their_site"; page_url: string }
@@ -56,7 +63,7 @@ function open(u: URL): Promise<IncomingMessage> {
         // A fresh connection each time: a kept one would skip the lookup above.
         agent: false,
         signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: { "user-agent": AGENT, accept: "text/html", "accept-encoding": "gzip, br" },
+        headers: { "user-agent": AGENT, accept: "text/html, text/plain", "accept-encoding": "gzip, br" },
       },
       resolve
     );
@@ -74,13 +81,18 @@ function unpacked(res: IncomingMessage): Readable | null {
   return res.pipe(out);
 }
 
-async function readPage(start: string): Promise<{ html: string; url: string } | null> {
+type Page = { status: number; type: string; text: string; url: string };
+
+/** One page, following redirects only while they stay on the same site. */
+async function readPage(start: string, robots: Robots = NO_RULES): Promise<Page | null> {
   let url = start;
   for (let hop = 0; hop < 4; hop++) {
     const u = new URL(url);
     // A bare IP address never goes through the lookup, so it's refused here.
     const host = u.hostname.replace(/^\[|\]$/g, "");
     if (!/^https?:$/.test(u.protocol) || (u.port && !["80", "443"].includes(u.port)) || isIP(host) || !host.includes(".")) return null;
+    if (hostOf(url) !== hostOf(start)) return { status: 0, type: "", text: "", url };
+    if (!robots.allows(u.pathname + u.search)) return { status: 0, type: "", text: "", url };
     const res = await open(u);
     const status = res.statusCode ?? 0;
     if (status >= 300 && status < 400 && res.headers.location) {
@@ -88,10 +100,11 @@ async function readPage(start: string): Promise<{ html: string; url: string } | 
       url = new URL(res.headers.location, url).href;
       continue;
     }
-    const body = status === 200 && (res.headers["content-type"] ?? "").includes("html") ? unpacked(res) : null;
+    const type = res.headers["content-type"] ?? "";
+    const body = status === 200 && /html|text\/plain/.test(type) ? unpacked(res) : null;
     if (!body) {
       res.destroy();
-      return null;
+      return { status, type, text: "", url };
     }
     const chunks: Buffer[] = [];
     let size = 0;
@@ -101,25 +114,49 @@ async function readPage(start: string): Promise<{ html: string; url: string } | 
       chunks.push(c);
     }
     res.destroy();
-    return { html: Buffer.concat(chunks).toString("utf8"), url };
+    return { status, type, text: Buffer.concat(chunks).toString("utf8"), url };
   }
   return null;
+}
+
+/** Their robots.txt. Null when the site is having trouble, so we leave it for another day. */
+async function robotsFor(site: string): Promise<Robots | null> {
+  const page = await readPage(new URL("/robots.txt", site).href);
+  if (!page || page.status >= 500 || page.status === 429) return null;
+  return page.status === 200 && page.type.includes("text/plain") ? parseRobots(page.text) : NO_RULES;
 }
 
 export async function checkTheirSite(site: string, phone: string): Promise<SiteCheck> {
   if (!couldBeTheirOwnSite(site) || !plainPhone(phone)) return { result: "not_their_site", page_url: null };
   try {
-    const home = await readPage(site);
+    const robots = await robotsFor(site);
+    if (!robots) return { result: "no_answer", page_url: null };
+    const wait = Math.max(PAUSE_MS, robots.delaySeconds * 1000);
+    await pause(Math.min(wait, LONGEST_DELAY_S * 1000));
+    const home = await readPage(site, robots);
     if (!home) return { result: "no_answer", page_url: null };
     // A lapsed address can send people somewhere else entirely.
     if (hostOf(home.url) !== hostOf(site)) return { result: "not_their_site", page_url: null };
-    if (phoneOnPage(home.html, phone)) return { result: "on_their_site", page_url: home.url };
-    for (const link of contactLinks(home.html, home.url)) {
-      const page = await readPage(link).catch(() => null);
-      if (page && hostOf(page.url) === hostOf(site) && phoneOnPage(page.html, phone)) return { result: "on_their_site", page_url: page.url };
+    // They asked not to be read: that's their answer, and we don't come back.
+    if (!robots.allows(pathOf(home.url))) return { result: "not_found", page_url: null };
+    // Turned away or no such page: don't keep knocking.
+    if (home.status >= 400 && home.status < 500 && home.status !== 429) return { result: "not_found", page_url: null };
+    if (home.status !== 200 || !home.type.includes("html")) return { result: "no_answer", page_url: null };
+    if (phoneOnPage(home.text, phone)) return { result: "on_their_site", page_url: home.url };
+    if (robots.delaySeconds > LONGEST_DELAY_S) return { result: "not_found", page_url: null };
+    for (const link of contactLinks(home.text, home.url)) {
+      if (!robots.allows(pathOf(link))) continue;
+      await pause(wait);
+      const page = await readPage(link, robots).catch(() => null);
+      if (page && hostOf(page.url) === hostOf(site) && phoneOnPage(page.text, phone)) return { result: "on_their_site", page_url: page.url };
     }
     return { result: "not_found", page_url: null };
   } catch {
     return { result: "no_answer", page_url: null };
   }
+}
+
+function pathOf(url: string): string {
+  const u = new URL(url);
+  return u.pathname + u.search;
 }

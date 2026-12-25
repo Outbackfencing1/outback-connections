@@ -9,6 +9,7 @@ import { NEVER_RENEW_STATUSES } from "@/lib/directory-renewal";
 import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { contactFromRawPayloads } from "@/lib/private-contact";
 import { couldBeTheirOwnSite, plainPhone, showPhone } from "@/lib/published-contact";
+import type { SiteCheck } from "@/lib/published-contact-check";
 
 export type PublishedContact = { phone: string; page_url: string; checked_at: string };
 
@@ -91,4 +92,51 @@ export async function candidates(admin: SupabaseClient): Promise<{ rows: Candida
     rows.push({ business_id: l.business_id, title: l.title, slug: l.slug, site: b.website_url!, phone: showPhone(phone), checked: byBusiness.get(l.business_id) ?? null });
   }
   return { rows, listed: listings.data.length };
+}
+
+const AT_ONCE = 4;
+/** Longest one site can take: robots.txt, the home page, three more and the pauses. */
+const ONE_SITE_MS = 60_000;
+
+/**
+ * Looks at the websites nobody has looked at yet, a few different sites at a
+ * time, until the time runs out. Only notes what it finds: nothing here can
+ * put a number on a page.
+ */
+export async function checkDueSites(
+  admin: SupabaseClient,
+  check: (site: string, phone: string) => Promise<SiteCheck>,
+  budgetMs: number
+): Promise<{ looked: number; matched: number; failed: number; left: number } | null> {
+  const stopStarting = Date.now() + budgetMs - ONE_SITE_MS;
+  const list = await candidates(admin);
+  if (!list) return null;
+  const queue = list.rows.filter((r) => due(r));
+  const done = { looked: 0, matched: 0, failed: 0 };
+  await Promise.all(
+    Array.from({ length: AT_ONCE }, async () => {
+      while (queue.length && Date.now() < stopStarting) {
+        const r = queue.shift()!;
+        const found = await check(r.site, r.phone);
+        const { error } = await admin.from("published_contacts").upsert(
+          {
+            business_id: r.business_id,
+            result: found.result,
+            phone: found.result === "on_their_site" ? r.phone : null,
+            page_url: found.page_url,
+            checked_at: new Date().toISOString(),
+          },
+          { onConflict: "business_id" }
+        );
+        if (error) {
+          done.failed++;
+          console.error("[numbers] check not saved:", error.message);
+        } else {
+          done.looked++;
+          if (found.result === "on_their_site") done.matched++;
+        }
+      }
+    })
+  );
+  return { ...done, left: queue.length };
 }
