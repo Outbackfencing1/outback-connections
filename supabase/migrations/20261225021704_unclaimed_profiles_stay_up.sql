@@ -1,7 +1,7 @@
 -- ============================================================
 -- Listed businesses stay up until someone claims them
 -- ============================================================
--- DRAFT: not applied. Needs Josh's OK, then move out of _drafts under the
+-- Applied 25 Dec 2026 with Josh's OK. This file's name is its
 -- version it runs as.
 --
 -- A service profile we found online (service_offering, scraped, no owner) no

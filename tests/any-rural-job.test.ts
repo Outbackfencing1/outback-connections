@@ -11,7 +11,7 @@ import { practiceFarmerView } from "@/lib/sample-fencers";
 import { matchCategories, WORK_TYPES, workForCategory } from "@/lib/work-types";
 
 const errorsOf = (r: { ok: boolean; errors?: object }) => (r.ok ? [] : Object.keys(r.errors!).sort());
-const DRAFT = readFileSync("supabase/migrations/_drafts/20261225160000_any_rural_job.sql", "utf8");
+const DRAFT = readFileSync("supabase/migrations/20261225065145_any_rural_job.sql", "utf8");
 const shear = { work: "shearing", notes: "Shear 600 Merino ewes", postcode: "2870", timing: "within_1_month" };
 
 describe("asking for any rural job", () => {

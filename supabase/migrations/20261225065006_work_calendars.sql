@@ -1,7 +1,7 @@
 -- ============================================================
 -- A booked or free calendar for people who run their own profile
 -- ============================================================
--- DRAFT: not applied. Needs Josh's OK.
+-- Applied 25 Dec 2026 with Josh's OK.
 --
 -- work_calendars       which days someone is booked, and when they last said so.
 --                      Public to read: it's what farmers see. No row means they

@@ -1,7 +1,7 @@
 -- ============================================================
 -- Any rural job, a jobs board, workers of every trade, and ratings
 -- ============================================================
--- DRAFT: not applied. Needs Josh's OK. Run it BEFORE the code that uses it, and
+-- Applied 25 Dec 2026 with Josh's OK. Run it BEFORE the code that uses it, and
 -- after 20261225150100_work_calendars.sql.
 --
 -- The fencing tables already on the live database (22 Dec, all empty) keep their

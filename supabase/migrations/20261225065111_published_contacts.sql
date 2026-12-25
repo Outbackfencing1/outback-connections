@@ -1,7 +1,7 @@
 -- ============================================================
 -- Phone numbers a business publishes itself, and "fix or remove this"
 -- ============================================================
--- DRAFT: not applied. Needs Josh's OK. Applying it shows NO number: every row
+-- Applied 25 Dec 2026 with Josh's OK. Applying it shows NO number: every row
 -- starts with shown = false, and an admin switches them on afterwards.
 --
 -- published_contacts    one row per listed business whose own website we looked
