@@ -63,12 +63,12 @@ describe("distances", () => {
     expect(distanceLabel(null)).toBeNull();
   });
 
-  it("keeps every town in country NSW, and within reach of Orange", () => {
+  it("keeps every town in country NSW, no two the same", () => {
     const src = readFileSync("lib/postcode-coords.ts", "utf8");
     const codes = [...src.matchAll(/^ {2}"(\d{4})": \[/gm)].map((m) => m[1]);
-    expect(codes.length).toBeGreaterThan(90);
+    expect(codes.length).toBeGreaterThan(300);
     expect(new Set(codes).size).toBe(codes.length);
-    for (const c of codes) expect(roadKm("2800", c)!, c).toBeLessThan(360);
+    for (const c of codes) expect(roadKm("2800", c)!, c).toBeLessThan(900);
   });
 
   it("words a distance as an estimate", () => {

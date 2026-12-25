@@ -91,6 +91,8 @@ test("honesty: a fencer who isn't confirmed says so and never shows a contact bl
 test("post a fencing job, and add yourself: open without signing in", async ({ page }) => {
   for (const [path, button, old] of [
     ["/post/fencing-job", "Show me the best three", /\/signin\?next=|\/post\/service\/request/],
+    ["/post/work", "Fencing", /\/signin\?next=|\/post\/service\/request/],
+    ["/post/worker", "Add me", /\/signin\?next=|\/post\/service\/offering/],
     ["/post/fencer", "Add me", /\/signin\?next=|\/post\/service\/offering/],
   ] as const) {
     const res = await page.goto(path);

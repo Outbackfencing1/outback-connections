@@ -77,6 +77,7 @@ test("post a job, start to finish", async ({ page }) => {
   const from = Date.now();
   await page.goto("/");
   await page.locator("header").getByRole("link", { name: "Post a job" }).click();
+  await page.getByRole("button", { name: "Fencing", exact: true }).click();
   await expect(page).toHaveURL(/\/post\/fencing-job/);
   await page.getByRole("button", { name: "Show me the best three" }).click();
   await expect(page.locator("form").getByRole("alert")).not.toHaveCount(0);
@@ -157,7 +158,7 @@ test("add yourself in under two minutes", async ({ page }) => {
 test("the jobs screen: five steps counted, and things to OK", async ({ page }) => {
   await page.goto("/dashboard/admin/fencing-jobs");
   await expect(page.getByText("Sample numbers for the draft")).toBeVisible();
-  for (const step of ["Started a job", "Posted it", "Tapped Text", "Fencer replied", "Job done"]) await expect(page.getByText(step, { exact: true })).toBeVisible();
+  for (const step of ["Started a job", "Posted it", "Tapped Text or Call", "Got an answer", "Job done"]) await expect(page.getByText(step, { exact: true })).toBeVisible();
   await noSideways(page);
   await shot(page, "11-dashboard");
 });

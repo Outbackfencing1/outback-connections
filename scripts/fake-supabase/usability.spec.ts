@@ -35,10 +35,10 @@ test("home sends empty sections to posting, not an empty browse page", async ({ 
   await expect(page.getByText("Free with an account, takes 3 minutes.")).toBeVisible();
 });
 
-test("post hub: a fencing job needs no account, other posts do", async ({ page }) => {
+test("post hub: getting a job done needs no account, other posts do", async ({ page }) => {
   await page.goto("/post");
   await expect(page.getByText("Everything else needs a free account")).toBeVisible();
   await expect(page.locator('a[href^="/signin?next=%2Fpost%2Ffreight"]')).toBeVisible();
-  await page.getByRole("link", { name: /Post a fencing job/ }).click();
-  await expect(page.getByRole("button", { name: "Show me the best three" })).toBeVisible();
+  await page.getByRole("link", { name: /Get a job done/ }).first().click();
+  await expect(page.getByRole("button", { name: "Fencing", exact: true })).toBeVisible();
 });

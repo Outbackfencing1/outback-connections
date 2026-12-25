@@ -391,13 +391,13 @@ test("mesh and pickets: metres filled in, and an honest answer if Daryl didn't g
 test("each step is counted on the dashboard", async ({ page, context }) => {
   await as(context, "admin");
   await page.goto("/dashboard");
-  const panel = page.getByRole("region", { name: "Fencing jobs" });
+  const panel = page.getByRole("region", { name: "Jobs", exact: true });
   const count = (label: string) => panel.getByRole("listitem").filter({ hasText: label }).locator("span").last();
   const s = await state();
   await expect(count("Started a job")).toHaveText(String(new Set(s.db.events.filter((e) => e.event_type === "fencing_job_started").map((e) => e.session_id)).size));
   await expect(count("Posted it")).toHaveText("2");
   await expect(count("Tapped Text")).toHaveText("1");
-  await expect(count("Fencer replied")).toHaveText("1");
+  await expect(count("Got an answer")).toHaveText("1");
   await expect(count("Job done")).toHaveText("1");
   await expect(panel).toContainText("$12,500");
   await expect(panel).toContainText("$15.63");
@@ -483,11 +483,12 @@ test("adding yourself with a mobile we already list updates that listing, not a 
   await expect(page.getByText("Four Again")).toHaveCount(0);
 });
 
-test("nobody close enough: says so and offers the existing request form", async ({ browser }) => {
+test("nobody close enough: says so and offers the jobs board", async ({ browser }) => {
   const farmer = await phoneOf(browser, "203.0.113.13");
   await post(farmer, { postcode: "4870" });
   await expect(farmer.getByRole("heading", { name: "Nobody close enough yet" })).toBeVisible();
-  await expect(farmer.getByRole("link", { name: "Put the job up" })).toHaveAttribute("href", /\/post\/service\/request\?category=fencing-contractor&postcode=4870/);
+  await expect(farmer.getByRole("heading", { name: "Put it on the jobs board" })).toBeVisible();
+  await expect(farmer.getByRole("button", { name: "Put it up" })).toBeVisible();
   await noSideways(farmer);
   await farmer.context().close();
 });
@@ -545,7 +546,7 @@ for (const width of [320, 360, 390]) {
     const menu = page.locator("header details");
     await menu.locator("summary").click();
     await expect(menu.getByRole("link", { name: "Find a fencer" })).toBeVisible();
-    await expect(menu.getByRole("link", { name: "Fencer? Add yourself" })).toHaveAttribute("href", "/post/fencer");
+    await expect(menu.getByRole("link", { name: "Looking for work? Add yourself" })).toHaveAttribute("href", "/post/worker");
     const m = await menu.locator("nav").boundingBox();
     expect(m!.x).toBeGreaterThanOrEqual(0);
     await page.keyboard.press("Escape");

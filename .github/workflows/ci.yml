@@ -78,7 +78,7 @@ jobs:
           PROFILE_SHOTS_DIR: ${{ github.workspace }}/screens
         run: |
           mkdir -p "$PROFILE_SHOTS_DIR"
-          npx playwright test -c scripts/fake-supabase/playwright.config.ts profiles fencing practice trust cards
+          npx playwright test -c scripts/fake-supabase/playwright.config.ts profiles fencing work practice trust cards
       - name: Keep the pictures (made-up businesses only)
         if: always()
         uses: actions/upload-artifact@v4

@@ -102,28 +102,33 @@ export default function PrivacyPage() {
           quote requests&rdquo;), never with your name.
         </p>
         <p className="text-neutral-800">
-          <strong>Fencing jobs:</strong> if you post one, the kind of fence,
-          postcode, metres and timing you give, with your IP address and
-          browser to stop misuse. We pick up to three fencers and you text them
+          <strong>Jobs you post:</strong> the kind of work, what you write about
+          it, the postcode and timing you give, with your IP address and
+          browser to stop misuse. We pick up to three people and you text or ring them
           from your own phone, so they get your number from you, not from us.
-          We record that you tapped the Text button, what the fencer answered,
-          and the metres and cost if you tell us. If you ask for materials to
+          We record that you tapped the Text or Call button, what they answered,
+          and how it went, the metres and the cost if you tell us. If you put the job
+          on the jobs board, everyone can see the work, the town and when; your first
+          name and mobile go to at most five people who have a page here and say they
+          can do it. If you rate someone, we show the stars and your words as
+          &ldquo;Farmer near&rdquo; your town, never your name. If you ask for materials to
           be priced, your name, mobile and job go to Outback Fencing &amp; Steel
           Supplies, the business that runs this site.
         </p>
         <p className="text-neutral-800">
-          <strong>Fencers:</strong> if you answer a job or add yourself, we show
-          what you tell us: the kinds of fencing, where you work, how far you
+          <strong>People looking for work:</strong> if you answer a job or add yourself, we show
+          what you tell us: the kinds of work, where you work, how far you
           travel, photos once we&apos;ve looked at them, and your mobile only if
-          you tick to show it.
+          you tick to show it. We remember your own private page on your phone with a
+          cookie, so you don&apos;t need a password.
         </p>
         <p className="text-neutral-800">
           <strong>Businesses listed from public information:</strong> we list
           rural businesses we find online. Phone numbers and emails we found
           stay off the site, unless the business shows that number on its own
-          website, in which case we link to that page. If a farmer posts a fencing job and
-          you&apos;re one of the three picked, they can see your mobile on their
-          private job page so they can text you about it. To stop that, tap
+          website, in which case we link to that page. If a farmer posts a job and
+          you&apos;re one of the three picked, they can see your number on their
+          private job page so they can text or ring you about it. To stop that, tap
           &ldquo;Don&apos;t show me to farmers posting jobs&rdquo; on the link in
           their text, or email us and we&apos;ll do it or take you off
           completely. &ldquo;Fix or remove it&rdquo; at the foot of your page
@@ -336,9 +341,9 @@ export default function PrivacyPage() {
           </li>
           <li>Quote requests: deleted 12 months after you send them.</li>
           <li>
-            Fencing jobs: after 12 months we delete the IP address, browser,
-            name, mobile and private links, and keep the postcode, metres and
-            cost.
+            Jobs: after 12 months we delete the IP address, browser, name,
+            mobile, what you wrote and private links, and keep the kind of work,
+            postcode, metres and cost.
           </li>
           <li>
             Defamation complaints: kept for 7 years (limitation period

@@ -33,9 +33,9 @@ Architecture source of truth: `SPINE-BUILD.md`. Current state: `HANDOFF.md`.
    `listing_sources.raw_payload`. Never in `listings`/`businesses` contact
    columns (those are readable by signed-in users). Three exceptions:
    `confirmed_fencers.public_phone` (the fencer ticked to show it), and a
-   farmer who posts a fencing job sees the mobile of the three fencers picked for
-   it, on their private `/j/` page, for 90 days. That mobile is looked up each
-   time, never copied, and never shown for a fencer who tapped "Don't show me" or
+   farmer who posts a job (any kind) sees the mobile, or the landline when there's
+   no mobile, of the three people picked for it, on their private `/j/` page, for
+   90 days. That number is looked up each time, never copied, and never shown for a fencer who tapped "Don't show me" or
    is marked do-not-contact. Third, `published_contacts`: a number the business
    shows on its own website, matched there by us, linked to that page, and
    switched on by an admin. Most listed fencers are one person, so a number from
@@ -46,9 +46,16 @@ Architecture source of truth: `SPINE-BUILD.md`. Current state: `HANDOFF.md`.
    public read is `business_response_stats()`: three counts for a live
    service offering, by design. The business's private contact (from
    `listing_sources.raw_payload`) is never sent to the farmer, except as rule 2
-   says for a fencing job; a person forwards the other enquiries. Jobs from
-   `/post/fencing-job` (`fencing_jobs`) are service-role only. We never text
-   anyone: the farmer and the fencer text each other from their own phones.
+   says for a posted job. Jobs of every kind are in `fencing_jobs` (the name is
+   older than the idea), service-role only. A farmer can put a job on the jobs
+   board: everyone sees the work, town and timing; their first name and mobile go
+   only to people with a page we've looked at, five a job, five a day each. We
+   never text anyone, with one exception that is off: `lib/phone-check.ts` can
+   text a code to someone adding themselves (needs `PHONE_CHECK=on` and Twilio).
+   **Ratings** only come from the private page of a farmer whose job that person
+   answered (`lib/job-ratings.ts`), and show once staff say OK. Reviews need a
+   quote request we passed on (`lib/review-dealing.ts`). Never add a way to rate
+   without a dealing.
 4. **Structured data.** `JobPosting` JSON-LD only on first-party job ads.
    Nothing on scraped or syndicated rows. `LocalBusiness` is fine on
    directory rows.

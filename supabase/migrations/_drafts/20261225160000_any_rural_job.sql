@@ -57,7 +57,7 @@ alter table public.fencing_jobs
   add constraint fencing_jobs_notes_wanted check (work = 'fencing' or notes is not null),
   add constraint fencing_jobs_board_whole check (
     (board_at is null and board_name is null and board_mobile is null)
-    or (board_at is not null and length(board_name) between 2 and 80 and board_mobile ~ '^\+614[0-9]{8}$'));
+    or (board_at is not null and board_name is not null and board_mobile is not null and length(board_name) between 2 and 80 and board_mobile ~ '^\+614[0-9]{8}$'));
 
 create index if not exists idx_fencing_jobs_board on public.fencing_jobs (board_at desc) where board_at is not null;
 

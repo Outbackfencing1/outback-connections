@@ -29,7 +29,7 @@ const errorsOf = (r: { ok: boolean; errors?: Record<string, string> }) => (r.ok 
 describe("the farmer's four answers", () => {
   const good = { skill: "hinge_joint", postcode: "2800", metres: "800", timing: "within_1_month" };
   it("takes them", () => {
-    expect(checkJobPost(good)).toEqual({ ok: true, honeypot: false, value: { ...good, metres: 800 } });
+    expect(checkJobPost(good)).toEqual({ ok: true, honeypot: false, value: { work: "fencing", notes: null, ...good, metres: 800 } });
   });
   it("not sure what fence, and no metres, are both fine", () => {
     expect(checkJobPost({ ...good, skill: NOT_SURE, metres: "" })).toMatchObject({ ok: true, value: { skill: null, metres: null } });
@@ -82,7 +82,7 @@ describe("how the job went", () => {
       value: { outcome: "done", rank: 2, metres: 800, cost: 12500 },
     });
     expect(checkOutcome({ outcome: "done", who: SOMEONE_ELSE })).toMatchObject({ ok: true, value: { rank: null, metres: null, cost: null } });
-    expect(errorsOf(checkOutcome({ outcome: "done", who: "4", metres: "x", cost: "y" }))).toEqual(["cost", "metres", "who"]);
+    expect(errorsOf(checkOutcome({ outcome: "done", who: "9", metres: "x", cost: "y" }))).toEqual(["cost", "metres", "who"]);
   });
   it("not done never records numbers or a fencer", () => {
     expect(checkOutcome({ outcome: "not_yet", who: "1", metres: "800", cost: "1" })).toMatchObject({ value: { rank: null, metres: null, cost: null } });

@@ -8,6 +8,25 @@ Pushing to `main` deploys production.
 
 ---
 
+## 25 Dec 2026: any rural job, a jobs board, workers of every trade, ratings (branch `feat/any-rural-job`, on top of `feat/profiles-until-claimed`, NOT merged)
+
+**Merge order:** the database step first (`_drafts/20261225160000_any_rural_job.sql`, after
+`20261225150100_work_calendars.sql`), then this code. The new code reads columns that step adds.
+
+- **`/post/work`**: any rural job, no account. 15 kinds of work (`lib/work-types.ts`). Fencing keeps
+  `/post/fencing-job`. Get a quote on any page nobody runs, freight included, opens it with that business
+  first: Text for a mobile, Call for a landline. No number at all: we say so and offer others.
+- **Jobs board** (`/jobs`, `/jobs/take/<ref>`): a farmer puts a job up from their own job page.
+- **`/post/worker`**: add yourself for any work, no account; ends on `/c/<token>` with the calendar and
+  skills. Staff OK first, or a texted code once the phone check is switched on (`lib/phone-check.ts`).
+- **Ratings** on the "Did the job get done?" form. Old one-tap vouches are gone, and a review now needs a
+  quote request we passed on.
+- **Distances** cover 329 NSW towns (was about 95 around Orange).
+
+**Not tested:** a real phone, and the phone check against Twilio.
+
+---
+
 ## 25 Dec 2026: listed profiles stay up, and a booked or free calendar (branch `feat/profiles-until-claimed`, on top of PR 33, NOT merged)
 
 Josh: profiles stay on until claimed, show direct contact details, and once claimed the owner gets a
