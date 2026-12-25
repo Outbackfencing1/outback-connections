@@ -4,7 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { relativeTime } from "@/lib/format";
 import { isMissingTable } from "@/lib/db-errors";
-import { candidates } from "@/lib/published-contact-store";
+import { candidates, due } from "@/lib/published-contact-store";
 import { getStaffAccess } from "@/lib/staff-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { checkNextSites, hideNumber, settleRequest, showMatched } from "./actions";
@@ -48,7 +48,8 @@ export default async function ListedNumbersPage() {
   }
 
   const { rows, listed } = list;
-  const waiting = rows.filter((r) => !r.checked).length;
+  const waiting = rows.filter(due).length;
+  const noAnswer = rows.filter((r) => r.checked?.result === "no_answer" && !due(r)).length;
   const matched = rows.filter((r) => r.checked?.result === "on_their_site" && !r.checked.removed_at);
   const showing = matched.filter((r) => r.checked?.shown).length;
   const open = (requests.data ?? []) as unknown as {
@@ -91,9 +92,16 @@ export default async function ListedNumbersPage() {
                       </button>
                     </>
                   ) : (
-                    <button name="what" value="done" className={go}>
-                      Done
-                    </button>
+                    <>
+                      <button name="what" value="done" className={go}>
+                        Done
+                      </button>
+                      {r.kind === "hide_number" && (
+                        <button name="what" value="put_back" className={quiet}>
+                          Put it back
+                        </button>
+                      )}
+                    </>
                   )}
                 </form>
               </li>
@@ -110,7 +118,7 @@ export default async function ListedNumbersPage() {
         </p>
         <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
           {[
-            ["Not looked at", waiting],
+            ["To look at", waiting],
             ["Matched", matched.length],
             ["Showing", showing],
           ].map(([label, n]) => (
@@ -120,6 +128,7 @@ export default async function ListedNumbersPage() {
             </div>
           ))}
         </dl>
+        {noAnswer > 0 && <p className="mt-2 text-sm text-neutral-700">{noAnswer} didn&apos;t answer. We&apos;ll try those again tomorrow.</p>}
         <div className="mt-3 flex flex-wrap gap-2">
           {waiting > 0 && (
             <form action={checkNextSites}>

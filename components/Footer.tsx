@@ -13,7 +13,7 @@ export default function Footer() {
             We disclose this upfront, on every page.
           </p>
           <p className="text-xs text-neutral-600">
-            <strong>Who sees enquiries:</strong> Phone, SMS, and email buttons show only where the owner has claimed the profile and added them, or a confirmed fencer chose to show their number, and go straight to that business. Quote requests on claimed profiles go directly to that business; if the owner hasn&apos;t claimed the listing, our Orange team passes your request to that business only (never sold or broadcast to competitors).{" "}
+            <strong>Who sees enquiries:</strong> Phone, SMS, and email buttons show only where the business added them, or shows that number on its own website, and go straight to that business. You text fencers from your own phone. Any other quote request goes to that business only; where we can&apos;t put you straight in touch, our Orange team passes it on (never sold or broadcast to competitors).{" "}
             <Link href="/about" className="underline hover:text-neutral-900">
               How it works →
             </Link>

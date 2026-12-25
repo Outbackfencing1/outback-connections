@@ -11,7 +11,7 @@ for (const width of [320, 390, 1280]) {
     const res = await page.goto("/services/fencing-contractor?postcode=2546");
     expect(res?.status()).toBe(200);
     const cards = page.locator('li:has(a[href^="/services/listing/fixture-"])');
-    await expect(cards).toHaveCount(5);
+    await expect(cards).toHaveCount(6);
     const m = await page.evaluate(() => {
       const doc = document.documentElement;
       const cards = [...document.querySelectorAll<HTMLElement>('li:has(a[href^="/services/listing/fixture-"])')].map((a) => {

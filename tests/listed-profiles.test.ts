@@ -3,7 +3,8 @@ vi.mock("server-only", () => ({}));
 import { checkFix } from "@/lib/fix-request";
 import { expiryText, NO_END_DATE, staysUp } from "@/lib/listing-expiry";
 import { contactLinks, couldBeTheirOwnSite, phoneOnPage, plainPhone, showPhone } from "@/lib/published-contact";
-import { isPublicAddress } from "@/lib/published-contact-check";
+import { isPublicAddress, publicLookup } from "@/lib/published-contact-check";
+import { due, type Candidate } from "@/lib/published-contact-store";
 
 describe("no end date", () => {
   it("is never shown to anyone, and real ads keep theirs", () => {
@@ -53,6 +54,20 @@ describe("is the number on their own website?", () => {
     for (const ip of ["127.0.0.1", "10.0.0.8", "169.254.169.254", "172.20.1.1", "192.168.1.1", "100.64.0.1", "::1", "fd00::1", "::ffff:10.0.0.1", "x"]) expect(isPublicAddress(ip)).toBe(false);
     expect(isPublicAddress("203.10.1.1")).toBe(true);
     expect(isPublicAddress("2606:4700::1111")).toBe(true);
+  });
+
+  it("connects only to the address it checked, and refuses a private one", async () => {
+    const error = await new Promise((done) => publicLookup("localhost", { all: true }, (e) => done(e)));
+    expect(String(error)).toMatch(/not a public address/);
+  });
+  it("tries a website that didn't answer again after a day, never one they took off", () => {
+    const at = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    const row = (result: string, h: number, removed_at: string | null = null) => ({ checked: { result, checked_at: at(h), removed_at } }) as unknown as Candidate;
+    expect(due({ checked: null } as unknown as Candidate)).toBe(true);
+    expect(due(row("no_answer", 2))).toBe(false);
+    expect(due(row("no_answer", 30))).toBe(true);
+    expect(due(row("no_answer", 30, at(1)))).toBe(false);
+    expect(due(row("not_found", 300))).toBe(false);
   });
 });
 

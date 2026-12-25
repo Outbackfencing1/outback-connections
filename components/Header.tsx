@@ -26,10 +26,10 @@ export default async function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 print:hidden">
       <div className="mx-auto max-w-6xl px-4 py-2 sm:px-6 lg:px-8 lg:py-2.5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 max-[350px]:gap-2">
           <Link
             href="/"
-            className="w-min shrink-0 py-1 text-base font-extrabold leading-[1.1] text-green-800 sm:w-auto sm:text-lg"
+            className="w-min shrink-0 py-1 text-base font-extrabold leading-[1.1] text-green-800 max-[350px]:text-sm max-[350px]:leading-[1.1] sm:w-auto sm:text-lg"
           >
             Outback Connections
           </Link>
@@ -88,10 +88,10 @@ export default async function Header() {
           </nav>
 
           {/* Phones and tablets (<1024px): one row */}
-          <div className="flex shrink-0 items-center gap-2 lg:hidden">
+          <div className="flex shrink-0 items-center gap-2 max-[350px]:gap-1.5 lg:hidden">
             <Link
               href={postWorkHref()}
-              className="flex min-h-11 items-center whitespace-nowrap rounded-lg bg-green-700 px-3 text-base font-semibold text-white max-[350px]:px-2"
+              className="flex min-h-11 items-center whitespace-nowrap rounded-lg bg-green-700 px-3 text-base font-semibold text-white max-[350px]:px-2 max-[350px]:text-sm"
             >
               Post a job
             </Link>
