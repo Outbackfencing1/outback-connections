@@ -8,10 +8,10 @@ Pushing to `main` deploys production.
 
 ---
 
-## 25 Dec 2026: any rural job, a jobs board, workers of every trade, ratings (branch `feat/any-rural-job`, on top of `feat/profiles-until-claimed`, NOT merged)
+## 25 Dec 2026: any rural job, a jobs board, workers of every trade, ratings (PR 41, live 25 Dec)
 
-**Merge order:** the database step first (`_drafts/20261225160000_any_rural_job.sql`, after
-`20261225150100_work_calendars.sql`), then this code. The new code reads columns that step adds.
+PR 41 carried PRs 33 and 39 with it, on Josh's "Put it live". Database steps are applied and filed under
+their live versions (`20261225065006`, `065111`, `065145`).
 
 - **`/post/work`**: any rural job, no account. 15 kinds of work (`lib/work-types.ts`). Fencing keeps
   `/post/fencing-job`. Get a quote on any page nobody runs, freight included, opens it with that business
@@ -27,7 +27,7 @@ Pushing to `main` deploys production.
 
 ---
 
-## 25 Dec 2026: listed profiles stay up, and a booked or free calendar (branch `feat/profiles-until-claimed`, on top of PR 33, NOT merged)
+## 25 Dec 2026: listed profiles stay up, and a booked or free calendar (live 25 Dec with PR 41)
 
 Josh: profiles stay on until claimed, show direct contact details, and once claimed the owner gets a
 calendar so they can easily say when they're booked or available.
@@ -48,9 +48,7 @@ calendar so they can easily say when they're booked or available.
 - **Their own published number** (`/dashboard/admin/listed-numbers`): checks whether the number we hold is
   on the business's own website. An admin then switches it on. Nothing is on by default.
 
-**Database: three drafts, NOT applied**, in `supabase/migrations/_drafts/` (`20261225150000`,
-`150100`, `150200`). The code works without them: no calendar, no numbers, and Fix or remove asks
-people to email. Each has its undo at the top. The first one also puts back profiles that ran out.
+**Database: applied 25 Dec** (`20261225021704`, `065006`, `065111`). Each has its undo at the top. The first one also puts back profiles that ran out.
 
 **Not tested:** a real phone, and the website check against real websites.
 
@@ -58,7 +56,7 @@ people to email. Each has its undo at the top. The first one also puts back prof
 
 ---
 
-## 22 Dec 2026: post a fencing job, text the best three, one-row phone menu (branch `feat/orange-fencers`, draft PR 33, NOT merged)
+## 22 Dec 2026: post a fencing job, text the best three, one-row phone menu (live 25 Dec with PR 41)
 
 Josh's brief: something a farmer trusts and can use on a phone in two minutes.
 Fencing around Orange first. Free for everyone. Changed the same day: nobody
