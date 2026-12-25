@@ -77,6 +77,7 @@ test("a business with only a landline: a Call button, and the number is only for
 });
 
 test("a carrier's page leads to the same form", async ({ page }) => {
+  await fetch(`${FAKE}/__patch`, { method: "POST", body: JSON.stringify({ table: "listings", match: { id: id(9) }, values: { status: "active" } }) });
   await page.goto("/freight/test-fencer-9");
   expect(await page.content()).not.toMatch(/0491 ?571 ?491/);
   await expect(page.getByRole("link", { name: "Get a quote", exact: true })).toHaveAttribute("href", "/post/work?work=stock_transport&for=test-fencer-9");

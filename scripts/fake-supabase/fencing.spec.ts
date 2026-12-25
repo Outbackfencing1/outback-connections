@@ -470,7 +470,7 @@ test("add yourself: nothing shows until we say OK, then a full card", async ({ b
 test("adding yourself with a mobile we already list updates that listing, not a second one", async ({ browser, page, context }) => {
   const me = await phoneOf(browser, "198.51.100.31");
   await me.goto("/post/fencer");
-  await me.getByLabel("Electric").check();
+  await me.getByLabel("Electric fences").check();
   await me.getByLabel("Postcode you work from").fill("2794");
   await me.getByLabel("200 km", { exact: true }).check();
   await me.getByLabel("Your name or business name").fill("Four Again");

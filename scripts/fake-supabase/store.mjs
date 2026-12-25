@@ -96,11 +96,12 @@ const LISTINGS = [
   }),
 ];
 
-// Other trades: a shearer with a mobile, a carrier and a welder with a landline.
+// Other trades: a shearer with a mobile, a welder with a landline, and a carrier
+// that stays down until work.spec.ts puts it up (other checks need no freight).
 const TRADES = [
   { ...fencer(7, "Test Shearing Team", "Parkes", "2870"), category_id: 2 },
   { ...fencer(8, "Test Welding", "Orange", "2800"), category_id: 3 },
-  { ...fencer(9, "Test Stock Carriers", "Dubbo", "2830"), category_id: 4, kind: "freight" },
+  { ...fencer(9, "Test Stock Carriers", "Dubbo", "2830"), category_id: 4, kind: "freight", status: "closed" },
 ];
 export const TRADE_NUMBERS = { mobile: "0491571266", landline: "0255500142", carrier: "0491571491" };
 const TRADE_PHONES = Object.values(TRADE_NUMBERS);
