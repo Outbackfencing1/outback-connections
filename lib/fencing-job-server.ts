@@ -12,6 +12,7 @@ import { farmerText, jobWork, placeOf, type JobWords } from "@/lib/job-messages"
 import { buildDarylHandoffSummary, DARYL_SALES_EMAIL } from "@/lib/outback-products";
 import { townFor } from "@/lib/postcode-coords";
 import { isPracticeMode } from "@/lib/practice-mode";
+import { sampleNamed } from "@/lib/sample-fencers";
 import { isShortToken, newShortToken } from "@/lib/short-token";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -37,13 +38,33 @@ export async function fencingTablesReady(): Promise<boolean> {
 
 // ------------------------------------------------------------------------ posting
 
+/** The fencer whose page a farmer pressed "Get a quote" on, from ?for=<slug>. */
+export async function askedFencer(slug: unknown): Promise<{ id: string; slug: string; title: string } | null> {
+  if (typeof slug !== "string" || !/^[a-z0-9-]{3,200}$/i.test(slug)) return null;
+  if (isPracticeMode()) {
+    const s = sampleNamed(slug);
+    if (s) return { id: s.listing_id, slug: s.slug, title: s.title };
+  }
+  const admin = createAdminClient();
+  if (!admin) return null;
+  const { data } = await admin
+    .from("listings")
+    .select("id, slug, title")
+    .eq("slug", slug)
+    .eq("kind", "service_offering")
+    .eq("status", "active")
+    .maybeSingle();
+  return data as { id: string; slug: string; title: string } | null;
+}
+
 /** Saves the job and the best three. Returns the farmer's private token, or null. */
 export async function createJob(
   admin: SupabaseClient,
   post: JobPost,
-  from: { ip: string | null; userAgent: string | null }
+  from: { ip: string | null; userAgent: string | null },
+  wanted: string | null = null
 ): Promise<string | null> {
-  const chosen = await bestThree(admin, post, sydneyDate());
+  const chosen = await bestThree(admin, post, sydneyDate(), wanted);
   if (!chosen) return null;
   const farmer_token = newShortToken();
   const { data: job, error } = await admin

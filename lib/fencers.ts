@@ -3,6 +3,7 @@
 // so the same rules run on the listings page, the job page and in tests.
 import { FENCE_TYPE_OPTIONS, type FenceTypeSlug } from "@/lib/fencing-job";
 import { roadKm } from "@/lib/postcode-coords";
+import { weeksUntilFree, type WorkCalendar } from "@/lib/work-calendar";
 
 export const FENCING_CATEGORY = "fencing-contractor";
 
@@ -58,6 +59,8 @@ export type FencerCard = ConfirmedFencer & {
   suburb: string | null;
   postcode: string;
   state: string | null;
+  /** Booked and free days, when they keep a calendar. */
+  calendar?: WorkCalendar | null;
   /** Made-up example shown on draft previews only. */
   sample?: boolean;
 };
@@ -103,6 +106,10 @@ const ACTIVE_DAYS = 60;
 const ACTIVE_KM = 10;
 const QUIET_KM = 15;
 const MOST_QUIET_COUNTED = 3;
+const FREE_SOON_WEEKS = 2;
+const FREE_SOON_KM = 20;
+const BOOKED_WEEKS = 8;
+const BOOKED_KM = 40;
 
 function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
@@ -112,15 +119,19 @@ function daysBetween(from: string, to: string): number {
  * Being active moves a fencer up, as if they were closer: 10 km for each
  * finished job (five at most) and 10 km for doing anything here in the last 60
  * days. Each farmer's text left unanswered lately counts 15 km against them
- * (three at most).
+ * (three at most). A calendar kept up to date counts too: free in the next
+ * fortnight is worth 20 km, booked for two months or more costs 40. With no
+ * calendar, or an old one, it changes nothing.
  */
 export function headStartKm(
-  f: { jobs_done: number; last_active_on: string | null; unanswered?: number },
+  f: { jobs_done: number; last_active_on: string | null; unanswered?: number; free_in_weeks?: number },
   today: string
 ): number {
   const jobs = Math.min(Math.max(f.jobs_done, 0), MOST_JOBS_COUNTED) * JOB_KM;
   const active = f.last_active_on && daysBetween(f.last_active_on, today) <= ACTIVE_DAYS ? ACTIVE_KM : 0;
-  return jobs + active - Math.min(f.unanswered ?? 0, MOST_QUIET_COUNTED) * QUIET_KM;
+  const weeks = f.free_in_weeks;
+  const free = weeks === undefined ? 0 : weeks <= FREE_SOON_WEEKS ? FREE_SOON_KM : weeks >= BOOKED_WEEKS ? -BOOKED_KM : 0;
+  return jobs + active + free - Math.min(f.unanswered ?? 0, MOST_QUIET_COUNTED) * QUIET_KM;
 }
 
 export type MatchCandidate = {
@@ -134,6 +145,8 @@ export type MatchCandidate = {
   last_active_on: string | null;
   /** Farmers' texts in the last 60 days with no answer. */
   unanswered: number;
+  /** Weeks until their calendar has room. Undefined when we don't know. */
+  free_in_weeks?: number;
 };
 
 export type Match<T extends MatchCandidate> = { fencer: T; distance_km: number };
@@ -184,7 +197,8 @@ export function orderCards<T extends FencerCard>(
   const shown = mustReach
     ? withKm.filter((c) => c.distance_km !== null && c.distance_km <= (c.travel_km ?? USUAL_TRAVEL_KM))
     : withKm;
-  const score = (c: FencerCard & { distance_km: number | null }) => (c.distance_km ?? 9999) - headStartKm(c, today);
+  const score = (c: FencerCard & { distance_km: number | null }) => 
+    (c.distance_km ?? 9999) - headStartKm({ ...c, free_in_weeks: weeksUntilFree(c.calendar, today) }, today);
   shown.sort((a, b) => score(a) - score(b) || a.title.localeCompare(b.title, "en-AU"));
   return { cards: shown, tooFar: withKm.length - shown.length };
 }

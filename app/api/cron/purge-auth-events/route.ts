@@ -36,6 +36,10 @@ export async function GET(req: NextRequest) {
     console.error("[cron] purge_old_fencing_jobs failed:", jobsError.message);
   }
 
+  // What businesses told us on "Fix or remove this page". Same promise.
+  const { error: fixError } = await admin.rpc("purge_old_fix_requests");
+  if (fixError && fixError.code !== "PGRST202") console.error("[cron] purge_old_fix_requests failed:", fixError.message);
+
   return NextResponse.json({
     ok: true,
     deleted: data,

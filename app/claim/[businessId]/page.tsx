@@ -92,7 +92,7 @@ export default async function ClaimBusinessPage({
                 </li>
                 <li className="flex items-start gap-1.5">
                   <span className="font-bold text-green-800">✓</span>
-                  <span>Set live availability (Available Now / Booked 2–4 Wks)</span>
+                  <span>Show when you&apos;re booked or free: tap the days on your phone</span>
                 </li>
                 <li className="flex items-start gap-1.5">
                   <span className="font-bold text-green-800">✓</span>
@@ -137,6 +137,13 @@ export default async function ClaimBusinessPage({
             <div className="mt-4 flex flex-wrap gap-3">
               {isAlreadyOwner ? (
                 <>
+                  <Link
+                    href="/dashboard/calendar"
+                    prefetch={false}
+                    className="rounded-lg bg-green-700 px-4 py-2 text-xs font-bold text-white hover:bg-green-800"
+                  >
+                    Set when I&apos;m booked or free →
+                  </Link>
                   <Link
                     href="/dashboard/settings"
                     className="rounded-lg bg-green-700 px-4 py-2 text-xs font-bold text-white hover:bg-green-800"

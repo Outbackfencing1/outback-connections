@@ -55,8 +55,8 @@ for (const who of [null, "member"] as const) {
       }
       if (path.startsWith("/profile/")) {
         await expect(page.getByRole("heading", { level: 1 })).toHaveText("Found Online Fixture Fencing");
-        expect(text).toMatch(/not confirmed yet/i);
-        await expect(page.getByRole("heading", { name: "Listed from public information. Is this you?" })).toHaveCount(1);
+        expect(text).toMatch(/not confirmed yet|made this page from public information/i);
+        await expect(page.getByRole("link", { name: "Is this you? Manage this profile" })).toHaveCount(1);
         // Neither has a listing, so there is no enquiry form to point to.
         expect(text).not.toMatch(/send an enquiry|enquiry form/i);
         expect(text).toContain("No active listings right now.");

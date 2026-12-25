@@ -12,7 +12,7 @@ import { postJob } from "./actions";
 const NEEDS = [...SKILL_OPTIONS.map((s) => ({ value: s.slug as string, label: s.label })), { value: NOT_SURE, label: "Not sure" }];
 const WHEN = TIMING_CHOICES.map((t) => ({ value: t.slug as string, label: t.label }));
 
-export default function JobForm({ postcode }: { postcode: string }) {
+export default function JobForm({ postcode, wanted = null }: { postcode: string; wanted?: string | null }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, start] = useTransition();
@@ -51,6 +51,7 @@ export default function JobForm({ postcode }: { postcode: string }) {
       noValidate
       className="space-y-6"
     >
+      {wanted && <input type="hidden" name="for" value={wanted} />}
       <Choices title="What do you need?" name="skill" type="radio" options={NEEDS} error={errors.skill} />
       <div>
         <Label htmlFor="job-postcode">Postcode of the job</Label>
@@ -68,7 +69,7 @@ export default function JobForm({ postcode }: { postcode: string }) {
       <div>
         <Problem>{errors._ ?? (count > 1 ? `${count} answers above need fixing.` : count === 1 ? "One answer above needs fixing." : undefined)}</Problem>
         <button type="submit" disabled={working} className={`${goClass} mt-2`}>
-          {working ? "Finding fencers…" : "Show me the best three"}
+          {working ? "Finding fencers…" : wanted ? "Next: text them" : "Show me the best three"}
         </button>
         <p className="mt-2 text-base text-neutral-700">Free. You text them yourself, so nobody gets your number until you do.</p>
       </div>

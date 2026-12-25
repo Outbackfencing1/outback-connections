@@ -86,6 +86,13 @@ const LISTINGS = [
     contact_best_time: "Evenings",
   }),
   ...FENCERS,
+  // A profile its owner runs: the "member" persona.
+  card(7, "Test Owner Fencing", {
+    data_source: "claimed",
+    user_id: "11111111-1111-4111-8111-111111111111",
+    business: { claim_status: "claimed", claimed_by: "11111111-1111-4111-8111-111111111111" },
+    expires_at: "2099-12-31T00:00:00+00:00",
+  }),
 ];
 
 const fresh = () => ({
@@ -104,15 +111,23 @@ const fresh = () => ({
   fencer_photos: [],
   fencing_jobs: [],
   fencing_job_matches: [],
+  work_calendars: [],
+  work_calendar_links: [],
+  published_contacts: [],
+  listing_fix_requests: [],
   events: [],
 });
 
 /** Tables a visitor's key must never reach. Mirrors the grants in the draft SQL. */
-const SERVICE_ONLY = new Set(["fencer_private", "fencer_photos", "fencing_jobs", "fencing_job_matches", "events", "listing_sources", "business_outreach"]);
-const NO_VISITOR_WRITES = new Set(["confirmed_fencers", "listings"]);
+const SERVICE_ONLY = new Set(["fencer_private", "fencer_photos", "fencing_jobs", "fencing_job_matches", "events", "listing_sources", "business_outreach", "work_calendar_links", "listing_fix_requests"]);
+const NO_VISITOR_WRITES = new Set(["confirmed_fencers", "listings", "work_calendars", "published_contacts"]);
 
 // Column names from the draft SQL, so a typo fails here and not in production.
 const COLUMNS = {
+  work_calendars: "listing_id booked_days updated_at",
+  work_calendar_links: "listing_id token created_at",
+  published_contacts: "business_id result phone page_url checked_at shown removed_at",
+  listing_fix_requests: "id created_at listing_id kind message reply_to ip settled_at",
   confirmed_fencers: "listing_id confirmed_on confirmed_how skills base_postcode travel_km public_phone photo_urls jobs_done last_active_on created_at updated_at",
   fencer_private: "listing_id stopped_at waiting added_ip user_agent created_at updated_at",
   fencer_photos: "id listing_id path url status created_at",
@@ -124,6 +139,8 @@ const COLUMNS = {
 const columns = (t) => (COLUMNS[t] ? new Set(COLUMNS[t].split(" ")) : null);
 
 const DEFAULTS = {
+  listing_fix_requests: () => ({ id: randomUUID(), created_at: new Date().toISOString(), settled_at: null }),
+  published_contacts: () => ({ shown: false, removed_at: null }),
   fencing_jobs: () => ({
     id: randomUUID(), reference: `JOB-T${Math.random().toString(36).slice(2, 9).toUpperCase()}`, created_at: new Date().toISOString(),
     outcome: null, outcome_listing_id: null, outcome_metres: null, outcome_cost: null, outcome_at: null, materials_asked_at: null, materials_sent_at: null,
@@ -133,11 +150,13 @@ const DEFAULTS = {
   fencer_photos: () => ({ id: randomUUID(), created_at: new Date().toISOString(), status: "waiting" }),
   listings: () => ({ id: randomUUID(), anonymised_id: Math.random().toString(36).slice(2, 8), created_at: new Date().toISOString(), expires_at: inDays(30), state: "NSW", business: null, user_id: null }),
 };
-const KEYS = { confirmed_fencers: "listing_id", fencer_private: "listing_id" };
+const KEYS = { published_contacts: "business_id", business_outreach: "business_id", confirmed_fencers: "listing_id", fencer_private: "listing_id" };
 
 /** alias: [table, my column, their column, many] */
 const LINKS = {
-  listings: { business: ["businesses", "business_id", "id"], category: ["categories", "category_id", "id"] },
+  work_calendar_links: { listing: ["listings", "listing_id", "id"] },
+  listing_fix_requests: { listing: ["listings", "listing_id", "id"] },
+  listings: { sources: ["listing_sources", "id", "listing_id", true], business: ["businesses", "business_id", "id"], category: ["categories", "category_id", "id"] },
   business_outreach: { businesses: ["businesses", "business_id", "id"] },
   confirmed_fencers: { listing: ["listings", "listing_id", "id"] },
   fencing_job_matches: { listing: ["listings", "listing_id", "id"] },
@@ -247,6 +266,17 @@ function matching(table, params) {
     rows = rows.filter((r) => test(r[key], expr));
   }
   return rows;
+}
+
+/** set_work_days() from the draft SQL, near enough. */
+export function setWorkDays({ p_token, p_days, p_booked }) {
+  const link = db.work_calendar_links.find((l) => l.token === p_token);
+  if (!link) return [];
+  let row = db.work_calendars.find((c) => c.listing_id === link.listing_id);
+  if (!row) db.work_calendars.push((row = { listing_id: link.listing_id, booked_days: [] }));
+  row.booked_days = (p_booked ? [...new Set([...row.booked_days, ...p_days])] : row.booked_days.filter((d) => !p_days.includes(d))).sort();
+  row.updated_at = new Date().toISOString();
+  return [row];
 }
 
 /** Answers one /rest/v1/<table> call, or null when the table isn't kept here. */

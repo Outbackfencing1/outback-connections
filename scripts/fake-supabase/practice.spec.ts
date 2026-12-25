@@ -61,7 +61,7 @@ test("listings: sample fencers are labelled, big cards first, plain list after",
 
 test("the foot of a page listed from public information", async ({ page }) => {
   await page.goto("/services/listing/test-fencer-4");
-  const heading = page.getByRole("heading", { name: "Listed from public information. Is this you?" });
+  const heading = page.getByRole("link", { name: "Is this you? Manage this profile" });
   await heading.scrollIntoViewIfNeeded();
   await noSideways(page);
   await shot(page, "3-is-this-you");

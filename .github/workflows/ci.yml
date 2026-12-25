@@ -54,3 +54,36 @@ jobs:
           if [ -n "$bad" ]; then
             echo "Unexpected files in supabase/migrations:"; echo "$bad"; exit 1
           fi
+
+  # The built site in a phone-sized browser, against a made-up database. Nothing
+  # here can reach the live one. usability.spec.ts isn't in this list yet: two of
+  # its checks expect wording that changed before this job existed (HANDOFF.md).
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Build with made-up settings
+        run: node scripts/fake-supabase/build.mjs
+      - name: Click through it
+        env:
+          PROFILE_SHOTS_DIR: ${{ github.workspace }}/screens
+        run: |
+          mkdir -p "$PROFILE_SHOTS_DIR"
+          npx playwright test -c scripts/fake-supabase/playwright.config.ts profiles fencing practice trust cards
+      - name: Keep the pictures (made-up businesses only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-screens
+          path: screens/
+          if-no-files-found: ignore
+          retention-days: 14

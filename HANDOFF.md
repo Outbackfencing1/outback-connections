@@ -8,6 +8,36 @@ Pushing to `main` deploys production.
 
 ---
 
+## 25 Dec 2026: listed profiles stay up, and a booked or free calendar (branch `feat/profiles-until-claimed`, on top of PR 33, NOT merged)
+
+Josh: profiles stay on until claimed, show direct contact details, and once claimed the owner gets a
+calendar so they can easily say when they're booked or available.
+
+**What changed**
+- **A page we made for a business** (`components/detail/ListedBusiness.tsx`): what they do and where,
+  Get a quote, and a quiet foot with "Is this you? Manage this profile" and "Fix or remove it". No badge,
+  no end date, no filler text. The auto-written descriptions are left in the database but not shown.
+- **Get a quote now reaches the fencer.** For a fencer we hold a mobile for, it opens the short job
+  form with them first, and the farmer texts them. Before, it only reached our own queue. Everyone
+  else still gets the old form, which our team has to pass on by hand.
+- **Fix or remove** (`/fix/<slug>`): no account. Taking a number or page down works straight away, up
+  to three a day per connection; staff can put it back.
+- **Calendar** (`/c/<token>`): the owner taps a day or a week. No sign-in on that link. Farmers see
+  "Next free: week of ...". After 30 days without a touch it says to ask instead. It also moves
+  someone who is free soon up the best three, and someone booked for eight weeks down.
+- **Their own published number** (`/dashboard/admin/listed-numbers`): checks whether the number we hold is
+  on the business's own website. An admin then switches it on. Nothing is on by default.
+
+**Database: three drafts, NOT applied**, in `supabase/migrations/_drafts/` (`20261225150000`,
+`150100`, `150200`). The code works without them: no calendar, no numbers, and Fix or remove asks
+people to email. Each has its undo at the top. The first one also puts back profiles that ran out.
+
+**Not tested:** a real phone, and the website check against real websites.
+
+**CI** now also clicks through the built site in a phone-sized browser (`screens` in `ci.yml`).
+
+---
+
 ## 22 Dec 2026: post a fencing job, text the best three, one-row phone menu (branch `feat/orange-fencers`, draft PR 33, NOT merged)
 
 Josh's brief: something a farmer trusts and can use on a phone in two minutes.

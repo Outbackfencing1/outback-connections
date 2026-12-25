@@ -17,9 +17,11 @@ Architecture source of truth: `SPINE-BUILD.md`. Current state: `HANDOFF.md`.
 ## Non-negotiable product rules
 
 1. **Honesty.** A row we found online is `data_source='scraped'`, listed as
-   "not confirmed yet" and shown with ScrapedNotice on its own page, says where
-   we found it, and is never presented as posted by the business. "Is this
-   you?" sits at the foot of that page, not on cards, and the word "unclaimed"
+   "not confirmed yet" in lists, says at the foot of its own page that we made
+   it from public information and where from, and is never presented as posted
+   by the business. The page states only what we know (`lib/seo.ts`): no made-up
+   services, experience or availability. "Is this you? Manage this profile" and
+   "Fix or remove it" sit at that foot, not on cards, and the word "unclaimed"
    is never shown to anyone (Josh, 22 Dec 2026). "Confirmed by the fencer" needs
    a `confirmed_fencers` row: they answered a farmer's job from their own link,
    or added themselves and our team said OK. Never set it from a scrape or an
@@ -29,12 +31,15 @@ Architecture source of truth: `SPINE-BUILD.md`. Current state: `HANDOFF.md`.
    Both call `ingest_scraped_business()`.
 2. **Privacy.** Scraped phone/email live ONLY in private
    `listing_sources.raw_payload`. Never in `listings`/`businesses` contact
-   columns (those are readable by signed-in users). Two exceptions:
+   columns (those are readable by signed-in users). Three exceptions:
    `confirmed_fencers.public_phone` (the fencer ticked to show it), and a
    farmer who posts a fencing job sees the mobile of the three fencers picked for
    it, on their private `/j/` page, for 90 days. That mobile is looked up each
    time, never copied, and never shown for a fencer who tapped "Don't show me" or
-   is marked do-not-contact.
+   is marked do-not-contact. Third, `published_contacts`: a number the business
+   shows on its own website, matched there by us, linked to that page, and
+   switched on by an admin. Most listed fencers are one person, so a number from
+   a directory, a search or Facebook never counts.
 3. **Farmer data.** Quote requests (`listing_enquiries`) are a farmer's
    personal details given under consent for ONE business. Staff/admin-only,
    never public, never bulk-exported, purged after 12 months. The only
@@ -49,7 +54,9 @@ Architecture source of truth: `SPINE-BUILD.md`. Current state: `HANDOFF.md`.
    directory rows.
 5. **Claims are the retention mechanism.** Don't build automated re-sighting
    of scraped rows; the directory is refreshed on a calendar (first Monday
-   monthly) via an idempotent re-import.
+   monthly) via an idempotent re-import. A listed service profile has no end
+   date until it's claimed or removed (`lib/listing-expiry.ts`); jobs, freight,
+   things for sale and members' own ads still expire.
 6. **Quarantine.** `ericka_sales_quotes` is a foreign app's table: never
    touch it. The fencing calculator and Shopify nav are out of scope.
 

@@ -123,17 +123,17 @@ test("search by town or village, one row per fencer, and the Orange guide", asyn
 
 test("Is this you? is asked once on a listing, at the bottom", async ({ page }) => {
   await page.goto("/services/listing/test-fencer-1");
-  await expect(page.getByRole("link", { name: "Get a quote ↓" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Get a quote" })).toBeVisible();
   await expect(page.getByText(/Is this your business/i)).toHaveCount(0);
   await expect(page.getByText(/Is this you\?/)).toHaveCount(1);
 });
 
 test("a page from public information ends with Is this you?", async ({ page }) => {
   await page.goto("/services/listing/test-fencer-1");
-  await expect(page.getByText(/wasn't posted by the business/i)).toBeVisible();
-  const heading = page.getByRole("heading", { name: "Listed from public information. Is this you?" });
-  await expect(heading).toHaveCount(1);
-  const last = await heading.evaluate((h) => {
+  await expect(page.getByText(/We made this page from public information/)).toBeVisible();
+  const manage = page.getByRole("link", { name: "Is this you? Manage this profile" });
+  await expect(manage).toHaveCount(1);
+  const last = await manage.evaluate((h) => {
     const section = h.closest("section")!;
     return section === section.parentElement!.lastElementChild;
   });
@@ -252,7 +252,8 @@ test("the fencer's link: the job, one button, a price, and they're confirmed", a
   }
   // Their profile page agrees, and no longer says it's only public information.
   await expect(page.getByText(/Confirmed by the fencer, \d+ \w+ 20\d\d/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Is this you?", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Is this you? Manage this profile" })).toBeVisible();
+  await expect(page.getByText(/We made this page from public information/)).toHaveCount(0);
   await fencer.context().close();
 });
 

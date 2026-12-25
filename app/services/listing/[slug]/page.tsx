@@ -5,7 +5,8 @@ import { regionsForPostcodes } from "@/lib/regions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { listingHref } from "@/lib/format";
 import ContactBlock from "@/components/detail/ContactBlock";
-import ScrapedNotice from "@/components/detail/ScrapedNotice";
+import ListedBusiness from "@/components/detail/ListedBusiness";
+import FencerCalendar from "@/components/detail/FencerCalendar";
 import IsThisYou from "@/components/detail/IsThisYou";
 import ConfirmedDetails from "@/components/detail/ConfirmedDetails";
 import SampleFencerPage from "@/components/detail/SampleFencerPage";
@@ -32,10 +33,17 @@ import {
 import { logEvent } from "@/lib/analytics";
 import { publicBusinessContact } from "@/lib/trust";
 import { responseLine } from "@/lib/enquiry-outcome";
+import { fencingTablesReady } from "@/lib/fencing-job-server";
 import { ENQUIRY_ANCHOR, enquiryNoticeFrom } from "@/lib/enquiry-fallback";
-import { confirmedFor } from "@/lib/fencer-store";
+import { canBeTexted, confirmedFor } from "@/lib/fencer-store";
+import { FENCING_CATEGORY, sydneyDate } from "@/lib/fencers";
+import { expiryText } from "@/lib/listing-expiry";
+import { quietLinkClass } from "@/lib/link-classes";
+import { publishedContactFor } from "@/lib/published-contact-store";
+import { freeLine } from "@/lib/work-calendar";
+import { calendarFor } from "@/lib/work-calendar-store";
 import { isPracticeMode } from "@/lib/practice-mode";
-import { sampleBySlug } from "@/lib/sample-fencers";
+import { sampleNamed } from "@/lib/sample-fencers";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +56,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  if (isPracticeMode() && sampleBySlug(slug)) {
+  if (isPracticeMode() && sampleNamed(slug)) {
     return { title: "Sample fencer", robots: { index: false, follow: false } };
   }
   const supabase = createClient();
@@ -122,8 +130,7 @@ export default async function ServiceDetailPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  const sample = isPracticeMode() ? sampleBySlug(slug) : null;
-  if (sample) return <SampleFencerPage fencer={sample} />;
+  if (isPracticeMode() && sampleNamed(slug)) return <SampleFencerPage slug={slug} />;
   const resolvedSearchParams = await searchParams;
   const enquiryNotice = enquiryNoticeFrom(resolvedSearchParams);
   const openQuoteByDefault = resolvedSearchParams.quote === "1";
@@ -190,14 +197,6 @@ export default async function ServiceDetailPage({
     await redirectToCanonical(slug);
   }
 
-  const sourceUrlKind =
-    listing.metadata && typeof listing.metadata === "object"
-      ? ((listing.metadata as Record<string, unknown>).source_url_kind as
-          | "site"
-          | "search"
-          | undefined) ?? null
-      : null;
-
   const detail = Array.isArray(listing.service_details)
     ? listing.service_details[0]
     : listing.service_details;
@@ -212,6 +211,14 @@ export default async function ServiceDetailPage({
   // They answered a job from their own link, or added themselves (AGENTS.md rule 1).
   const confirmed =
     listing.kind === "service_offering" && !isExpiredOrFilled ? await confirmedFor(supabase, listing.id) : null;
+  // Someone runs this page: show when they're free, if they've said.
+  const calendar = listing.user_id && !isExpiredOrFilled ? await calendarFor(supabase, listing.id) : null;
+  // Nobody does yet: how can a farmer reach them? A number only when it's on
+  // their own website; otherwise the job form, which lets the farmer text them.
+  const listedOnly = isUnclaimedScraped && listing.kind === "service_offering" && !isExpiredOrFilled;
+  const number = listedOnly ? await publishedContactFor(supabase, listing.business_id) : null;
+  const textable = listedOnly && cat?.slug === FENCING_CATEGORY ? await textableNow(listing.id) : false;
+  const jobHref = textable ? `/post/fencing-job?for=${listing.slug}` : null;
   const responded = responseLine(responseStats as { answered?: number; responded?: number } | null);
 
   // AGENTS.md rule #2 & #3: Unclaimed scraped rows never expose phone/email in
@@ -322,23 +329,26 @@ export default async function ServiceDetailPage({
               {trustBadge}
             </span>
           )}
-          <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-neutral-700">
-            {kindLabel(listing.kind)}
-          </span>
+          {!isUnclaimedScraped && (
+            <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-neutral-700">
+              {kindLabel(listing.kind)}
+            </span>
+          )}
         </span>
       </div>
 
-      <p className="mt-2 text-sm text-neutral-600">
+      {!listedOnly && <p className="mt-2 text-sm text-neutral-600">
         {cat?.label ?? "—"} ·{" "}
         {resolvedSuburb ? `${resolvedSuburb}, ` : ""}
         {listing.state ? `${listing.postcode} ${listing.state}` : `Postcode ${listing.postcode}`}{" "}
-        · {postedVerb(listing.data_source)} {relativeTime(listing.created_at)} ·{" "}
-        {isExpiredOrFilled
-          ? `Expired ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`
-          : `Expires ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`}
-      </p>
+        {!isUnclaimedScraped && ` · ${postedVerb(listing.data_source)} ${relativeTime(listing.created_at)}`}
+        {(isUnclaimedScraped && !isExpiredOrFilled ? [] : [expiryText(listing.expires_at, isExpiredOrFilled)])
+          .filter(Boolean)
+          .map((t) => ` · ${t}`)}
+      </p>}
 
-      {confirmed && <ConfirmedDetails fencer={confirmed} />}
+      {confirmed && <ConfirmedDetails fencer={confirmed} quoteHref={jobHref ?? undefined} />}
+      <FencerCalendar calendar={calendar} />
 
       {isExpiredOrFilled ? (
         <ExpiredListingBanner
@@ -351,6 +361,25 @@ export default async function ServiceDetailPage({
           state={listing.state}
           browseHref={cat ? `/services/${cat.slug}` : "/services"}
         />
+      ) : listedOnly ? (
+        <ListedBusiness
+          title={listing.title}
+          about={displayDescription}
+          number={confirmed?.public_phone ? null : number}
+          // A confirmed fencer's card above already has the button.
+          jobHref={confirmed ? null : jobHref}
+          websiteUrl={resolvedWebsite}
+        >
+          {!jobHref && <EnquiryForm
+            listingId={listing.id}
+            businessName={listing.title}
+            claimed={false}
+            returnTo={`/services/listing/${listing.slug}`}
+            notice={enquiryNotice}
+            formContext={isFencingCategory ? "fencing_service" : "general_service"}
+            defaultOpen={openQuoteByDefault}
+          />}
+        </ListedBusiness>
       ) : (
         /* Top 1-Click Action Bar — immediate quote jump for all active service offerings,
            plus owner-confirmed direct phone/SMS/email when claimed */
@@ -416,21 +445,38 @@ export default async function ServiceDetailPage({
       )}
 
       {isOwner && (
-        <div className="mt-4">
+        <div className="mt-4 space-y-3">
+          {listing.kind === "service_offering" && !isExpiredOrFilled && (
+            <Link href={`/dashboard/calendar?listing=${listing.id}`} prefetch={false} className={quietLinkClass}>
+              {calendar ? "Update my calendar" : "Set when I'm booked or free"}
+            </Link>
+          )}
           <OwnerActions listingId={listing.id} listingTitle={listing.title} />
         </div>
       )}
 
-      <section className="mt-8">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-700">
-          Description
-        </h2>
-        <p className="mt-2 whitespace-pre-line text-neutral-800">{displayDescription}</p>
-      </section>
+      {!listedOnly && (
+        <section className="mt-8">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-700">
+            Description
+          </h2>
+          <p className="mt-2 whitespace-pre-line text-neutral-800">{displayDescription}</p>
+        </section>
+      )}
 
-      {detail && <ServiceDetails detail={detail} />}
+      {detail && !listedOnly && <ServiceDetails detail={detail} />}
 
-      {!isExpiredOrFilled && (
+      {listedOnly && (
+        <ShareListingBar
+          title={listing.title}
+          path={`/services/listing/${listing.slug}`}
+          postcode={listing.postcode}
+          state={listing.state}
+          badge={cat?.label ?? kindLabel(listing.kind)}
+        />
+      )}
+
+      {!isExpiredOrFilled && !listedOnly && (
         <>
           <ShareListingBar
             title={listing.title}
@@ -441,17 +487,7 @@ export default async function ServiceDetailPage({
           />
 
           <section className="mt-8">
-            {isUnclaimedScraped ? (
-              <ScrapedNotice
-                title={listing.title}
-                sourcePlatform={listing.source_platform}
-                sourceUrl={listing.source_url}
-                listingId={listing.id}
-                sourceUrlKind={sourceUrlKind}
-                websiteUrl={resolvedWebsite}
-                confirmedOn={confirmed?.confirmed_on ?? null}
-              />
-            ) : confirmed?.public_phone && !listing.user_id ? null : (
+            {confirmed?.public_phone && !listing.user_id ? null : (
               <ContactBlock
                 signedIn={!!viewer}
                 contactEmail={resolvedEmail}
@@ -492,7 +528,7 @@ export default async function ServiceDetailPage({
         </section>
       )}
 
-      <VendorTrustSection
+      {!listedOnly && <VendorTrustSection
         userId={listing.user_id}
         businessId={listing.business_id}
         listingId={listing.id}
@@ -502,26 +538,42 @@ export default async function ServiceDetailPage({
         viewerId={viewer?.id ?? null}
         confirmedOn={confirmed?.confirmed_on ?? null}
         showClaimPrompt={false}
-      />
+        freeLine={freeLine(calendar, sydneyDate())}
+      />}
 
       <TradeOfferCard categorySlug={cat?.slug ?? null} placement="listing" />
 
       {!isOwner && (
         <div className="mt-8 space-y-3">
-          <FlagForm
-            listingId={listing.id}
-            signedIn={!!viewer}
-            signInRedirect={`/services/listing/${listing.slug}`}
-          />
+          {!listedOnly && (
+            <FlagForm
+              listingId={listing.id}
+              signedIn={!!viewer}
+              signInRedirect={`/services/listing/${listing.slug}`}
+            />
+          )}
           <LegalConcernForm listingId={listing.id} />
         </div>
       )}
 
       {isUnclaimedScraped && (
-        <IsThisYou title={listing.title} businessId={listing.business_id} confirmed={!!confirmed} />
+        <IsThisYou
+          title={listing.title}
+          slug={listing.slug}
+          businessId={listing.business_id}
+          confirmed={!!confirmed}
+          sourcePlatform={listing.source_platform}
+          sourceHref={listing.source_url ? `/listings/${listing.id}/source` : null}
+        />
       )}
     </div>
   );
+}
+
+/** Yes or no only: the number itself never reaches this page. */
+async function textableNow(listingId: string): Promise<boolean> {
+  const admin = createAdminClient();
+  return !!admin && (await fencingTablesReady()) && (await canBeTexted(admin, listingId));
 }
 
 /**

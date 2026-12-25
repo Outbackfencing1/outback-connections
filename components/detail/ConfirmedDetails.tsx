@@ -6,7 +6,7 @@ import type { FencerCard } from "@/lib/fencers";
 import { townFor } from "@/lib/postcode-coords";
 import { formatPhoneHref } from "@/lib/trust";
 
-export default function ConfirmedDetails({ fencer }: { fencer: FencerCard }) {
+export default function ConfirmedDetails({ fencer, quoteHref = "#get-a-quote" }: { fencer: FencerCard; quoteHref?: string }) {
   const tel = formatPhoneHref(fencer.public_phone);
   return (
     <section
@@ -17,7 +17,7 @@ export default function ConfirmedDetails({ fencer }: { fencer: FencerCard }) {
       <div className="p-4 sm:p-5">
         <FencerFacts fencer={fencer} from={townFor(fencer.base_postcode) ?? fencer.base_postcode} />
         <a
-          href={tel ? `tel:${tel}` : "#get-a-quote"}
+          href={tel ? `tel:${tel}` : quoteHref}
           className="mt-4 flex min-h-12 items-center justify-center rounded-xl bg-green-700 px-6 py-3 text-lg font-bold text-white shadow-sm hover:bg-green-800"
         >
           {tel ? `Call ${fencer.public_phone}` : "Ask for a quote"}

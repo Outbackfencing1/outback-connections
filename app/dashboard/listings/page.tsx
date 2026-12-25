@@ -1,3 +1,4 @@
+import { staysUp } from "@/lib/listing-expiry";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -173,8 +174,8 @@ function ListingGroup({
               </div>
               <p className="mt-1 text-xs text-neutral-600">
                 {cat?.label ?? "—"} · postcode {l.postcode} · posted{" "}
-                {relativeTime(l.created_at)} · expires{" "}
-                {new Date(l.expires_at).toLocaleDateString("en-AU")}
+                {relativeTime(l.created_at)}
+                {staysUp(l.expires_at) ? " · stays up until you take it down" : ` · expires ${new Date(l.expires_at).toLocaleDateString("en-AU")}`}
                 {l.flag_count > 0 && (
                   <>
                     {" "}· <span className="text-amber-700">{l.flag_count} flag{l.flag_count === 1 ? "" : "s"}</span>

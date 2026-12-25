@@ -7,30 +7,29 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAuMobile, type AuMobile } from "@/lib/au-mobile";
+import { isMissingTable } from "@/lib/db-errors";
 import { outreachMarks } from "@/lib/directory-checks";
 import { NEVER_RENEW_STATUSES } from "@/lib/directory-renewal";
 import {
   FENCING_CATEGORY,
   MATCHES_WANTED,
   rankFencers,
+  sydneyDate,
   TRAVEL_OPTIONS,
   type ConfirmedFencer,
   type FencerCard,
   type Match,
   type MatchCandidate,
 } from "@/lib/fencers";
-import { postcodesWithin } from "@/lib/postcode-coords";
+import { postcodesWithin, roadKm } from "@/lib/postcode-coords";
 import { isPracticeMode } from "@/lib/practice-mode";
 import { mobileFromRawPayloads } from "@/lib/private-contact";
 import { SAMPLE_FENCERS } from "@/lib/sample-fencers";
 import { publicBusinessContact } from "@/lib/trust";
+import { weeksUntilFree } from "@/lib/work-calendar";
+import { calendarsFor } from "@/lib/work-calendar-store";
 
-type DbError = { code?: string; message: string } | null | undefined;
-
-/** The table or function isn't there: the database step hasn't been run. */
-export function isMissingTable(error: DbError): boolean {
-  return !!error && ["42P01", "42883", "PGRST202", "PGRST205"].includes(error.code ?? "");
-}
+export { isMissingTable };
 
 const CONFIRMED_COLUMNS =
   "listing_id, confirmed_on, confirmed_how, skills, base_postcode, travel_km, public_phone, photo_urls, jobs_done, last_active_on";
@@ -70,14 +69,18 @@ function toCard(row: Joined): (FencerCard & { live: boolean }) | null {
 /** Every confirmed fencer whose listing is up. Practice mode returns samples. */
 export async function confirmedCards(client: SupabaseClient): Promise<FencerCard[]> {
   if (isPracticeMode()) return [...SAMPLE_FENCERS];
-  const { data, error } = await client.from("confirmed_fencers").select(CARD_COLUMNS).limit(500);
+  const [{ data, error }, calendars] = await Promise.all([
+    client.from("confirmed_fencers").select(CARD_COLUMNS).limit(500),
+    calendarsFor(client),
+  ]);
   if (error) {
     if (!isMissingTable(error)) console.error("[fencers] confirmed list failed:", error.message);
     return [];
   }
   return ((data ?? []) as unknown as Joined[])
     .map(toCard)
-    .filter((c): c is FencerCard & { live: boolean } => !!c && c.live);
+    .filter((c): c is FencerCard & { live: boolean } => !!c && c.live)
+    .map((c) => ({ ...c, calendar: calendars.get(c.listing_id) ?? null }));
 }
 
 /** One listing's confirmation, or null. */
@@ -149,7 +152,7 @@ async function loadFencers(admin: SupabaseClient, where: { near: string } | { id
     listings = listings.eq("category_id", category.id).is("canonical_listing_id", null).in("postcode", postcodes);
   }
 
-  const [rows, confirmed, stopped, marks, quiet] = await Promise.all([
+  const [rows, confirmed, stopped, marks, quiet, calendars] = await Promise.all([
     listings,
     admin.from("confirmed_fencers").select(CONFIRMED_COLUMNS).limit(1000),
     admin.from("fencer_private").select("listing_id").not("stopped_at", "is", null).limit(1000),
@@ -162,6 +165,7 @@ async function loadFencers(admin: SupabaseClient, where: { near: string } | { id
       .gte("text_tapped_at", daysAgo(60))
       .lt("text_tapped_at", daysAgo(DAYS_TO_ANSWER))
       .limit(5000),
+    calendarsFor(admin),
   ]);
   const failed = rows.error ?? confirmed.error ?? stopped.error ?? quiet.error;
   if (failed || !marks) {
@@ -172,6 +176,7 @@ async function loadFencers(admin: SupabaseClient, where: { near: string } | { id
   const details = new Map((confirmed.data ?? []).map((c) => [c.listing_id as string, c as unknown as ConfirmedFencer]));
   const leaveListing = new Set((stopped.data ?? []).map((s) => s.listing_id as string));
   const leaveBusiness = (id: string | null) => !!id && NEVER_RENEW_STATUSES.includes(marks.get(id) ?? "");
+  const today = sydneyDate();
   const unanswered = new Map<string, number>();
   for (const q of quiet.data ?? []) unanswered.set(q.listing_id, (unanswered.get(q.listing_id) ?? 0) + 1);
 
@@ -195,6 +200,7 @@ async function loadFencers(admin: SupabaseClient, where: { near: string } | { id
         jobs_done: d?.jobs_done ?? 0,
         last_active_on: d?.last_active_on ?? null,
         unanswered: unanswered.get(l.id) ?? 0,
+        free_in_weeks: weeksUntilFree(calendars.get(l.id), today),
         own_phones: [d?.public_phone ?? null, byOwner ? l.contact_phone : null, owner.phone],
       };
     });
@@ -227,17 +233,36 @@ async function withMobiles(admin: SupabaseClient, fencers: readonly JobFencer[])
   });
 }
 
-/** The best three for a job who can get a text. Null: the lookup failed. */
+/** Can a farmer who posts a job text this one? Says yes or no, never the number. */
+export async function canBeTexted(admin: SupabaseClient, listingId: string): Promise<boolean> {
+  return !!(await pickedFencers(admin, [listingId]))?.[0]?.mobile;
+}
+
+/**
+ * The best three for a job who can get a text. `wanted` is the fencer whose page
+ * the farmer came from: they asked for that one, so that one is first. Null: the
+ * lookup failed.
+ */
 export async function bestThree(
   admin: SupabaseClient,
   job: { skill: string | null; postcode: string },
-  today: string
+  today: string,
+  wanted: string | null = null
 ): Promise<Match<Reachable>[] | null> {
-  const all = await loadFencers(admin, { near: job.postcode });
-  if (!all) return null;
-  const ranked = rankFencers(job, all, today);
+  const [near, asked] = await Promise.all([
+    loadFencers(admin, { near: job.postcode }),
+    wanted ? pickedFencers(admin, [wanted]) : Promise.resolve([]),
+  ]);
+  if (!near) return null;
   const chosen: Match<Reachable>[] = [];
   const used = new Set<string>();
+  const first = asked?.[0];
+  const away = first ? roadKm(first.base_postcode, job.postcode) : null;
+  if (first?.mobile && away !== null) {
+    chosen.push({ fencer: first, distance_km: away });
+    used.add(first.mobile.national);
+  }
+  const ranked = rankFencers(job, near.filter((f) => f.listing_id !== wanted), today);
   // A few at a time, so we only open the private numbers we need.
   for (let i = 0; i < ranked.length && chosen.length < MATCHES_WANTED; i += 12) {
     const some = ranked.slice(i, i + 12);

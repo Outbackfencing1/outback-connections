@@ -205,7 +205,7 @@ export default async function PublicVendorProfilePage({
               <p className="mt-2 text-sm text-neutral-700">
                 {confirmed
                   ? `Confirmed by the fencer, ${plainDate(confirmed.confirmed_on)}.`
-                  : "Not confirmed yet. We found this business online; it wasn't posted by the owner."}
+                  : "We made this page from public information."}
               </p>
             )}
           </header>
@@ -243,7 +243,7 @@ export default async function PublicVendorProfilePage({
         )}
       </section>
 
-      {notTheirsYet && <IsThisYou title={fallbackTitle} businessId={bizRow.id} confirmed={!!confirmed} />}
+      {notTheirsYet && <IsThisYou title={fallbackTitle} slug={services[0]?.slug ?? null} businessId={bizRow.id} confirmed={!!confirmed} />}
     </div>
   );
 }

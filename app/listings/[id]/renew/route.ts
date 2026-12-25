@@ -9,6 +9,7 @@ import { type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyToken } from "@/lib/signed-tokens";
 import { actionPageResponse } from "@/lib/action-page";
+import { staysUp } from "@/lib/listing-expiry";
 
 const RENEW_DAYS = 30;
 const DASHBOARD = { href: "/dashboard/listings", label: "Your listings" };
@@ -16,9 +17,9 @@ const DASHBOARD = { href: "/dashboard/listings", label: "Your listings" };
 // recovery offered is a person, or posting again.
 const HELP = "Email help@outbackconnections.com.au with the listing name and we'll renew it for you.";
 
-type Listing = { id: string; status: string; title: string };
+type Listing = { id: string; status: string; title: string; expires_at: string };
 type Checked = { ok: true; listing: Listing } | { ok: false; reason: Failure };
-type Failure = "invalid" | "expired" | "not_yours" | "deleted" | "closed" | "unavailable" | "server_error";
+type Failure = "invalid" | "expired" | "not_yours" | "deleted" | "closed" | "unavailable" | "stays_up" | "server_error";
 
 // Only these can be renewed. A closed, flagged or draft listing isn't shown
 // publicly, so renewing it would say "stays up" while it stays hidden.
@@ -40,7 +41,7 @@ async function check(id: string, token: string | null): Promise<Checked> {
   // Confirm ownership matches the token's user
   const { data: listing, error } = await admin
     .from("listings")
-    .select("id, user_id, status, title")
+    .select("id, user_id, status, title, expires_at")
     .eq("id", id)
     .maybeSingle();
   if (error) return { ok: false, reason: "server_error" };
@@ -50,6 +51,8 @@ async function check(id: string, token: string | null): Promise<Checked> {
   }
   if (listing.status === "closed") return { ok: false, reason: "closed" };
   if (!RENEWABLE.has(listing.status)) return { ok: false, reason: "unavailable" };
+  // No end date: thirty days from now would cut it short.
+  if (listing.status === "active" && staysUp(listing.expires_at)) return { ok: false, reason: "stays_up" };
   return { ok: true, listing };
 }
 
@@ -84,6 +87,11 @@ const FAILURES: Record<Failure, { status: number; heading: string; message: stri
     heading: "That listing can't be renewed from this link",
     message: `Nothing was changed. It isn't live on the site right now (it may be under review). ${HELP}`,
   },
+  stays_up: {
+    status: 200,
+    heading: "Nothing to renew",
+    message: "Your profile stays up until you take it down.",
+  },
   server_error: {
     status: 500,
     heading: "We couldn't renew it",
@@ -97,7 +105,7 @@ function failurePage(reason: Failure, retry?: { id: string; token: string }): Re
     {
       heading: f.heading,
       message: f.message,
-      tone: "error",
+      tone: reason === "stays_up" ? "ok" : "error",
       form: retry ? { action: renewPath(retry.id), token: retry.token, button: "Try again" } : undefined,
       link: DASHBOARD,
     },

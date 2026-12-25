@@ -3,7 +3,8 @@
 // cards. Everyone else as a plain list: name, town, how far. No phone numbers on
 // the plain list: those came from public listings and stay private.
 import Link from "next/link";
-import { confirmedLine, jobsDoneLine, skillLabel, type FencerCard } from "@/lib/fencers";
+import { confirmedLine, jobsDoneLine, skillLabel, sydneyDate, type FencerCard } from "@/lib/fencers";
+import { freeLine } from "@/lib/work-calendar";
 import { distanceLabel, townFor } from "@/lib/postcode-coords";
 import { formatPhoneHref } from "@/lib/trust";
 
@@ -77,6 +78,7 @@ export function ConfirmedFencerCard({ fencer, distanceKm }: { fencer: FencerCard
   const town = fencer.suburb ?? townFor(fencer.base_postcode) ?? fencer.base_postcode;
   const away = distanceLabel(distanceKm);
   const tel = formatPhoneHref(fencer.public_phone);
+  const free = freeLine(fencer.calendar, sydneyDate());
   return (
     <article className="overflow-hidden rounded-2xl border-2 border-green-700 bg-white shadow-sm">
       <FencerPhotos photos={fencer.photo_urls} name={fencer.title} />
@@ -95,6 +97,7 @@ export function ConfirmedFencerCard({ fencer, distanceKm }: { fencer: FencerCard
           {town}
           {away ? `, ${away}` : ""}
         </p>
+        {free?.fresh && <p className="mt-2 text-base font-bold text-green-900">{free.headline}</p>}
         <FencerFacts fencer={fencer} />
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
           {tel ? (

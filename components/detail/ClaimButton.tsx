@@ -81,6 +81,15 @@ export default function ClaimButton({
                 : "We've received your verification details and will confirm ownership shortly.")}
           </p>
           <div className="mt-3 flex flex-wrap gap-2.5">
+            {autoApproved && (
+              <Link
+                href="/dashboard/calendar"
+                prefetch={false}
+                className="rounded-lg bg-green-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-green-800"
+              >
+                Set when I&apos;m booked or free →
+              </Link>
+            )}
             <Link
               href="/dashboard/settings"
               className="rounded-lg bg-green-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-green-800"

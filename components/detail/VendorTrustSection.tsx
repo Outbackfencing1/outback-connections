@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { relativeTime } from "@/lib/format";
 import { plainDate } from "@/lib/fencers";
 import { responseLine } from "@/lib/enquiry-outcome";
+import type { FreeLine } from "@/lib/work-calendar";
 import {
   CUSTOMER_QUICK_VOUCH_TAGS,
   VENDOR_QUICK_VOUCH_TAGS,
@@ -54,6 +55,8 @@ type Props = {
   showClaimPrompt?: boolean;
   /** True on the profile page, where the name is the page's main heading. */
   isPageHeading?: boolean;
+  /** From their calendar. Without one, the old "available" setting is used. */
+  freeLine?: FreeLine | null;
   /** Shown instead of nothing when the profile summary can't be loaded. */
   fallback?: ReactElement | null;
 };
@@ -84,6 +87,7 @@ export default async function VendorTrustSection({
   confirmedOn = null,
   showClaimPrompt = true,
   isPageHeading = false,
+  freeLine = null,
   fallback = null,
 }: Props) {
   const NameHeading = isPageHeading ? "h1" : "h2";
@@ -186,7 +190,7 @@ export default async function VendorTrustSection({
   // Any enquiry form is on a listing page, so without a listing there is none.
   const hasListing = summary.active_listings_count > 0;
 
-  const believableAvail = formatBelievableAvailability({
+  const fromSettings = formatBelievableAvailability({
     availabilityStatus: summary.availability_status,
     availabilityNote: summary.availability_note,
     // Never the claim date: claiming says nothing about being free to work.
@@ -194,6 +198,15 @@ export default async function VendorTrustSection({
     ownerConfirmed: showContact,
     canEnquire: hasListing,
   });
+
+  const believableAvail = freeLine
+    ? {
+        ...fromSettings,
+        headline: freeLine.headline,
+        updatedText: freeLine.detail,
+        ...(freeLine.fresh ? { dotClass: "bg-emerald-500", badgeClass: "border-emerald-300 bg-emerald-50 text-emerald-950" } : {}),
+      }
+    : fromSettings;
 
   const trustChecks = buildSpecificTrustChecks({
     hasBusinessRecord: Boolean(resolvedBusinessId),

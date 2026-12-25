@@ -10,6 +10,7 @@ import type { FarmerView, FencerView } from "@/lib/fencing-job-server";
 import { parseAuMobile } from "@/lib/au-mobile";
 import { farmerText } from "@/lib/job-messages";
 import { roadKm } from "@/lib/postcode-coords";
+import { addDays, mondayOf, type WorkCalendar } from "@/lib/work-calendar";
 
 const PICTURES = ["/samples/fence-paddock.svg", "/samples/fence-yards.svg", "/samples/fence-strainer.svg"];
 
@@ -71,7 +72,24 @@ export const SAMPLE_FENCERS: readonly FencerCard[] = [
 
 /** Someone we only know from public information, as most fencers are at first. */
 const NOT_CONFIRMED = { listing_id: "sample-5", slug: "sample-fencer-5", title: "Sample Fencing Blayney", suburb: "Blayney", postcode: "2799" };
-const NOT_SHOWN: Record<string, string> = { "sample-4": "0491 570 158", "sample-5": "0491 570 159" };
+/** The same, with a number the business has on its own website. */
+const WITH_NUMBER = { listing_id: "sample-6", slug: "sample-fencer-6", title: "Sample Fencing Parkes", suburb: "Parkes", postcode: "2870", phone: "0491 570 110" };
+
+export type SampleListed = { listing_id: string; slug: string; title: string; suburb: string; postcode: string; phone?: string };
+export const listedSample = (slug: string): SampleListed | null => [NOT_CONFIRMED, WITH_NUMBER].find((s) => s.slug === slug) ?? null;
+
+/** Any sample, confirmed or not. */
+export const sampleNamed = (slug: string): { listing_id: string; slug: string; title: string } | null =>
+  sampleBySlug(slug) ?? listedSample(slug);
+
+/** Runs its own page and keeps a calendar: booked this week and next, and part of the one after. */
+export const SAMPLE_OWNER = "sample-fencer-2";
+export function sampleCalendar(today: string): WorkCalendar {
+  const monday = mondayOf(today);
+  const booked = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 14, 15, 28, 29, 30].map((n) => addDays(monday, n));
+  return { booked_days: booked, updated_at: new Date().toISOString() };
+}
+const NOT_SHOWN: Record<string, string> = { "sample-4": "0491 570 158", "sample-5": "0491 570 159", "sample-6": WITH_NUMBER.phone };
 
 export function sampleBySlug(slug: string): FencerCard | null {
   return SAMPLE_FENCERS.find((f) => f.slug === slug) ?? null;
@@ -82,25 +100,32 @@ type SampleCandidate = MatchCandidate & { title: string; slug: string; town: str
 function candidates(): SampleCandidate[] {
   return [
     ...SAMPLE_FENCERS.map((f) => ({ ...f, town: f.suburb!, card: f, phone: f.public_phone ?? NOT_SHOWN[f.listing_id], confirmed: true, unanswered: 0 })),
-    {
-      ...NOT_CONFIRMED,
-      town: NOT_CONFIRMED.suburb,
+    ...[NOT_CONFIRMED, WITH_NUMBER].map((s) => ({
+      listing_id: s.listing_id,
+      slug: s.slug,
+      title: s.title,
+      town: s.suburb,
       card: null,
-      phone: NOT_SHOWN[NOT_CONFIRMED.listing_id],
-      base_postcode: NOT_CONFIRMED.postcode,
+      phone: NOT_SHOWN[s.listing_id],
+      base_postcode: s.postcode,
       confirmed: false,
       skills: [],
       travel_km: null,
       jobs_done: 0,
       last_active_on: null,
       unanswered: 0,
-    },
+    })),
   ];
 }
 
 /** The farmer's page on a draft: the real matching rules, run on made-up fencers. */
-export function practiceFarmerView(job: JobPost, token: string, fencerLink: string, today: string): FarmerView {
-  const chosen = rankFencers(job, candidates(), today).slice(0, MATCHES_WANTED);
+export function practiceFarmerView(job: JobPost, token: string, fencerLink: string, today: string, wanted?: string): FarmerView {
+  const ranked = rankFencers(job, candidates(), today);
+  const asked = candidates().find((c) => c.slug === wanted);
+  const chosen = [
+    ...(asked ? [{ fencer: asked, distance_km: roadKm(asked.base_postcode, job.postcode) ?? 0 }] : []),
+    ...ranked.filter((m) => m.fencer.slug !== wanted),
+  ].slice(0, MATCHES_WANTED);
   return {
     role: "farmer",
     token,

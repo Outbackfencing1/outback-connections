@@ -120,12 +120,21 @@ export default function PrivacyPage() {
         <p className="text-neutral-800">
           <strong>Businesses listed from public information:</strong> we list
           rural businesses we find online. Phone numbers and emails we found
-          aren&apos;t shown on the site. If a farmer posts a fencing job and
+          stay off the site, unless the business shows that number on its own
+          website, in which case we link to that page. If a farmer posts a fencing job and
           you&apos;re one of the three picked, they can see your mobile on their
           private job page so they can text you about it. To stop that, tap
           &ldquo;Don&apos;t show me to farmers posting jobs&rdquo; on the link in
           their text, or email us and we&apos;ll do it or take you off
-          completely.
+          completely. &ldquo;Fix or remove it&rdquo; at the foot of your page
+          takes your number or the whole page down straight away, with no
+          account. We keep that request, any name or number you leave, and the
+          IP address it came from for up to 12 months.
+        </p>
+        <p className="text-neutral-800">
+          <strong>Your calendar:</strong> if you run your own profile and mark
+          days booked or free, farmers see those days and when you last changed
+          them. Nothing about who you&apos;re working for is asked or shown.
         </p>
         <p className="text-neutral-800">
           <strong>Server logs:</strong> IP address, browser user agent,

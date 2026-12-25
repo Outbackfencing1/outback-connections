@@ -10,7 +10,7 @@
 import { headers } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkJobPost, NOT_SURE } from "@/lib/fencing-job-intake";
-import { createJob } from "@/lib/fencing-job-server";
+import { askedFencer, createJob } from "@/lib/fencing-job-server";
 import { rememberJob } from "@/lib/job-cookie";
 import { getLockdownState } from "@/lib/lockdown";
 import { isPracticeMode, PRACTICE_FARMER } from "@/lib/practice-mode";
@@ -46,9 +46,10 @@ export async function postJob(formData: FormData): Promise<PostResult> {
   });
   if (!checked.ok) return { ok: false, errors: checked.errors };
   const v = checked.value;
+  const wanted = await askedFencer(formData.get("for"));
 
   if (isPracticeMode()) {
-    const q = new URLSearchParams({ skill: v.skill ?? NOT_SURE, postcode: v.postcode, metres: String(v.metres ?? ""), timing: v.timing });
+    const q = new URLSearchParams({ skill: v.skill ?? NOT_SURE, postcode: v.postcode, metres: String(v.metres ?? ""), timing: v.timing, ...(wanted ? { for: wanted.slug } : {}) });
     return { ok: true, href: `/j/${PRACTICE_FARMER}?${q}` };
   }
   // Bots fill the hidden field. Pretend it worked; write nothing.
@@ -63,7 +64,7 @@ export async function postJob(formData: FormData): Promise<PostResult> {
     const [hour, day] = await Promise.all([postsFrom(admin, ip, 1), postsFrom(admin, ip, 24)]);
     if (hour >= PER_HOUR || day >= PER_DAY) return no(`That's a lot of jobs in a short time. Try again later, or email ${HELP}.`);
   }
-  const token = await createJob(admin, v, { ip, userAgent: h.get("user-agent") });
+  const token = await createJob(admin, v, { ip, userAgent: h.get("user-agent") }, wanted?.id ?? null);
   if (!token) return no(TROUBLE);
   await rememberJob(token);
   return { ok: true, href: `/j/${token}` };

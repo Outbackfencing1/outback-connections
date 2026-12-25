@@ -3,7 +3,7 @@
 // Persona tokens are "persona:<name>" inside an unsigned JWT; /auth/v1/user
 // answers for them, /rest/v1 answers from the fixtures below.
 import http from "node:http";
-import { db, PRIVATE, reset, rest } from "./store.mjs";
+import { db, PRIVATE, reset, rest, setWorkDays } from "./store.mjs";
 
 export { PRIVATE };
 
@@ -311,6 +311,11 @@ function extras(req, res, url, buf) {
     files.clear();
     return send(res, 200, { ok: true });
   }
+  if (p === "/__add") {
+    const { table, row } = asJson(buf);
+    db[table].push(row);
+    return send(res, 200, { ok: true });
+  }
   if (p === "/__patch") {
     const { table, match, values } = asJson(buf);
     const hit = db[table].filter((r) => Object.entries(match).every(([k, v]) => r[k] === v));
@@ -349,7 +354,7 @@ function fixtures(req, res, table, q, json, { isService, staffish }) {
   if (table === "listing_sources" && reading && inside && (q.get("listing_id") ?? "").includes(CLAIM_LISTING)) {
     return send(res, 200, [{ listing_id: CLAIM_LISTING, raw_payload: { phone: CLAIM.phoneOnFile, email: "owner@shared-provider.test" } }]);
   }
-  if (table === "listing_sources" && reading && staffish) {
+  if (table === "listing_sources" && reading && staffish && !isService) {
     return send(res, 200, EXPIRING.map((r) => ({ listing_id: r.id, raw_payload: { phone: "0400 000 000" } })));
   }
   if (table !== "listings") return false;
@@ -409,6 +414,9 @@ export function start(port) {
       return send(res, 200, [...TRUSTED_PROFILES, FAR_DOWN_PROFILE].filter((p) =>
         p.postcode.startsWith(find) || `${p.suburb}|${p.name}`.toLowerCase().includes(find)
       ));
+    }
+    if (url.pathname === "/rest/v1/rpc/set_work_days") {
+      return isService ? send(res, 200, setWorkDays(json)) : send(res, 401, { code: "42501", message: "permission denied" });
     }
     if (url.pathname === "/rest/v1/rpc/get_vendor_trust_summary") {
       if (json?.p_business_id === UNCLAIMED_BIZ_AFTER) return send(res, 200, SUMMARY_AFTER);

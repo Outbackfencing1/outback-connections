@@ -53,7 +53,7 @@ async function practice(token: string, query: Record<string, string | string[] |
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost";
   const origin = `${host.startsWith("localhost") ? "http" : "https"}://${host}`;
   const same = new URLSearchParams({ skill: job.skill ?? "not_sure", postcode: job.postcode, metres: String(job.metres ?? ""), timing: job.timing });
-  return practiceFarmerView(job, token, `${jobUrl(PRACTICE_FENCER, origin)}?${same}`, sydneyDate());
+  return practiceFarmerView(job, token, `${jobUrl(PRACTICE_FENCER, origin)}?${same}`, sydneyDate(), typeof query.for === "string" ? query.for : undefined);
 }
 
 export default async function JobLinkPage({ params, searchParams }: Props) {
