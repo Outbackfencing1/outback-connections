@@ -3,7 +3,7 @@
 // visitor said that was OK. Holds the click ID, what kind of result and when.
 // Never who they are, or which job, business or profile it was.
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { AD_COOKIE, parseAdCookie } from "@/lib/ad-click";
 import { isPracticeMode } from "@/lib/practice-mode";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -16,6 +16,9 @@ export async function recordAdResult(kind: AdResult): Promise<void> {
     if (isPracticeMode()) return;
     const jar = await cookies();
     if (jar.get("oc_internal")?.value === "1") return;
+    // A privacy signal switched on after a yes is a no.
+    const h = await headers();
+    if (h.get("sec-gpc") === "1" || h.get("dnt") === "1") return;
     const answer = parseAdCookie(jar.get(AD_COOKIE)?.value);
     if (!answer?.ok) return;
     const admin = createAdminClient();

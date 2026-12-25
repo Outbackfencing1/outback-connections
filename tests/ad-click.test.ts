@@ -6,9 +6,10 @@ const GCLID = "Cj0KCQiA_test-Click_ID1234567890";
 const NOW = new Date("2026-12-26T00:00:00Z");
 const q = (s: string) => new URLSearchParams(s);
 
-const state = vi.hoisted(() => ({ jar: {} as Record<string, string>, upsert: vi.fn(), practice: false }));
+const state = vi.hoisted(() => ({ jar: {} as Record<string, string>, sent: {} as Record<string, string>, upsert: vi.fn(), practice: false }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (n: string) => (state.jar[n] ? { value: state.jar[n] } : undefined) }),
+  headers: async () => new Headers(state.sent),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: () => ({ upsert: state.upsert }) }) }));
 vi.mock("@/lib/practice-mode", () => ({ isPracticeMode: () => state.practice }));
@@ -53,6 +54,7 @@ describe("an ad link nobody tagged", () => {
 describe("recordAdResult", () => {
   beforeEach(() => {
     state.jar = {};
+    state.sent = {};
     state.practice = false;
     state.upsert.mockReset().mockResolvedValue({ error: null });
   });
@@ -77,6 +79,15 @@ describe("recordAdResult", () => {
     state.jar = { oc_ad: yes };
     state.practice = true;
     await record();
+    expect(state.upsert).not.toHaveBeenCalled();
+  });
+
+  it("takes a privacy signal as a no, even after a yes", async () => {
+    state.jar = { oc_ad: yes };
+    for (const sent of [{ "sec-gpc": "1" }, { dnt: "1" }]) {
+      state.sent = sent as unknown as Record<string, string>;
+      await record();
+    }
     expect(state.upsert).not.toHaveBeenCalled();
   });
 

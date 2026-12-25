@@ -27,7 +27,10 @@ export default function AdOk() {
   useEffect(() => {
     if (process.env.NEXT_PUBLIC_AD_RESULTS !== "on" || navigator.webdriver) return;
     const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
-    if (nav.globalPrivacyControl === true || nav.doNotTrack === "1") return;
+    if (nav.globalPrivacyControl === true || nav.doNotTrack === "1") {
+      if (storedAnswer()?.ok) send(null);
+      return;
+    }
     const found = adClickFrom(new URLSearchParams(window.location.search));
     if (!found) return;
     const before = storedAnswer();
