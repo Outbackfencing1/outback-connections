@@ -33,10 +33,14 @@ import {
 import { logEvent } from "@/lib/analytics";
 import { publicBusinessContact } from "@/lib/trust";
 import { responseLine } from "@/lib/enquiry-outcome";
-import { fencingTablesReady } from "@/lib/fencing-job-server";
+import { workTablesReady } from "@/lib/fencing-job-server";
+import { shownRatings } from "@/lib/job-ratings";
+import { postWorkHref } from "@/lib/job-form";
+import { workForCategory } from "@/lib/work-types";
+import RatingList from "@/components/detail/RatingList";
 import { ENQUIRY_ANCHOR, enquiryNoticeFrom } from "@/lib/enquiry-fallback";
-import { canBeTexted, confirmedFor } from "@/lib/fencer-store";
-import { FENCING_CATEGORY, sydneyDate } from "@/lib/fencers";
+import { confirmedFor, howToReach } from "@/lib/fencer-store";
+import { sydneyDate } from "@/lib/fencers";
 import { expiryText } from "@/lib/listing-expiry";
 import { quietLinkClass } from "@/lib/link-classes";
 import { publishedContactFor } from "@/lib/published-contact-store";
@@ -212,13 +216,18 @@ export default async function ServiceDetailPage({
   const confirmed =
     listing.kind === "service_offering" && !isExpiredOrFilled ? await confirmedFor(supabase, listing.id) : null;
   // Someone runs this page: show when they're free, if they've said.
-  const calendar = listing.user_id && !isExpiredOrFilled ? await calendarFor(supabase, listing.id) : null;
+  const calendar = (listing.user_id || confirmed) && !isExpiredOrFilled ? await calendarFor(supabase, listing.id) : null;
   // Nobody does yet: how can a farmer reach them? A number only when it's on
   // their own website; otherwise the job form, which lets the farmer text them.
   const listedOnly = isUnclaimedScraped && listing.kind === "service_offering" && !isExpiredOrFilled;
   const number = listedOnly ? await publishedContactFor(supabase, listing.business_id) : null;
-  const textable = listedOnly && cat?.slug === FENCING_CATEGORY ? await textableNow(listing.id) : false;
-  const jobHref = textable ? `/post/fencing-job?for=${listing.slug}` : null;
+  const work = workForCategory(cat?.slug);
+  // Someone who added themselves has no account, so nobody reads a form there.
+  const noAccount = !!confirmed && !listing.user_id;
+  const ready = (listedOnly || noAccount) && (await workTablesReady());
+  const reach = ready ? await reachNow(listing.id) : null;
+  const jobHref = reach ? postWorkHref({ work, for: listing.slug }) : null;
+  const ratings = confirmed?.rating_count ? await shownRatings(supabase, listing.id) : [];
   const responded = responseLine(responseStats as { answered?: number; responded?: number } | null);
 
   // AGENTS.md rule #2 & #3: Unclaimed scraped rows never expose phone/email in
@@ -349,6 +358,7 @@ export default async function ServiceDetailPage({
 
       {confirmed && <ConfirmedDetails fencer={confirmed} quoteHref={jobHref ?? undefined} />}
       <FencerCalendar calendar={calendar} />
+      <RatingList ratings={ratings} />
 
       {isExpiredOrFilled ? (
         <ExpiredListingBanner
@@ -368,9 +378,11 @@ export default async function ServiceDetailPage({
           number={confirmed?.public_phone ? null : number}
           // A confirmed fencer's card above already has the button.
           jobHref={confirmed ? null : jobHref}
+          how={reach ?? "text"}
+          othersHref={ready && !reach ? postWorkHref({ work, postcode: listing.postcode }) : null}
           websiteUrl={resolvedWebsite}
         >
-          {!jobHref && <EnquiryForm
+          {!ready && <EnquiryForm
             listingId={listing.id}
             businessName={listing.title}
             claimed={false}
@@ -387,9 +399,9 @@ export default async function ServiceDetailPage({
         (!isUnclaimedScraped && (phoneDigits || resolvedEmail || resolvedWebsite)) ? (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-green-300 bg-green-50/70 p-3.5 shadow-sm">
             <div className="flex flex-wrap items-center gap-2.5">
-              {!isOwner && listing.kind === "service_offering" && (
+              {!isOwner && listing.kind === "service_offering" && !(noAccount && !jobHref) && (
                 <a
-                  href={`#${ENQUIRY_ANCHOR}`}
+                  href={noAccount ? jobHref! : `#${ENQUIRY_ANCHOR}`}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-green-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-green-800"
                 >
                   Get a quote ↓
@@ -495,12 +507,12 @@ export default async function ServiceDetailPage({
                 contactBestTime={listing.contact_best_time ?? null}
                 websiteUrl={resolvedWebsite}
                 signInRedirect={`/services/listing/${listing.slug}`}
-                hasEnquiryForm={listing.kind === "service_offering"}
+                hasEnquiryForm={listing.kind === "service_offering" && !noAccount}
               />
             )}
           </section>
 
-          {!isOwner && listing.kind === "service_offering" && (
+          {!isOwner && listing.kind === "service_offering" && !noAccount && (
             <section className="mt-6">
               <EnquiryForm
                 listingId={listing.id}
@@ -570,10 +582,10 @@ export default async function ServiceDetailPage({
   );
 }
 
-/** Yes or no only: the number itself never reaches this page. */
-async function textableNow(listingId: string): Promise<boolean> {
+/** Text, call or neither: the number itself never reaches this page. */
+async function reachNow(listingId: string): Promise<"text" | "call" | null> {
   const admin = createAdminClient();
-  return !!admin && (await fencingTablesReady()) && (await canBeTexted(admin, listingId));
+  return admin && howToReach(admin, listingId);
 }
 
 /**

@@ -242,7 +242,7 @@ test("the fencer's link: the job, one button, a price, and they're confirmed", a
   await expect(page.getByText("Can do it. $9,600 for the job.")).toBeVisible();
   await page.goto(PAGE);
   const card = page.locator("article", { hasText: "Test Fencing One" });
-  await expect(card).toContainText(/Confirmed by the fencer, \d+ \w+ 20\d\d/);
+  await expect(card).toContainText(/Confirmed by the owner, \d+ \w+ 20\d\d/);
   await expect(card.getByRole("link", { name: "Ask for a quote" })).toBeVisible();
   await expect(page.getByText("Test Fencing One")).toHaveCount(1);
   const profile = `/profile/${listing.business_id}`;
@@ -251,7 +251,7 @@ test("the fencer's link: the job, one button, a price, and they're confirmed", a
     expect(await page.content(), path).not.toMatch(/0491 ?570 ?006/);
   }
   // Their profile page agrees, and no longer says it's only public information.
-  await expect(page.getByText(/Confirmed by the fencer, \d+ \w+ 20\d\d/)).toBeVisible();
+  await expect(page.getByText(/Confirmed by the owner, \d+ \w+ 20\d\d/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Is this you? Manage this profile" })).toBeVisible();
   await expect(page.getByText(/We made this page from public information/)).toHaveCount(0);
   await fencer.context().close();

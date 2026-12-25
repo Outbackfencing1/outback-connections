@@ -48,7 +48,7 @@ test.afterAll(async () => {
 test("listings: sample fencers are labelled, big cards first, plain list after", async ({ page }) => {
   await page.goto("/services/fencing-contractor");
   for (const c of await page.locator("article").all()) await expect(c).toContainText("Sample, not a real business");
-  await expect(page.locator("article").first()).toContainText("Confirmed by the fencer");
+  await expect(page.locator("article").first()).toContainText("Confirmed by the owner");
   await expect(page.locator("article").first()).toContainText("4 finished jobs");
   const card = (await page.locator("article").first().boundingBox())!;
   const heading = page.getByRole("heading", { name: "Other fencers in the area, not confirmed yet" });

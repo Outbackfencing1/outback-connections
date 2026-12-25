@@ -3,10 +3,11 @@
 // cards. Everyone else as a plain list: name, town, how far. No phone numbers on
 // the plain list: those came from public listings and stay private.
 import Link from "next/link";
-import { confirmedLine, jobsDoneLine, skillLabel, sydneyDate, type FencerCard } from "@/lib/fencers";
+import { confirmedLine, jobsDoneLine, plainDate, ratingLine, skillLabel, sydneyDate, type FencerCard } from "@/lib/fencers";
 import { freeLine } from "@/lib/work-calendar";
 import { distanceLabel, townFor } from "@/lib/postcode-coords";
 import { formatPhoneHref } from "@/lib/trust";
+import { isFencingWork, workLabel } from "@/lib/work-types";
 
 export type OtherFencer = {
   slug: string;
@@ -26,7 +27,7 @@ export function FencerPhotos({ photos, name }: { photos: string[]; name: string 
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={main}
-        alt={`Fencing work by ${name}`}
+        alt={`Work by ${name}`}
         className={`aspect-[3/2] min-w-0 object-cover ${small.length > 0 ? "w-2/3" : "w-full sm:aspect-[2/1]"}`}
       />
       {small.length > 0 && (
@@ -50,10 +51,14 @@ export function FencerPhotos({ photos, name }: { photos: string[]; name: string 
 /** What they told us, and what farmers told us. Same on the card and their page. */
 export function FencerFacts({ fencer, from }: { fencer: FencerCard; from?: string }) {
   const jobs = jobsDoneLine(fencer.jobs_done);
+  const rating = ratingLine(fencer);
+  const other = fencer.work_types.filter((w) => !isFencingWork(w));
   return (
     <>
       <p className="mt-2 text-sm font-semibold text-green-800">{confirmedLine(fencer)}</p>
       {jobs && <p className="mt-1 text-base font-bold text-neutral-900">{jobs}</p>}
+      {rating && <p className="mt-1 text-base font-bold text-neutral-900">★ {rating}</p>}
+      {fencer.phone_checked_on && <p className="mt-1 text-sm text-neutral-800">✓ Mobile checked, {plainDate(fencer.phone_checked_on)}</p>}
       {fencer.skills.length > 0 && (
         <ul aria-label="Kinds of fencing" className="mt-3 flex flex-wrap gap-2">
           {fencer.skills.map((s) => (
@@ -63,6 +68,16 @@ export function FencerFacts({ fencer, from }: { fencer: FencerCard; from?: strin
           ))}
         </ul>
       )}
+      {other.length > 0 && (
+        <ul aria-label="Other work" className="mt-2 flex flex-wrap gap-2">
+          {other.map((w) => (
+            <li key={w} className="rounded-full bg-neutral-100 px-3 py-1 text-sm text-neutral-900 ring-1 ring-neutral-300">
+              {workLabel(w)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {fencer.about && <p className="mt-3 text-base text-neutral-900 [overflow-wrap:anywhere]">{fencer.about}</p>}
       {fencer.travel_km && (
         <p className="mt-3 text-base text-neutral-900">
           Travels up to <strong>{fencer.travel_km} km</strong>

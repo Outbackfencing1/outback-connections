@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import ListedBusiness from "@/components/detail/ListedBusiness";
+import { howToReach } from "@/lib/fencer-store";
+import { workTablesReady } from "@/lib/fencing-job-server";
+import { postWorkHref } from "@/lib/job-form";
+import { workForCategory } from "@/lib/work-types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import ContactBlock from "@/components/detail/ContactBlock";
 import ScrapedNotice from "@/components/detail/ScrapedNotice";
@@ -74,6 +79,12 @@ export async function generateMetadata({
     openGraph: { title, description, type: "article" },
     twitter: { card: "summary", title, description },
   };
+}
+
+/** Text, call or neither: the number itself never reaches this page. */
+async function reachNow(listingId: string): Promise<"text" | "call" | null> {
+  const admin = createAdminClient();
+  return admin && howToReach(admin, listingId);
 }
 
 export default async function FreightDetailPage({
@@ -156,6 +167,11 @@ export default async function FreightDetailPage({
   const resolvedWebsite = biz?.website_url || null;
   const resolvedSuburb = biz?.suburb || null;
   const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
+
+  // Nobody runs this page: the short job form gets the farmer straight to them.
+  const work = workForCategory(cat?.slug);
+  const jobReady = isUnclaimedScraped && !isExpiredOrFilled && (await workTablesReady());
+  const reach = jobReady ? await reachNow(listing.id) : null;
 
   const displayDescription = formatListingDescription({
     description: listing.description,
@@ -330,7 +346,17 @@ export default async function FreightDetailPage({
           />
 
           <section className="mt-8">
-            {isUnclaimedScraped ? (
+            {jobReady ? (
+              <ListedBusiness
+                title={listing.title}
+                about=""
+                number={null}
+                jobHref={reach ? postWorkHref({ work, for: listing.slug }) : null}
+                how={reach ?? "text"}
+                othersHref={reach ? null : postWorkHref({ work, postcode: listing.postcode })}
+                websiteUrl={resolvedWebsite}
+              />
+            ) : isUnclaimedScraped ? (
               <ScrapedNotice
                 title={listing.title}
                 sourcePlatform={listing.source_platform}
@@ -350,7 +376,7 @@ export default async function FreightDetailPage({
             )}
           </section>
 
-          {!isOwner && (
+          {!isOwner && !jobReady && (
             <section className="mt-6">
               <EnquiryForm
                 listingId={listing.id}

@@ -7,7 +7,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/dashboard/actions";
 import MobileMenu from "@/components/MobileMenu";
-import { postFencingJobHref } from "@/lib/job-form";
+import { postWorkHref } from "@/lib/job-form";
 
 const primaryLinks: { href: string; label: string }[] = [
   { href: "/services", label: "Services" },
@@ -90,7 +90,7 @@ export default async function Header() {
           {/* Phones and tablets (<1024px): one row */}
           <div className="flex shrink-0 items-center gap-2 lg:hidden">
             <Link
-              href={postFencingJobHref()}
+              href={postWorkHref()}
               className="flex min-h-11 items-center whitespace-nowrap rounded-lg bg-green-700 px-3 text-base font-semibold text-white max-[350px]:px-2"
             >
               Post a job
@@ -98,10 +98,9 @@ export default async function Header() {
             <MobileMenu
               links={[
                 { href: "/services/fencing-contractor", label: "Find a fencer" },
-                { href: "/post/fencer", label: "Fencer? Add yourself" },
+                { href: "/post/worker", label: "Looking for work? Add yourself" },
                 ...links,
                 { href: "/post", label: "Post a listing" },
-                { href: "/post/job?direction=available_for_work", label: "List your skills" },
               ]}
               signedIn={signedIn}
               signOutAction={signOut}

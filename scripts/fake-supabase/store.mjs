@@ -95,18 +95,35 @@ const LISTINGS = [
   }),
 ];
 
+// Other trades: a shearer with a mobile, a carrier and a welder with a landline.
+const TRADES = [
+  { ...fencer(7, "Test Shearing Team", "Parkes", "2870"), category_id: 2 },
+  { ...fencer(8, "Test Welding", "Orange", "2800"), category_id: 3 },
+  { ...fencer(9, "Test Stock Carriers", "Dubbo", "2830"), category_id: 4, kind: "freight" },
+];
+export const TRADE_NUMBERS = { mobile: "0491571266", landline: "0255500142", carrier: "0491571491" };
+const TRADE_PHONES = Object.values(TRADE_NUMBERS);
+
 const fresh = () => ({
-  listings: structuredClone(LISTINGS),
-  categories: [{ id: 1, slug: "fencing-contractor", label: "Fencing contractor", pillar: "services", country_code: "AU", active: true, sort_order: 1 }],
-  businesses: FENCERS.map((f) => ({ id: f.business_id, trading_name: f.title, legal_name: null, canonical_business_id: null, claim_status: "unclaimed", claimed_by: null, status: "active", suburb: f.suburb, postcode: f.postcode, contact_phone: null, contact_email: null, website_url: null })),
-  listing_sources: FENCERS.map((f, i) => ({ listing_id: f.id, raw_payload: { phone: FENCER_MOBILES[i], email: `fencer${i + 1}@example.test` } })),
+  listings: structuredClone([...LISTINGS, ...TRADES]),
+  categories: [{ id: 1, slug: "fencing-contractor", label: "Fencing contractor", pillar: "services", country_code: "AU", active: true, sort_order: 1 },
+    { id: 2, slug: "shearing-team", label: "Shearing team", pillar: "services", country_code: "AU", active: true, sort_order: 2 },
+    { id: 3, slug: "welding-fabrication", label: "Welding & fabrication", pillar: "services", country_code: "AU", active: true, sort_order: 3 },
+    { id: 4, slug: "livestock-freight", label: "Livestock freight", pillar: "freight", country_code: "AU", active: true, sort_order: 4 },
+    { id: 5, slug: "services-other", label: "Other rural service", pillar: "services", country_code: "AU", active: true, sort_order: 5 }],
+  businesses: [...FENCERS, ...TRADES].map((f) => ({ id: f.business_id, trading_name: f.title, legal_name: null, canonical_business_id: null, claim_status: "unclaimed", claimed_by: null, status: "active", suburb: f.suburb, postcode: f.postcode, contact_phone: null, contact_email: null, website_url: null })),
+  listing_sources: FENCERS.map((f, i) => ({ listing_id: f.id, raw_payload: { phone: FENCER_MOBILES[i], email: `fencer${i + 1}@example.test` } })).concat(TRADES.map((t, i) => ({ listing_id: t.id, raw_payload: { phone: TRADE_PHONES[i] } }))),
   business_outreach: [{ business_id: FENCERS[4].business_id, outreach_status: "do_not_contact" }],
   regions: [
-    ...["2800", "2866", "2795", "2794"].map((postcode) => ({ postcode, state: "NSW", region_name: "Central West" })),
+    ...["2800", "2866", "2795", "2794", "2870", "2830"].map((postcode) => ({ postcode, state: "NSW", region_name: "Central West" })),
     { postcode: "2546", state: "NSW", region_name: "South Coast" },
   ],
   policy_versions: [{ id: "p0000000-0000-4000-8000-000000000001", kind: "combined", effective_from: "2026-04-25T00:00:00Z" }],
   confirmed_fencers: [],
+  job_ratings: [],
+  phone_checks: [],
+  listing_enquiries: [],
+  service_details: [],
   fencer_private: [],
   fencer_photos: [],
   fencing_jobs: [],
@@ -119,8 +136,8 @@ const fresh = () => ({
 });
 
 /** Tables a visitor's key must never reach. Mirrors the grants in the draft SQL. */
-const SERVICE_ONLY = new Set(["fencer_private", "fencer_photos", "fencing_jobs", "fencing_job_matches", "events", "listing_sources", "business_outreach", "work_calendar_links", "listing_fix_requests"]);
-const NO_VISITOR_WRITES = new Set(["confirmed_fencers", "listings", "work_calendars", "published_contacts"]);
+const SERVICE_ONLY = new Set(["fencer_private", "fencer_photos", "fencing_jobs", "fencing_job_matches", "events", "listing_sources", "business_outreach", "phone_checks", "listing_enquiries", "work_calendar_links", "listing_fix_requests"]);
+const NO_VISITOR_WRITES = new Set(["confirmed_fencers", "job_ratings", "listings", "work_calendars", "published_contacts"]);
 
 // Column names from the draft SQL, so a typo fails here and not in production.
 const COLUMNS = {
@@ -128,13 +145,15 @@ const COLUMNS = {
   work_calendar_links: "listing_id token created_at",
   published_contacts: "business_id result phone page_url checked_at shown removed_at",
   listing_fix_requests: "id created_at listing_id kind message reply_to ip settled_at",
-  confirmed_fencers: "listing_id confirmed_on confirmed_how skills base_postcode travel_km public_phone photo_urls jobs_done last_active_on created_at updated_at",
+  confirmed_fencers: "listing_id confirmed_on confirmed_how skills base_postcode travel_km public_phone photo_urls jobs_done last_active_on created_at updated_at work_types about phone_checked_on rating_count rating_total",
   fencer_private: "listing_id stopped_at waiting added_ip user_agent created_at updated_at",
   fencer_photos: "id listing_id path url status created_at",
+  job_ratings: "job_id listing_id stars words signed status rated_on created_at",
+  phone_checks: "id listing_id mobile code_hash tries created_ip created_at expires_at passed_at",
   fencing_jobs:
-    "id reference created_at updated_at skill postcode metres timing farmer_token poster_ip user_agent outcome outcome_listing_id outcome_metres outcome_cost outcome_at materials_name materials_mobile materials_metres materials_asked_at materials_sent_at",
+    "id reference created_at updated_at work notes board_name board_mobile board_at skill postcode metres timing farmer_token poster_ip user_agent outcome outcome_listing_id outcome_metres outcome_cost outcome_at materials_name materials_mobile materials_metres materials_asked_at materials_sent_at",
   fencing_job_matches:
-    "job_id listing_id rank distance_km token created_at text_tapped_at replied_at reply_kind reply_price reply_per reply_call_on reply_call_part needs_check done_at",
+    "job_id listing_id rank distance_km token created_at text_tapped_at call_tapped_at replied_at reply_kind reply_price reply_per reply_call_on reply_call_part needs_check done_at",
 };
 const columns = (t) => (COLUMNS[t] ? new Set(COLUMNS[t].split(" ")) : null);
 
@@ -143,14 +162,18 @@ const DEFAULTS = {
   published_contacts: () => ({ shown: false, removed_at: null }),
   fencing_jobs: () => ({
     id: randomUUID(), reference: `JOB-T${Math.random().toString(36).slice(2, 9).toUpperCase()}`, created_at: new Date().toISOString(),
+    work: "fencing", notes: null, board_name: null, board_mobile: null, board_at: null,
     outcome: null, outcome_listing_id: null, outcome_metres: null, outcome_cost: null, outcome_at: null, materials_asked_at: null, materials_sent_at: null,
   }),
-  fencing_job_matches: () => ({ created_at: new Date().toISOString(), text_tapped_at: null, replied_at: null, reply_kind: null, needs_check: false, done_at: null }),
+  fencing_job_matches: () => ({ created_at: new Date().toISOString(), text_tapped_at: null, call_tapped_at: null, replied_at: null, reply_kind: null, needs_check: false, done_at: null }),
+  confirmed_fencers: () => ({ work_types: [], about: null, phone_checked_on: null, rating_count: 0, rating_total: 0 }),
+  job_ratings: () => ({ status: "waiting", rated_on: new Date().toISOString().slice(0, 10), created_at: new Date().toISOString() }),
+  phone_checks: () => ({ id: randomUUID(), created_at: new Date().toISOString(), tries: 0, passed_at: null }),
   fencer_private: () => ({ created_at: new Date().toISOString(), stopped_at: null, waiting: null }),
   fencer_photos: () => ({ id: randomUUID(), created_at: new Date().toISOString(), status: "waiting" }),
   listings: () => ({ id: randomUUID(), anonymised_id: Math.random().toString(36).slice(2, 8), created_at: new Date().toISOString(), expires_at: inDays(30), state: "NSW", business: null, user_id: null }),
 };
-const KEYS = { published_contacts: "business_id", business_outreach: "business_id", confirmed_fencers: "listing_id", fencer_private: "listing_id" };
+const KEYS = { published_contacts: "business_id", business_outreach: "business_id", confirmed_fencers: "listing_id", fencer_private: "listing_id", job_ratings: "job_id" };
 
 /** alias: [table, my column, their column, many] */
 const LINKS = {
@@ -162,6 +185,8 @@ const LINKS = {
   fencing_job_matches: { listing: ["listings", "listing_id", "id"] },
   fencer_private: { listing: ["listings", "listing_id", "id"] },
   fencer_photos: { listing: ["listings", "listing_id", "id"] },
+  job_ratings: { listing: ["listings", "listing_id", "id"] },
+  listing_enquiries: { listing: ["listings", "listing_id", "id"] },
   fencing_jobs: { matches: ["fencing_job_matches", "id", "job_id", true] },
 };
 
@@ -239,6 +264,7 @@ function test(value, expr) {
     const pattern = arg.split("%").map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*");
     return new RegExp(`^${pattern}$`, op === "ilike" ? "i" : "").test(String(value));
   }
+  if (op === "cs") return arg.slice(1, -1).split(",").filter(Boolean).every((x) => (value ?? []).includes(x.replace(/^"|"$/g, "")));
   if (op === "in") return arg.slice(1, -1).split(",").map((s) => s.replace(/^"|"$/g, "")).includes(String(value));
   const c = cmp(value, arg);
   return { gt: c > 0, gte: c >= 0, lt: c < 0, lte: c <= 0 }[op] ?? true;
@@ -264,6 +290,11 @@ function matching(table, params) {
     }
     if (known && !known.has(key)) throw new BadRequest(`column ${table}.${key} does not exist`);
     rows = rows.filter((r) => test(r[key], expr));
+  }
+  const either = params.get("or");
+  if (either) {
+    const parts = splitTop(either.replace(/^\(|\)$/g, "")).map((p) => [p.slice(0, p.indexOf(".")), p.slice(p.indexOf(".") + 1)]);
+    rows = rows.filter((r) => parts.some(([col, expr]) => test(r[col], expr)));
   }
   return rows;
 }

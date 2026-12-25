@@ -17,5 +17,7 @@ export function isPracticeMode(env: Env = process.env): boolean {
 /** The two private links on a draft. The job itself travels in the address. */
 export const PRACTICE_FARMER = "practice-farmer";
 export const PRACTICE_FENCER = "practice-fencer";
+/** A job someone took off the jobs board. */
+export const PRACTICE_TAKEN = "practice-taken";
 /** The calendar on a draft. Taps stay on the screen. */
 export const PRACTICE_CALENDAR = "practice-calendar";

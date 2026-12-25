@@ -22,6 +22,8 @@ import { filterRuralRecords } from "@/lib/rural-postcodes";
 import FencingBrowse, { homeArea, type FencingArea } from "@/components/browse/FencingBrowse";
 import { FENCING_CATEGORY } from "@/lib/fencers";
 import { HOME_TOWN, knownPostcode, townFor } from "@/lib/postcode-coords";
+import { postWorkHref } from "@/lib/job-form";
+import { workForCategory } from "@/lib/work-types";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
 
 export const dynamic = "force-dynamic";
@@ -311,6 +313,10 @@ export default async function ServiceCategoryPage({
         })
       : null;
 
+  // A thin category still gets the job in front of people: the form looks wider
+  // than this page and offers the jobs board.
+  const jobHref = postWorkHref({ work: workForCategory(cat.slug), postcode: /^\d{4}$/.test(postcode) ? postcode : null });
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
       <JsonLd data={[breadcrumb, itemList]} />
@@ -325,10 +331,10 @@ export default async function ServiceCategoryPage({
           {cat.label}
         </h1>
         <Link
-          href="/post"
+          href={jobHref}
           className="shrink-0 rounded-lg bg-green-700 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-green-800"
         >
-          Post in this category
+          Get a job done
         </Link>
       </div>
 
@@ -414,14 +420,18 @@ export default async function ServiceCategoryPage({
                 ? `Nothing in ${cat.label} listed specifically under ${postcodeInput.kind === "town" ? `${postcodeInput.townLabel} (${postcode})` : `postcode ${postcode}`} yet.`
                 : `No active listings in ${cat.label} right now.`}
             </p>
-            <p className="mt-2 text-xs text-neutral-500">
+            <p className="mt-2 text-base text-neutral-800">
               {nearbySupplementListings.length > 0
                 ? `See ${nearbySupplementListings.length} nearby ${nearby?.region_name} listings directly below, or `
-                : "Check back soon — or "}
-              <Link href="/post" className="underline">
-                post yours
+                : ""}
+              <Link href={jobHref} className="font-semibold text-green-800 underline">
+                Say what you need done
               </Link>{" "}
-              for free.
+              and the people who can do it will see it. Do this work?{" "}
+              <Link href="/post/worker" className="font-semibold text-green-800 underline">
+                Add yourself
+              </Link>
+              .
             </p>
           </div>
         ) : (

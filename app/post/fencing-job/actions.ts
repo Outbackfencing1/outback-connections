@@ -1,6 +1,6 @@
 "use server";
 
-// A farmer posts a fencing job: what, where, how many metres, when. No account
+// A farmer posts a job of any kind: what, where and when. No account
 // and no phone number. We save it, pick the best three, and hand back a private
 // page where they text the fencers from their own phone.
 //
@@ -9,7 +9,7 @@
 // connection, lockdown respected.
 import { headers } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { checkJobPost, NOT_SURE } from "@/lib/fencing-job-intake";
+import { checkAnyPost, NOT_SURE } from "@/lib/fencing-job-intake";
 import { askedFencer, createJob } from "@/lib/fencing-job-server";
 import { rememberJob } from "@/lib/job-cookie";
 import { getLockdownState } from "@/lib/lockdown";
@@ -37,19 +37,13 @@ async function postsFrom(admin: SupabaseClient, ip: string, hours: number) {
 }
 
 export async function postJob(formData: FormData): Promise<PostResult> {
-  const checked = checkJobPost({
-    skill: formData.get("skill"),
-    postcode: formData.get("postcode"),
-    metres: formData.get("metres"),
-    timing: formData.get("timing"),
-    website: formData.get("website"),
-  });
+  const checked = checkAnyPost((name) => formData.get(name));
   if (!checked.ok) return { ok: false, errors: checked.errors };
   const v = checked.value;
   const wanted = await askedFencer(formData.get("for"));
 
   if (isPracticeMode()) {
-    const q = new URLSearchParams({ skill: v.skill ?? NOT_SURE, postcode: v.postcode, metres: String(v.metres ?? ""), timing: v.timing, ...(wanted ? { for: wanted.slug } : {}) });
+    const q = new URLSearchParams({ work: v.work, notes: v.notes ?? "", skill: v.skill ?? NOT_SURE, postcode: v.postcode, metres: String(v.metres ?? ""), timing: v.timing, ...(wanted ? { for: wanted.slug } : {}) });
     return { ok: true, href: `/j/${PRACTICE_FARMER}?${q}` };
   }
   // Bots fill the hidden field. Pretend it worked; write nothing.

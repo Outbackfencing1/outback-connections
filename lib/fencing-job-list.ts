@@ -7,8 +7,9 @@ import type { JobReply, JobRow } from "@/lib/fencing-job-intake";
 import { replyFrom, type ReplyRow } from "@/lib/fencing-job-server";
 import type { JobWords } from "@/lib/job-messages";
 import { isPracticeMode } from "@/lib/practice-mode";
-import { SAMPLE_JOBS, SAMPLE_WAITING } from "@/lib/sample-fencers";
+import { SAMPLE_JOBS, SAMPLE_RATINGS, SAMPLE_WAITING } from "@/lib/sample-fencers";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { FENCING_WORK } from "@/lib/work-types";
 
 export type JobListRow = JobRow &
   JobWords & {
@@ -17,6 +18,8 @@ export type JobListRow = JobRow &
     created_at: string;
     finished_by: string | null;
     materials_asked: boolean;
+    /** Put on the jobs board. */
+    board_at?: string | null;
     fencers: {
       listing_id: string;
       title: string;
@@ -32,6 +35,8 @@ type Photo = { id: string; url: string };
 export type WaitingFencer = {
   listing_id: string;
   name: string;
+  work: string[];
+  about: string | null;
   skills: string[];
   postcode: string;
   travel_km: number;
@@ -50,25 +55,28 @@ export type JobList = {
   started: number;
   waiting: WaitingFencer[];
   photos: WaitingPhotos[];
+  ratings: WaitingRating[];
 };
 
-/** What a self-added fencer told us, kept in fencer_private until our OK. */
-export type WaitingDetails = { skills: string[]; travel_km: number; mobile: string; same_as: string | null };
+export type WaitingRating = { job_id: string; name: string; stars: number; words: string | null; signed: string };
 
-const none = (state: JobList["state"]): JobList => ({ state, rows: [], started: 0, waiting: [], photos: [] });
+/** What a self-added fencer told us, kept in fencer_private until our OK. */
+export type WaitingDetails = { work?: string[]; about?: string | null; skills: string[]; travel_km: number; mobile: string; same_as: string | null };
+
+const none = (state: JobList["state"]): JobList => ({ state, rows: [], started: 0, waiting: [], photos: [], ratings: [] });
 const first = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 type Title = { title: string } | { title: string }[] | null;
 
 export async function fencingJobs(): Promise<JobList> {
-  if (isPracticeMode()) return { state: "practice", rows: [...SAMPLE_JOBS], started: 9, waiting: [...SAMPLE_WAITING], photos: [] };
+  if (isPracticeMode()) return { state: "practice", rows: [...SAMPLE_JOBS], started: 9, waiting: [...SAMPLE_WAITING], photos: [], ratings: [...SAMPLE_RATINGS] };
   const admin = createAdminClient();
   if (!admin) return none("failed");
-  const [jobs, starts, waiting, photos] = await Promise.all([
+  const [jobs, starts, waiting, photos, ratings] = await Promise.all([
     admin
       .from("fencing_jobs")
       .select(
-        `id, reference, created_at, skill, postcode, metres, timing, outcome, outcome_metres, outcome_cost, outcome_listing_id, materials_asked_at,
-         matches:fencing_job_matches(listing_id, rank, text_tapped_at, replied_at, reply_kind, reply_price, reply_per, reply_call_on, reply_call_part,
+        `id, reference, created_at, work, notes, board_at, skill, postcode, metres, timing, outcome, outcome_metres, outcome_cost, outcome_listing_id, materials_asked_at,
+         matches:fencing_job_matches(listing_id, rank, text_tapped_at, call_tapped_at, replied_at, reply_kind, reply_price, reply_per, reply_call_on, reply_call_part,
            needs_check, done_at, listing:listings(title))`
       )
       .order("created_at", { ascending: false })
@@ -85,8 +93,14 @@ export async function fencingJobs(): Promise<JobList> {
       .eq("status", "waiting")
       .order("created_at", { ascending: true })
       .limit(200),
+    admin
+      .from("job_ratings")
+      .select("job_id, stars, words, signed, listing:listings(title)")
+      .eq("status", "waiting")
+      .order("created_at", { ascending: true })
+      .limit(100),
   ]);
-  const failed = jobs.error ?? waiting.error ?? photos.error;
+  const failed = jobs.error ?? waiting.error ?? photos.error ?? ratings.error;
   if (failed) {
     if (isMissingTable(failed)) return none("not_ready");
     console.error("[fencing-jobs] list failed:", failed.message);
@@ -97,6 +111,7 @@ export async function fencingJobs(): Promise<JobList> {
     listing_id: string;
     rank: number;
     text_tapped_at: string | null;
+    call_tapped_at: string | null;
     replied_at: string | null;
     needs_check: boolean;
     done_at: string | null;
@@ -113,14 +128,14 @@ export async function fencingJobs(): Promise<JobList> {
     const by = picked.find((m) => m.listing_id === outcome_listing_id);
     return {
       ...job,
-      texted: picked.some((m) => m.text_tapped_at),
+      texted: picked.some((m) => m.text_tapped_at || m.call_tapped_at),
       replied: picked.some((m) => m.replied_at),
       finished_by: by ? name(by) : null,
       materials_asked: !!materials_asked_at,
       fencers: picked.map((m) => ({
         listing_id: m.listing_id,
         title: name(m),
-        texted: !!m.text_tapped_at,
+        texted: !!(m.text_tapped_at || m.call_tapped_at),
         reply: replyFrom(m),
         needs_check: m.needs_check,
         finished: !!m.done_at,
@@ -143,6 +158,8 @@ export async function fencingJobs(): Promise<JobList> {
       listing_id: w.listing_id,
       name: listing?.title ?? "Listing removed",
       postcode: listing?.postcode ?? "",
+      work: told.work ?? [FENCING_WORK],
+      about: told.about ?? null,
       skills: told.skills,
       travel_km: told.travel_km,
       mobile: told.mobile,
@@ -156,5 +173,12 @@ export async function fencingJobs(): Promise<JobList> {
     started: new Set((starts.data ?? []).map((s) => s.session_id)).size,
     waiting: newFencers,
     photos: [...byListing.values()],
+    ratings: (ratings.data ?? []).map((r) => ({
+      job_id: r.job_id,
+      name: first(r.listing as Title)?.title ?? "Listing removed",
+      stars: r.stars,
+      words: r.words,
+      signed: r.signed,
+    })),
   };
 }

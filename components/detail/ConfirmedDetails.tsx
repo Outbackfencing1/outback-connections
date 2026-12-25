@@ -10,7 +10,7 @@ export default function ConfirmedDetails({ fencer, quoteHref = "#get-a-quote" }:
   const tel = formatPhoneHref(fencer.public_phone);
   return (
     <section
-      aria-label="Confirmed by the fencer"
+      aria-label="Confirmed by the owner"
       className="mt-4 overflow-hidden rounded-2xl border-2 border-green-700 bg-white shadow-sm"
     >
       <FencerPhotos photos={fencer.photo_urls} name={fencer.title} />

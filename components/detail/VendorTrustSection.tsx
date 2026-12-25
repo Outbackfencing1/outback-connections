@@ -12,8 +12,6 @@ import { plainDate } from "@/lib/fencers";
 import { responseLine } from "@/lib/enquiry-outcome";
 import type { FreeLine } from "@/lib/work-calendar";
 import {
-  CUSTOMER_QUICK_VOUCH_TAGS,
-  VENDOR_QUICK_VOUCH_TAGS,
   buildSpecificTrustChecks,
   contractorEquipmentLabel,
   dealTypeLabel,
@@ -34,10 +32,10 @@ import {
 } from "@/lib/trust";
 import {
   confirmOwnerAvailabilityNow,
-  submitQuickVouch,
   toggleOutbackVerified,
 } from "@/app/reviews/actions";
 import LeaveReviewForm from "./LeaveReviewForm";
+import { dealingListing } from "@/lib/review-dealing";
 import VendorReplyForm from "./VendorReplyForm";
 
 type Props = {
@@ -121,6 +119,14 @@ export default async function VendorTrustSection({
   }
 
   const isOwner = !!viewerId && viewerId === resolvedUserId;
+  const canReview =
+    !!viewerId &&
+    !isOwner &&
+    !!(await dealingListing((await supabase.auth.getUser()).data.user, {
+      listingId,
+      userId: resolvedUserId,
+      businessId: resolvedBusinessId,
+    }));
   const isViewerStaff = !!(
     viewerProfileRes.data?.is_admin || viewerProfileRes.data?.is_staff
   );
@@ -240,10 +246,6 @@ export default async function VendorTrustSection({
     null;
   const viewerDefaultPostcode = viewerProfileRes.data?.postcode || null;
 
-  const profileShareUrl = profileId
-    ? `${BASE_URL}/profile/${profileId}`
-    : `${BASE_URL}${returnPath}`;
-  const vouchSmsBody = `G'day, we've got our profile up on Outback Connections (${vendorName}). If we've done fencing, freight or rural work together, could you leave an honest review or vouch here? ${profileShareUrl}`;
 
   const jobSizeText = preferredJobSizeLabel(summary.preferred_job_size);
 
@@ -297,7 +299,7 @@ export default async function VendorTrustSection({
                   </span>
                 ) : confirmedOn ? (
                   <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-950">
-                    ✓ Confirmed by the fencer, {plainDate(confirmedOn)}
+                    ✓ Confirmed by the owner, {plainDate(confirmedOn)}
                   </span>
                 ) : isMemberProfile ? (
                   <span className="rounded-full border border-neutral-300 bg-neutral-50 px-2.5 py-0.5 text-xs font-semibold text-neutral-800">
@@ -823,114 +825,20 @@ export default async function VendorTrustSection({
           </div>
         )}
 
-        {/* Two-Sided 1-Click Quick Vouches (Explicitly labelled as Neighbour Endorsements, not Star Reviews) */}
-        {!isOwner && (
-          <>
-            {viewerId ? (
-              <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-green-200 bg-green-50/40 p-3.5">
-                  <p className="text-xs font-bold text-green-950">
-                    Know {vendorName}&apos;s work? Add a neighbour vouch:
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-neutral-600">
-                    Recorded as a tag endorsement — does not alter star ratings.
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {VENDOR_QUICK_VOUCH_TAGS.map((qt) => (
-                      <form key={qt.slug} action={submitQuickVouch}>
-                        <input type="hidden" name="target_user_id" value={resolvedUserId ?? ""} />
-                        <input type="hidden" name="target_business_id" value={resolvedBusinessId ?? ""} />
-                        <input type="hidden" name="listing_id" value={listingId ?? ""} />
-                        <input type="hidden" name="tag" value={qt.slug} />
-                        <input type="hidden" name="return_path" value={returnPath} />
-                        <button
-                          type="submit"
-                          className="rounded-full border border-green-300 bg-white px-3 py-1 text-xs font-semibold text-green-900 shadow-sm hover:border-green-700 hover:bg-green-100"
-                        >
-                          + {qt.label}
-                        </button>
-                      </form>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3.5">
-                  <p className="text-xs font-bold text-sky-950">
-                    Worked for or delivered to {vendorName}? Vouch for the property:
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-neutral-600">
-                    Helps contractors &amp; drivers know good properties to work for.
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {CUSTOMER_QUICK_VOUCH_TAGS.map((qt) => (
-                      <form key={qt.slug} action={submitQuickVouch}>
-                        <input type="hidden" name="target_user_id" value={resolvedUserId ?? ""} />
-                        <input type="hidden" name="target_business_id" value={resolvedBusinessId ?? ""} />
-                        <input type="hidden" name="listing_id" value={listingId ?? ""} />
-                        <input type="hidden" name="tag" value={qt.slug} />
-                        <input type="hidden" name="return_path" value={returnPath} />
-                        <button
-                          type="submit"
-                          className="rounded-full border border-sky-300 bg-white px-3 py-1 text-xs font-semibold text-sky-900 shadow-sm hover:border-sky-700 hover:bg-sky-100"
-                        >
-                          + {qt.label}
-                        </button>
-                      </form>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            <LeaveReviewForm
-              signedIn={!!viewerId}
-              signInRedirect={returnPath}
-              listingId={listingId}
-              targetUserId={resolvedUserId}
-              targetBusinessId={resolvedBusinessId}
-              vendorLabel={vendorName}
-              defaultDealType={defaultDealType}
-              defaultReviewerName={viewerDefaultName}
-              defaultReviewerPostcode={viewerDefaultPostcode}
-            />
-          </>
+        {/* Only someone whose quote request we passed on to them can review. */}
+        {!isOwner && canReview && (
+          <LeaveReviewForm
+            signedIn={!!viewerId}
+            signInRedirect={returnPath}
+            listingId={listingId}
+            targetUserId={resolvedUserId}
+            targetBusinessId={resolvedBusinessId}
+            vendorLabel={vendorName}
+            defaultDealType={defaultDealType}
+            defaultReviewerName={viewerDefaultName}
+            defaultReviewerPostcode={viewerDefaultPostcode}
+          />
         )}
-
-        {/* Organic Growth Bar: Invite Customers After Real Dealings */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs">
-          <div>
-            <p className="font-bold text-neutral-900">
-              🌱 Invite a customer or property owner to review completed work
-            </p>
-            <p className="text-neutral-600">
-              Send this link after finishing a job so clients can write an honest review in their own words.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <a
-              href={`sms:?body=${encodeURIComponent(vouchSmsBody)}`}
-              className="rounded-lg border border-green-700 bg-white px-3 py-1.5 font-bold text-green-900 hover:bg-green-50"
-            >
-              💬 Text Review Link (SMS)
-            </a>
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(vouchSmsBody)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-semibold text-neutral-800 hover:border-green-700"
-            >
-              🟢 WhatsApp Link
-            </a>
-            <a
-              href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(profileShareUrl)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-semibold text-neutral-800 hover:border-green-700"
-            >
-              📘 Share on Facebook
-            </a>
-          </div>
-        </div>
 
         {/* Completed-Work Reviews List (Strictly Separated from Quick Vouches) */}
         {completedReviews.length > 0 && (
@@ -940,7 +848,7 @@ export default async function VendorTrustSection({
                 Completed-Work Reviews ({completedReviews.length})
               </h3>
               <span className="text-[11px] text-neutral-500">
-                Written by signed-in members after a specific dealing · Business replies enabled
+                Written by people who asked for a quote here
               </span>
             </div>
             {completedReviews.map((rev) => (

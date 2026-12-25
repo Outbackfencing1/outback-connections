@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { removePhotos, showPhotos } from "@/lib/fencer-photos";
 import type { WaitingDetails } from "@/lib/fencing-job-list";
+import { approveWorker } from "@/lib/approve-worker";
+import { countRatings } from "@/lib/job-ratings";
 import { confirmFencer, countJobs, FENCER_PAGES } from "@/lib/fencing-job-server";
 import { isPracticeMode } from "@/lib/practice-mode";
 import { getStaffAccess } from "@/lib/staff-access";
@@ -20,7 +22,7 @@ async function staffAdmin(): Promise<SupabaseClient | null> {
 }
 
 function refresh() {
-  [PAGE, "/dashboard", ...FENCER_PAGES()].forEach((p) => revalidatePath(p));
+  [PAGE, "/dashboard", "/jobs", ...FENCER_PAGES()].forEach((p) => revalidatePath(p));
 }
 
 const id = (fd: FormData, name: string): string | null => {
@@ -42,27 +44,27 @@ export async function decideFencer(fd: FormData): Promise<void> {
     const { error } = await admin.from("listings").update({ status: "deleted_by_admin" }).eq("id", listingId);
     if (error) return console.error("[fencing-jobs] entry not taken down:", error.message);
   } else {
-    // Already listed under the same mobile: that listing gets the details.
-    const target = told.same_as ?? listingId;
-    if (told.same_as) {
-      const { error } = await admin.from("fencer_photos").update({ listing_id: target }).eq("listing_id", listingId);
-      if (error) return console.error("[fencing-jobs] photos not moved:", error.message);
-    }
-    const { error } = await admin
-      .from("listings")
-      .update(told.same_as ? { status: "deleted_by_admin", canonical_listing_id: target } : { status: "active" })
-      .eq("id", listingId);
-    if (error) return console.error("[fencing-jobs] entry not put up:", error.message);
-    const ok = await confirmFencer(admin, target, {
-      how: "self_added",
-      skills: told.skills,
-      travel_km: told.travel_km,
-      public_phone: told.mobile,
-    });
-    if (!ok) return;
+    const target = await approveWorker(admin, listingId, told, false);
+    if (!target) return;
     await showPhotos(admin, target);
   }
   await admin.from("fencer_private").update({ waiting: null }).eq("listing_id", listingId);
+  refresh();
+}
+
+/** A farmer's rating: show it, or leave it out for good. */
+export async function decideRating(fd: FormData): Promise<void> {
+  const admin = await staffAdmin();
+  const jobId = id(fd, "job_id");
+  if (!admin || !jobId) return;
+  const { data, error } = await admin
+    .from("job_ratings")
+    .update({ status: fd.get("ok") === "yes" ? "shown" : "removed" })
+    .eq("job_id", jobId)
+    .eq("status", "waiting")
+    .select("listing_id");
+  if (error || !data?.length) return;
+  await countRatings(admin, data[0].listing_id);
   refresh();
 }
 
@@ -91,8 +93,8 @@ export async function okAnswer(fd: FormData): Promise<void> {
     .eq("needs_check", true)
     .select("job_id");
   if (error || !data?.length) return;
-  const { data: job } = await admin.from("fencing_jobs").select("skill").eq("id", jobId).maybeSingle();
-  await confirmFencer(admin, listingId, { how: "job_reply", also: job?.skill });
+  const { data: job } = await admin.from("fencing_jobs").select("skill, work").eq("id", jobId).maybeSingle();
+  await confirmFencer(admin, listingId, { how: "job_reply", also: job?.skill, also_work: job?.work });
   refresh();
 }
 

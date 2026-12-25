@@ -4,6 +4,7 @@ import { browseRobots, hasFilterParams } from "@/lib/seo";
 import { createClient } from "@/lib/supabase/server";
 import { getCategoryCounts } from "@/lib/category-counts";
 import ListingCard from "@/components/browse/ListingCard";
+import JobsBoard from "@/components/browse/JobsBoard";
 import Pagination from "@/components/browse/Pagination";
 import FilterBar from "@/components/browse/FilterBar";
 import SearchAlertBox from "@/components/browse/SearchAlertBox";
@@ -237,25 +238,29 @@ export default async function JobsBrowsePage({
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Work &amp; Skills Board</h1>
           <p className="mt-2 text-sm text-neutral-700">
-            Find truck drivers, machine &amp; header operators, fencers, shearers and station hands
-            — or put your own skills and tickets on the board. Free to browse and post.
+            Rural jobs that need doing, and people looking for work. Free, and no sign-in to post a job or add yourself.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
           <Link
-            href="/post/job?direction=available_for_work"
+            href="/post/worker"
             className="rounded-lg border border-green-700 bg-white px-3 py-1.5 text-sm font-semibold text-green-800 shadow-sm hover:bg-green-50"
           >
-            List your skills
+            Add yourself
           </Link>
           <Link
-            href="/post/job?direction=hiring"
+            href="/post/work"
             className="rounded-lg bg-green-700 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-green-800"
           >
             Post a job
           </Link>
         </div>
       </div>
+
+      <div className="mt-6">
+        <JobsBoard postcode={postcode} />
+      </div>
+      <h2 className="mt-8 text-xl font-bold text-neutral-900">Ads from farms and workers</h2>
 
       {/* Quick direction tabs */}
       <nav aria-label="Work board side" className="mt-5 flex flex-wrap gap-2 text-xs font-medium">

@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cleanPhotos, photosFrom, savePhotos } from "@/lib/fencer-photos";
 import { sydneyDate } from "@/lib/fencers";
-import { checkDetails, checkMaterials, checkOutcome, checkReply, type JobReply } from "@/lib/fencing-job-intake";
+import { checkBoard, checkDetails, checkMaterials, checkOutcome, checkRating, checkReply, type JobReply } from "@/lib/fencing-job-intake";
 import {
   canAnswer,
   confirmFencer,
@@ -23,11 +23,14 @@ import {
   type MatchRecord,
 } from "@/lib/fencing-job-server";
 import { myJobTokens } from "@/lib/job-cookie";
+import { saveRating } from "@/lib/job-ratings";
 import { placeOf, replyLine } from "@/lib/job-messages";
 import { DARYL_SALES_PHONE } from "@/lib/outback-products";
 import { isPracticeMode } from "@/lib/practice-mode";
 import { clientIpFromHeaders } from "@/lib/request-ip";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { calendarToken } from "@/lib/work-calendar-store";
+import { rememberWorker } from "@/lib/worker-link";
 
 type Errors = Record<string, string>;
 export type Saved = { ok: true } | { ok: false; errors: Errors };
@@ -84,11 +87,14 @@ export async function answerJob(fd: FormData): Promise<ReplySaved> {
     return no(NOT_SAVED);
   }
   if (!needs_check) {
-    await confirmFencer(admin, match.listing_id, { how: "job_reply", also: job.skill });
+    await confirmFencer(admin, match.listing_id, { how: "job_reply", also: job.skill, also_work: job.work });
+    // Their own link, remembered on this phone, so the jobs board knows them.
+    const own = await calendarToken(admin, match.listing_id);
+    if (own) await rememberWorker(own);
     FENCER_PAGES().forEach((p) => revalidatePath(p));
   } else if (!match.replied_at) {
     await tellTeam(
-      `Check this answer: fencing job near ${placeOf(job.postcode)} (${job.reference})`,
+      `Check this answer: job near ${placeOf(job.postcode)} (${job.reference})`,
       [
         "A fencer answered a job from the same phone or internet connection that posted it.",
         "It might be fine (same house, same tower), or someone confirming themselves.",
@@ -103,7 +109,7 @@ export async function answerJob(fd: FormData): Promise<ReplySaved> {
 
 /** What else they do, how far they go, their number and photos. All optional. */
 export async function saveDetails(fd: FormData): Promise<Saved> {
-  const checked = checkDetails({ skills: fd.getAll("skills"), travel_km: fd.get("travel_km") });
+  const checked = checkDetails({ work: fd.getAll("work"), skills: fd.getAll("skills"), travel_km: fd.get("travel_km"), about: fd.get("about") });
   if (!checked.ok) return checked;
   const photos = await cleanPhotos(photosFrom(fd));
   if (!photos.ok) return { ok: false, errors: { photos: photos.error } };
@@ -167,10 +173,12 @@ export async function setStopped(fd: FormData): Promise<Saved> {
 
 // ------------------------------------------------------------------- the farmer
 
-/** Did it get done, who by, how many metres, what did it cost. */
+/** Did it get done, who by, what did it cost, and how were they. */
 export async function saveOutcome(fd: FormData): Promise<Saved> {
   const checked = checkOutcome({ outcome: fd.get("outcome"), who: fd.get("who"), metres: fd.get("metres"), cost: fd.get("cost") });
   if (!checked.ok) return checked;
+  const rated = checkRating({ stars: fd.get("stars"), words: fd.get("words") });
+  if (!rated.ok) return rated;
   if (isPracticeMode()) return { ok: true };
   const v = checked.value;
   const admin = createAdminClient();
@@ -190,8 +198,47 @@ export async function saveOutcome(fd: FormData): Promise<Saved> {
     console.error("[job-link] outcome not saved:", error.message);
     return no(NOT_SAVED);
   }
+  if (await saveRating(admin, job, by, rated.value)) {
+    await tellTeam(`A rating to look at: job near ${placeOf(job.postcode)} (${job.reference})`, ["A farmer has rated someone who did their job. It isn't public until you say OK."], job.reference);
+  }
   for (const id of new Set([by, job.outcome_listing_id])) if (id) await countJobs(admin, id);
   FENCER_PAGES().forEach((p) => revalidatePath(p));
+  return { ok: true };
+}
+
+/** Up on the jobs board, with a name and a mobile for people who can do it. */
+export async function putOnBoard(fd: FormData): Promise<Saved> {
+  const checked = checkBoard({ name: fd.get("name"), mobile: fd.get("mobile"), consent: fd.get("consent") });
+  if (!checked.ok) return checked;
+  if (isPracticeMode()) return { ok: true };
+  const admin = createAdminClient();
+  const job = admin && (await jobByFarmerToken(admin, text(fd, "token")));
+  if (!admin || !job) return no(BAD_LINK);
+  if (!canAnswer(job)) return no(CLOSED);
+  const { error } = await admin
+    .from("fencing_jobs")
+    .update({ board_name: checked.value.name, board_mobile: checked.value.mobile.e164, board_at: new Date().toISOString() })
+    .eq("id", job.id);
+  if (error) {
+    console.error("[board] not put up:", error.message);
+    return no(NOT_SAVED);
+  }
+  revalidatePath("/jobs");
+  return { ok: true };
+}
+
+/** Off the board again. The name and number go with it. */
+export async function takeOffBoard(fd: FormData): Promise<Saved> {
+  if (isPracticeMode()) return { ok: true };
+  const admin = createAdminClient();
+  const job = admin && (await jobByFarmerToken(admin, text(fd, "token")));
+  if (!admin || !job) return no(BAD_LINK);
+  const { error } = await admin.from("fencing_jobs").update({ board_name: null, board_mobile: null, board_at: null }).eq("id", job.id);
+  if (error) {
+    console.error("[board] not taken down:", error.message);
+    return no(NOT_SAVED);
+  }
+  revalidatePath("/jobs");
   return { ok: true };
 }
 

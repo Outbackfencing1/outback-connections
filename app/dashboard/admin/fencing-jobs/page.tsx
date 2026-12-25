@@ -9,9 +9,10 @@ import { fencingJobs, type JobListRow } from "@/lib/fencing-job-list";
 import { capital, jobWork, placeOf, replyLine } from "@/lib/job-messages";
 import { isPracticeMode } from "@/lib/practice-mode";
 import { getStaffAccess } from "@/lib/staff-access";
-import { decideFencer, decidePhotos, okAnswer, undoConfirm } from "./actions";
+import { isFencingWork, workLabel } from "@/lib/work-types";
+import { decideFencer, decidePhotos, decideRating, okAnswer, undoConfirm } from "./actions";
 
-export const metadata = { title: "Fencing jobs — Outback Connections", robots: { index: false, follow: false } };
+export const metadata = { title: "Jobs — Outback Connections", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 const yes = "min-h-12 rounded-lg bg-green-700 px-5 text-base font-bold text-white";
@@ -28,9 +29,9 @@ function whatHappened(j: JobListRow): string {
   }
   if (j.outcome === "not_yet") return "Not done yet, the farmer says";
   if (j.outcome === "not_going_ahead") return "Not going ahead";
-  if (j.fencers.length === 0) return "No fencer close enough";
-  if (j.replied) return "A fencer has answered";
-  return j.texted ? "Farmer tapped Text, no answer yet" : "Farmer hasn't tapped Text yet";
+  if (j.fencers.length === 0) return j.board_at ? "Nobody close enough, on the jobs board" : "Nobody close enough";
+  if (j.replied) return "Somebody has answered";
+  return j.texted ? "Farmer tapped Text or Call, no answer yet" : "Farmer hasn't tapped Text or Call yet";
 }
 
 function Photos({ photos }: { photos: { id: string; url: string }[] }) {
@@ -60,7 +61,7 @@ export default async function FencingJobsPage() {
     if (!access.ok) {
       return (
         <div className="mx-auto max-w-2xl px-4 py-10">
-          <h1 className="text-2xl font-bold tracking-tight">Fencing jobs</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Jobs</h1>
           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-base text-amber-900">{access.message}</p>
         </div>
       );
@@ -68,12 +69,12 @@ export default async function FencingJobsPage() {
   }
   const list = await fencingJobs();
   const odd = list.rows.flatMap((j) => j.fencers.filter((f) => f.needs_check).map((f) => ({ j, f })));
-  const waiting = list.waiting.length + list.photos.length + odd.length;
+  const waiting = list.waiting.length + list.photos.length + list.ratings.length + odd.length;
   const box = "rounded-xl border border-amber-400 bg-amber-50 p-4";
   return (
     <div className="mx-auto max-w-2xl px-4 py-6 sm:py-10">
       <div className="flex items-baseline justify-between gap-4">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Fencing jobs</h1>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Jobs</h1>
         <Link href="/dashboard" className="text-sm underline">
           ← Dashboard
         </Link>
@@ -92,7 +93,8 @@ export default async function FencingJobsPage() {
                 <p className="text-base text-neutral-800">
                   {placeOf(w.postcode)}, up to {w.travel_km} km. {w.mobile}
                 </p>
-                <p className="text-base text-neutral-800">{w.skills.map(skillLabel).join(", ")}</p>
+                <p className="text-base text-neutral-800">{[...w.work.filter((k) => !isFencingWork(k)).map(workLabel), ...w.skills.map(skillLabel)].join(", ")}</p>
+                {w.about && <p className="text-base text-neutral-800 [overflow-wrap:anywhere]">&ldquo;{w.about}&rdquo;</p>}
                 {w.already_listed && (
                   <p className="mt-1 text-base font-semibold text-amber-950">This mobile is already on a listing. OK updates that one.</p>
                 )}
@@ -116,6 +118,24 @@ export default async function FencingJobsPage() {
                   <input type="hidden" name="listing_id" value={p.listing_id} />
                   <button type="submit" className={yes}>
                     {p.photos.length === 1 ? "OK, show it" : "OK, show them"}
+                  </button>
+                </form>
+              </li>
+            ))}
+            {list.ratings.map((r) => (
+              <li key={r.job_id} className={box}>
+                <p className="text-lg font-bold text-neutral-900">
+                  {r.stars} out of 5 for {r.name}
+                </p>
+                {r.words && <p className="text-base text-neutral-800 [overflow-wrap:anywhere]">&ldquo;{r.words}&rdquo;</p>}
+                <p className="text-sm text-neutral-700">{r.signed}. They posted a job and {r.name} answered it.</p>
+                <form action={decideRating} className="mt-3 flex flex-wrap gap-2">
+                  <input type="hidden" name="job_id" value={r.job_id} />
+                  <button type="submit" name="ok" value="yes" className={yes}>
+                    OK, show it
+                  </button>
+                  <button type="submit" name="ok" value="no" className={quiet}>
+                    No, leave it out
                   </button>
                 </form>
               </li>
@@ -151,15 +171,17 @@ export default async function FencingJobsPage() {
                 {capital(jobWork(j))}, {placeOf(j.postcode)}
               </p>
               <p className="text-sm text-neutral-600">
+                {j.board_at ? "On the jobs board. " : ""}
                 {j.reference}, posted {plainDate(sydneyDate(new Date(j.created_at)))}
                 {j.materials_asked ? ", asked Daryl for a materials price" : ""}
               </p>
+              {j.notes && <p className="text-base text-neutral-800 [overflow-wrap:anywhere]">{j.notes}</p>}
               <p className="mt-2 text-base font-semibold text-neutral-900">{whatHappened(j)}</p>
               {j.fencers.length > 0 && (
                 <ul className="mt-1 text-base text-neutral-700">
                   {j.fencers.map((f) => (
                     <li key={f.listing_id}>
-                      {f.title}: {f.reply ? replyLine(f.reply) : f.texted ? "Text tapped" : "not texted"}
+                      {f.title}: {f.reply ? replyLine(f.reply) : f.texted ? "tapped Text or Call" : "not contacted"}
                       {f.finished ? ", says it's finished" : ""}
                     </li>
                   ))}

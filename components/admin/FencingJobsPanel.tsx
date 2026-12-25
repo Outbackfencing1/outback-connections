@@ -5,15 +5,15 @@ import { dollars, totalJobs } from "@/lib/fencing-job-intake";
 import type { JobList } from "@/lib/fencing-job-list";
 
 export const waitingCount = (list: JobList): number =>
-  list.waiting.length + list.photos.length + list.rows.flatMap((r) => r.fencers).filter((f) => f.needs_check).length;
+  list.waiting.length + list.photos.length + list.ratings.length + list.rows.flatMap((r) => r.fencers).filter((f) => f.needs_check).length;
 
 export default function FencingJobsPanel({ list, linkToAll = true }: { list: JobList; linkToAll?: boolean }) {
   const t = totalJobs(list.rows);
   const steps: [string, number][] = [
     ["Started a job", list.started],
     ["Posted it", t.posted],
-    ["Tapped Text", t.texted],
-    ["Fencer replied", t.replied],
+    ["Tapped Text or Call", t.texted],
+    ["Got an answer", t.replied],
     ["Job done", t.done],
   ];
   const built: [string, string][] = [
@@ -26,7 +26,7 @@ export default function FencingJobsPanel({ list, linkToAll = true }: { list: Job
     <section aria-labelledby="fencing-jobs" className="mt-6 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="fencing-jobs" className="text-lg font-bold text-neutral-900">
-          Fencing jobs
+          Jobs
         </h2>
         {linkToAll && (
           <Link href="/dashboard/admin/fencing-jobs" className="text-sm font-semibold text-green-800 underline">

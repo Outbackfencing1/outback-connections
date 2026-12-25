@@ -124,12 +124,12 @@ export default function FaqPage() {
           contact buttons appear on the listing card and profile page. A
           confirmed fencer can choose to show their number too. Contact
           details typed into a post are shown to signed-in users on that
-          listing. If the owner hasn&apos;t claimed it, use the quote form and we forward
-          it. There are no lead fees.
+          listing. If nobody runs the page yet, press Get a quote: a few quick answers,
+          then you text or ring them yourself. There are no lead fees.
         </Q>
 
         <Q q="What do the badges mean?">
-          <strong>Confirmed by the fencer</strong>: on the date shown they
+          <strong>Confirmed by the owner</strong>: on the date shown they
           answered a farmer&apos;s job here, or added themselves. What they do and
           how far they travel comes from them.{" "}
           <strong>Not confirmed yet</strong>: listed from public information. <strong>Claimed</strong>: the

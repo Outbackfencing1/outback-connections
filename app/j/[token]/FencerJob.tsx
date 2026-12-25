@@ -1,6 +1,6 @@
 "use client";
 
-// What a fencer sees when they tap the link in a farmer's text: the job, one
+// What a fencer, or anyone in another trade, sees when they tap the link in a farmer's text: the job, one
 // big button, then a price or a time to ring. No account, no password.
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -15,14 +15,16 @@ import {
   PhotoPicker,
   Problem,
   quietClass,
-  SkillChoices,
+  AboutBox,
   TravelChoices,
   usePhotos,
+  WorkAndSkills,
 } from "@/components/fencing/bits";
 import { CALL_PARTS, timingPhrase, type JobReply } from "@/lib/fencing-job-intake";
 import type { FencerView } from "@/lib/fencing-job-server";
-import { capital, finishedText, jobWork, placeOf, plainDay, replyLine, replyText } from "@/lib/job-messages";
+import { capital, finishedText, jobWork, placeOf, plainDay, replyLine, replyText, smsHref, takerText } from "@/lib/job-messages";
 import { distanceLabel } from "@/lib/postcode-coords";
+import { FENCING_WORK, isFencingWork } from "@/lib/work-types";
 import { answerJob, finishJob, saveDetails, setStopped } from "./actions";
 
 type Errors = Record<string, string>;
@@ -120,6 +122,7 @@ function DetailsForm({ view }: { view: FencerView }) {
   const [saved, setSaved] = useState(false);
   const [busy, start] = useTransition();
   const picker = usePhotos();
+  const work = [...new Set([...(view.details?.work_types ?? []), ...(view.words.work ? [view.words.work] : [FENCING_WORK])])];
   const skills = [...new Set([...(view.details?.skills ?? []), ...(view.words.skill ? [view.words.skill] : [])])];
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -150,7 +153,7 @@ function DetailsForm({ view }: { view: FencerView }) {
   return (
     <form onSubmit={submit} onChange={clearsError(errors, setErrors)} noValidate className="mt-4 space-y-5">
       <input type="hidden" name="token" value={view.token} />
-      <SkillChoices chosen={skills} error={errors.skills} />
+      <WorkAndSkills work={work} skills={skills} errors={errors} />
       <TravelChoices chosen={view.details?.travel_km} error={errors.travel_km} />
       {view.mobile && (
         <label className="flex cursor-pointer items-start gap-3 text-base text-neutral-900">
@@ -160,6 +163,7 @@ function DetailsForm({ view }: { view: FencerView }) {
           </span>
         </label>
       )}
+      <AboutBox value={view.details?.about} error={errors.about} />
       <PhotoPicker picker={picker} error={errors.photos} />
       <Problem>{errors._}</Problem>
       <button type="submit" disabled={busy || picker.preparing} className={goClass}>
@@ -196,13 +200,13 @@ function FinishForm({ view, url }: { view: FencerView; url: string }) {
           <p role="status" className="text-base font-semibold text-green-950">
             Good work. Send the farmer this, so the job counts for you and moves you up the list:
           </p>
-          <p className="my-2 rounded-lg bg-white p-3 text-base [overflow-wrap:anywhere]">{finishedText(url)}</p>
+          <p className="my-2 rounded-lg bg-white p-3 text-base [overflow-wrap:anywhere]">{finishedText(url, view.words.work)}</p>
           <CopyText text={finishedText(url)} label="Copy the message" />
         </div>
       )}
       <form onSubmit={submit} noValidate className="mt-4 space-y-4">
         <input type="hidden" name="token" value={view.token} />
-        <PhotoPicker picker={picker} error={errors.photos} title={finished ? "Add more photos" : "Photos of the finished fence"} />
+        <PhotoPicker picker={picker} error={errors.photos} title={finished ? "Add more photos" : isFencingWork(view.words.work) ? "Photos of the finished fence" : "Photos of the finished job"} />
         <Problem>{errors._}</Problem>
         {(!finished || picker.photos.length > 0) && (
           <button type="submit" disabled={busy || picker.preparing} className={goClass}>
@@ -228,6 +232,8 @@ export default function FencerJob({ view, url, days }: { view: FencerView; url: 
   const fresh = useRef(false);
   const place = placeOf(view.words.postcode);
   const away = distanceLabel(view.distance_km);
+  const fence = isFencingWork(view.words.work);
+  const farmer = view.farmer;
 
   useEffect(() => {
     if (!fresh.current || answering) return;
@@ -251,10 +257,16 @@ export default function FencerJob({ view, url, days }: { view: FencerView; url: 
   return (
     <>
       <p className="text-base text-neutral-700">G&apos;day {view.title},</p>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">A farmer wants a fence near {place}</h1>
+      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{fence ? "A farmer wants a fence" : "There's a job"} near {place}</h1>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-2xl border border-neutral-300 bg-white p-4 text-lg">
         <dt className="text-neutral-600">What</dt>
         <dd className="font-semibold text-neutral-900">{capital(jobWork(view.words))}</dd>
+        {view.words.notes && (
+          <>
+            <dt className="text-neutral-600">Job</dt>
+            <dd className="text-neutral-900 [overflow-wrap:anywhere]">{view.words.notes}</dd>
+          </>
+        )}
         <dt className="text-neutral-600">Where</dt>
         <dd className="font-semibold text-neutral-900">
           {place}
@@ -265,6 +277,19 @@ export default function FencerJob({ view, url, days }: { view: FencerView; url: 
       </dl>
 
       {!reply && !view.open && <p className="mt-5 text-lg font-semibold text-neutral-900">This job isn&apos;t open any more. Thanks for looking.</p>}
+
+      {farmer && (
+        <section className="mt-5 rounded-2xl border-2 border-green-700 bg-green-50 p-4">
+          <h2 className="text-xl font-bold text-neutral-900 [overflow-wrap:anywhere]">Ring or text {farmer.name}</h2>
+          <a href={smsHref(farmer.mobile.e164, takerText(view.words, view.title))} className={`${goClass} mt-3`}>
+            Text {farmer.mobile.display}
+          </a>
+          <a href={`tel:${farmer.mobile.e164}`} className={`${quietClass} mt-2`}>
+            Call {farmer.mobile.display}
+          </a>
+          <p className="mt-2 text-base text-neutral-800">Their number is for this job only. Then save your price or a time below, so they can rate you when it&apos;s done.</p>
+        </section>
+      )}
 
       {!reply && view.open && !answering && (
         <>
@@ -336,7 +361,7 @@ export default function FencerJob({ view, url, days }: { view: FencerView; url: 
             ? "You won't be shown to farmers posting jobs."
             : reply
               ? "Had enough work?"
-              : "The farmer found you on Outback Connections, a free list of local fencers. We listed you from public information."}
+              : "The farmer found you on Outback Connections, a free list of rural contractors. We listed you from public information."}
         </p>
         <button type="button" onClick={toggleStop} disabled={busy} className="min-h-11 font-semibold underline">
           {stopped ? "Show me to farmers again" : "Don't show me to farmers posting jobs"}

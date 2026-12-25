@@ -204,7 +204,7 @@ export default async function PublicVendorProfilePage({
             {notTheirsYet && (
               <p className="mt-2 text-sm text-neutral-700">
                 {confirmed
-                  ? `Confirmed by the fencer, ${plainDate(confirmed.confirmed_on)}.`
+                  ? `Confirmed by the owner, ${plainDate(confirmed.confirmed_on)}.`
                   : "We made this page from public information."}
               </p>
             )}

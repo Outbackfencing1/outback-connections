@@ -144,7 +144,7 @@ describe("the messages already written", () => {
   });
   it("a new fencer's page only says what they told us", () => {
     expect(selfDescription({ skills: ["hinge_joint", "cattle_sheep_yards"], travel_km: 100, postcode: "2866" })).toBe(
-      "Stock fence and yards and gates from Molong 2866. Travels up to 100 km. Added by the fencer."
+      "Stock fence and yards and gates from Molong 2866. Travels up to 100 km. Added by the owner."
     );
   });
 });
@@ -164,7 +164,7 @@ describe("draft previews", () => {
     expect(isPracticeMode({ SAMPLE_FENCERS: "1" })).toBe(true);
   });
   it("show only fiction-only numbers", () => {
-    const job = { skill: null, postcode: "2800", metres: null, timing: "flexible_planning" as const };
+    const job = { work: "fencing" as const, notes: null, skill: null, postcode: "2800", metres: null, timing: "flexible_planning" as const };
     const v = practiceFarmerView(job, "practice-farmer", "http://localhost/j/practice-fencer", TODAY);
     expect(v.matches).toHaveLength(3);
     for (const m of v.matches) expect(m.mobile?.display).toMatch(/^0491 570 (006|156|157|158|159)$/);

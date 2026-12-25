@@ -8,6 +8,7 @@ import {
   isValidTrustTag,
   type DealTypeSlug,
 } from "@/lib/trust";
+import { dealingListing } from "@/lib/review-dealing";
 
 export type ReviewActionState = {
   ok?: boolean;
@@ -49,7 +50,7 @@ export async function submitVendorReview(
   }
   if (dealType === "general") {
     fieldErrors.deal_type =
-      "Select the specific work or dealing completed. For a general neighbour endorsement, use the 1-click vouch buttons instead.";
+      "Select the specific work or dealing completed.";
   }
   if (reviewerNameRaw.length < 2 || reviewerNameRaw.length > 60) {
     fieldErrors.reviewer_display_name = "Enter your name or property/business name (2–60 chars).";
@@ -99,6 +100,10 @@ export async function submitVendorReview(
 
   if (targetUserId && targetUserId === user.id) {
     return { error: "You cannot leave a review on your own profile or listing." };
+  }
+
+  if (!(await dealingListing(user, { listingId, userId: targetUserId, businessId: targetBusinessId }))) {
+    return { error: "Reviews are only for people who asked this business for a quote here, from the same email." };
   }
 
   if (listingId) {
@@ -218,83 +223,6 @@ export async function replyToVendorReview(
   }
 
   return { ok: true };
-}
-
-export async function submitQuickVouch(formData: FormData): Promise<void> {
-  const supabase = createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  const user = auth.user;
-  if (!user) return;
-
-  const targetUserId = String(formData.get("target_user_id") ?? "").trim() || null;
-  const targetBusinessId = String(formData.get("target_business_id") ?? "").trim() || null;
-  const listingId = String(formData.get("listing_id") ?? "").trim() || null;
-  const tagRaw = String(formData.get("tag") ?? "great_communication").trim();
-  const returnPath = String(formData.get("return_path") ?? "").trim();
-
-  if (!targetUserId && !targetBusinessId) return;
-  if (targetUserId && targetUserId === user.id) return;
-
-  const tag = isValidTrustTag(tagRaw) ? tagRaw : "great_communication";
-  const admin = createAdminClient();
-  if (!admin) return;
-
-  const { data: reviewerProfile } = await admin
-    .from("user_profiles")
-    .select("display_name, trading_name, postcode")
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  const reviewerName =
-    reviewerProfile?.trading_name ||
-    reviewerProfile?.display_name ||
-    "Outback Connections member";
-
-  // Check if reviewer already vouched for this target without a listing or on this listing
-  let existingQuery = admin
-    .from("vendor_reviews")
-    .select("id, tags")
-    .eq("reviewer_user_id", user.id);
-
-  if (listingId) {
-    existingQuery = existingQuery.eq("listing_id", listingId);
-  } else if (targetUserId) {
-    existingQuery = existingQuery.eq("target_user_id", targetUserId).is("listing_id", null);
-  } else if (targetBusinessId) {
-    existingQuery = existingQuery.eq("target_business_id", targetBusinessId).is("listing_id", null);
-  }
-
-  const { data: existing } = await existingQuery.maybeSingle();
-  if (existing) {
-    const existingTags = Array.isArray(existing.tags) ? (existing.tags as string[]) : [];
-    const mergedTags = Array.from(new Set([...existingTags, tag]));
-    await admin
-      .from("vendor_reviews")
-      .update({ tags: mergedTags })
-      .eq("id", existing.id);
-  } else {
-    await admin.from("vendor_reviews").insert({
-      listing_id: listingId,
-      target_user_id: targetUserId,
-      target_business_id: targetBusinessId,
-      reviewer_user_id: user.id,
-      reviewer_display_name: reviewerName.slice(0, 60),
-      reviewer_postcode: reviewerProfile?.postcode ?? null,
-      rating: 5,
-      would_recommend: true,
-      deal_type: "general",
-      tags: [tag],
-      comment: null,
-      status: "published",
-    });
-  }
-
-  if (returnPath && returnPath.startsWith("/")) {
-    revalidatePath(returnPath);
-  }
-  if (targetUserId) revalidatePath(`/profile/${targetUserId}`);
-  if (targetBusinessId) revalidatePath(`/profile/${targetBusinessId}`);
-  revalidatePath("/profiles");
 }
 
 export async function toggleOutbackVerified(formData: FormData): Promise<void> {

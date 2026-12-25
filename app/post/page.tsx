@@ -22,19 +22,18 @@ export default async function PostHubPage() {
         Pick the right kind of listing. Free forever, no lead fees, no commission.
       </p>
       <p className="mt-1 text-sm text-neutral-600">
-        A fencing job, or adding yourself as a fencer, needs no account. Neither does asking a listed business for a
-        quote. Everything else needs a free account (takes 1 minute).
+        Getting a job done, or adding yourself, needs no account. Everything else needs a free account (takes 1 minute).
       </p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <NoAccountCard
-          href="/post/fencing-job"
-          title="Post a fencing job"
-          blurb="Four quick answers, then you see the best three fencers for it."
+          href="/post/work"
+          title="Get a job done"
+          blurb="Fencing, shearing, carting, harvest, anything rural. A few quick answers, then you see the best three people for it."
         />
         <NoAccountCard
-          href="/post/fencer"
-          title="Add yourself as a fencer"
+          href="/post/worker"
+          title="Looking for work? Add yourself"
           blurb="Your skills, how far you travel and a few photos. Free."
         />
       </div>

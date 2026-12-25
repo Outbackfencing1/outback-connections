@@ -50,13 +50,22 @@ export async function calendarByToken(admin: SupabaseClient, token: string): Pro
   if (!isShortToken(token)) return null;
   const { data } = await admin
     .from("work_calendar_links")
-    .select("listing_id, listing:listings(title, slug, status, user_id)")
+    .select("listing_id, listing:listings(title, slug, status, user_id, data_source)")
     .eq("token", token)
     .maybeSingle();
   const l = (Array.isArray(data?.listing) ? data?.listing[0] : data?.listing) as
-    | { title: string; slug: string; status: string; user_id: string | null }
+    | { title: string; slug: string; status: string; user_id: string | null; data_source: string | null }
     | undefined;
-  return data && l && l.status === "active" && l.user_id ? { listing_id: data.listing_id, title: l.title, slug: l.slug } : null;
+  if (!data || !l) return null;
+  const added = l.data_source === "manual" && ["active", "pending_review"].includes(l.status);
+  const run = l.status === "active" && (!!l.user_id || (await isConfirmed(admin, data.listing_id)));
+  return added || run ? { listing_id: data.listing_id, title: l.title, slug: l.slug } : null;
+}
+
+/** They answered a job from the link texted to them, or we said OK. */
+async function isConfirmed(admin: SupabaseClient, listingId: string): Promise<boolean> {
+  const { data } = await admin.from("confirmed_fencers").select("listing_id").eq("listing_id", listingId).maybeSingle();
+  return !!data;
 }
 
 /** Marks days booked or free. No days: "still right". */

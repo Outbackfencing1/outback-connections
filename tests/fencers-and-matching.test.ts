@@ -99,7 +99,7 @@ describe("words and dates", () => {
     expect(plainDate("2026-12-03")).toBe("3 December 2026");
   });
   it("says who confirmed what", () => {
-    expect(confirmedLine({ confirmed_on: TODAY })).toBe("✓ Confirmed by the fencer, 22 December 2026");
+    expect(confirmedLine({ confirmed_on: TODAY })).toBe("✓ Confirmed by the owner, 22 December 2026");
     expect(jobsDoneLine(0)).toBeNull();
     expect(jobsDoneLine(1)).toBe("1 finished job, confirmed by the farmer");
     expect(jobsDoneLine(4)).toBe("4 finished jobs, confirmed by the farmers");

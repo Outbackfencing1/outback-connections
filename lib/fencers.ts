@@ -3,6 +3,7 @@
 // so the same rules run on the listings page, the job page and in tests.
 import { FENCE_TYPE_OPTIONS, type FenceTypeSlug } from "@/lib/fencing-job";
 import { roadKm } from "@/lib/postcode-coords";
+import { isFencingWork } from "@/lib/work-types";
 import { weeksUntilFree, type WorkCalendar } from "@/lib/work-calendar";
 
 export const FENCING_CATEGORY = "fencing-contractor";
@@ -48,6 +49,15 @@ export type ConfirmedFencer = {
   photo_urls: string[];
   /** Jobs a farmer told us they finished. */
   jobs_done: number;
+  /** Every kind of work they told us they do (lib/work-types.ts). Empty: just the listing's own. */
+  work_types: string[];
+  /** Their own words: tickets, gear, experience. */
+  about: string | null;
+  /** YYYY-MM-DD, when they typed in a code we texted to their mobile. */
+  phone_checked_on: string | null;
+  /** Ratings from farmers whose job they answered. */
+  rating_count: number;
+  rating_total: number;
   /** YYYY-MM-DD, the last time they did something here. */
   last_active_on: string;
 };
@@ -88,12 +98,19 @@ export function plainDate(ymd: string): string {
 }
 
 export const confirmedLine = (f: Pick<ConfirmedFencer, "confirmed_on">): string =>
-  `✓ Confirmed by the fencer, ${plainDate(f.confirmed_on)}`;
+  `✓ Confirmed by the owner, ${plainDate(f.confirmed_on)}`;
 
 /** "3 finished jobs, confirmed by the farmers", or null when there are none. */
 export function jobsDoneLine(n: number): string | null {
   if (n < 1) return null;
   return n === 1 ? "1 finished job, confirmed by the farmer" : `${n} finished jobs, confirmed by the farmers`;
+}
+
+/** "4.7 out of 5 from 3 farmers", or null with no ratings. */
+export function ratingLine(f: { rating_count: number; rating_total: number }): string | null {
+  if (!f.rating_count) return null;
+  const average = Math.round((f.rating_total / f.rating_count) * 10) / 10;
+  return `${average} out of 5 from ${f.rating_count} farmer${f.rating_count === 1 ? "" : "s"}`;
 }
 
 // ------------------------------------------------------------------ who's first
@@ -137,8 +154,10 @@ export function headStartKm(
 export type MatchCandidate = {
   listing_id: string;
   confirmed: boolean;
-  /** Empty when we don't know. Never guessed. */
+  /** Kinds of fence. Empty when we don't know. Never guessed. */
   skills: string[];
+  /** Every kind of work they told us. Empty when they haven't. */
+  work_types?: string[];
   base_postcode: string;
   travel_km: number | null;
   jobs_done: number;
@@ -149,7 +168,8 @@ export type MatchCandidate = {
   free_in_weeks?: number;
 };
 
-export type Match<T extends MatchCandidate> = { fencer: T; distance_km: number };
+/** Distance is null only for someone the farmer asked for by name, off our map. */
+export type Match<T extends MatchCandidate> = { fencer: T; distance_km: number | null };
 
 export const MATCHES_WANTED = 3;
 
@@ -160,16 +180,19 @@ export const MATCHES_WANTED = 3;
  * skills and this isn't one, and anyone the job is too far for.
  */
 export function rankFencers<T extends MatchCandidate>(
-  job: { skill: string | null; postcode: string },
+  job: { work?: string; skill: string | null; postcode: string },
   candidates: readonly T[],
   today: string
 ): Match<T>[] {
-  const fits: (Match<T> & { group: number; score: number })[] = [];
+  const fence = isFencingWork(job.work);
+  const fits: { fencer: T; distance_km: number; group: number; score: number }[] = [];
   for (const f of candidates) {
     if (job.skill && f.skills.length > 0 && !f.skills.includes(job.skill)) continue;
+    // They told us everything they do, and this isn't in it.
+    if (f.work_types?.length && !f.work_types.includes(job.work ?? "fencing")) continue;
     const km = roadKm(f.base_postcode, job.postcode);
     if (km === null || km > (f.travel_km ?? USUAL_TRAVEL_KM)) continue;
-    const known = f.confirmed && (!job.skill || f.skills.includes(job.skill));
+    const known = f.confirmed && (!fence || !job.skill || f.skills.includes(job.skill));
     fits.push({ fencer: f, distance_km: km, group: known ? 0 : 1, score: km - headStartKm(f, today) });
   }
   fits.sort(

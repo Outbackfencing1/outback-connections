@@ -2,9 +2,9 @@
 // rule 2). These helpers read them back out for staff-only and server-only
 // uses: forwarding an enquiry, and comparing a claimant's details to what we
 // hold. Never pass the result to a public page or to a farmer, with one
-// exception written into rule 2: a farmer who has posted a fencing job gets the
-// mobile of the three fencers picked for it (lib/fencer-store.ts).
-import { parseAuMobile, type AuMobile } from "@/lib/au-mobile";
+// exception written into rule 2: a farmer who has posted a job gets the number of
+// the three people picked for it (lib/fencer-store.ts).
+import { parseAuLandline, parseAuMobile, type AuLandline, type AuMobile } from "@/lib/au-mobile";
 
 const PHONE_KEYS = [
   "phone",
@@ -42,12 +42,17 @@ export function contactFromRawPayload(payload: unknown): PrivateContact {
 }
 
 /** The first Australian mobile in any of the payloads. Landlines can't get a text. */
-export function mobileFromRawPayloads(payloads: readonly unknown[]): AuMobile | null {
+export const mobileFromRawPayloads = (payloads: readonly unknown[]): AuMobile | null => firstNumber(payloads, parseAuMobile);
+
+/** The first number a farmer can only ring. */
+export const landlineFromRawPayloads = (payloads: readonly unknown[]): AuLandline | null => firstNumber(payloads, parseAuLandline);
+
+function firstNumber<T>(payloads: readonly unknown[], parse: (v: unknown) => T | null): T | null {
   for (const payload of payloads) {
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) continue;
     for (const key of PHONE_KEYS) {
-      const mobile = parseAuMobile((payload as Record<string, unknown>)[key]);
-      if (mobile) return mobile;
+      const number = parse((payload as Record<string, unknown>)[key]);
+      if (number) return number;
     }
   }
   return null;

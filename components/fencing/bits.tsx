@@ -4,7 +4,8 @@
 // copy button and the photo picker. All work one-handed on a phone.
 import { useRef, useState } from "react";
 import { SKILL_OPTIONS, TRAVEL_OPTIONS } from "@/lib/fencers";
-import { MAX_FENCER_PHOTOS } from "@/lib/fencing-job-intake";
+import { ABOUT_MAX, MAX_FENCER_PHOTOS } from "@/lib/fencing-job-intake";
+import { FENCING_WORK, WORK_TYPES } from "@/lib/work-types";
 import { shrinkPhoto } from "@/lib/shrink-photo";
 
 export const inputClass = "mt-1 block min-h-14 w-full rounded-xl border border-neutral-400 bg-white px-4 text-xl";
@@ -87,6 +88,44 @@ export const SkillChoices = ({ chosen, error }: { chosen?: readonly string[]; er
   />
 );
 
+/** Every kind of work they do, then the kinds of fence if fencing is one. */
+export function WorkAndSkills({ work, skills, errors }: { work: readonly string[]; skills?: readonly string[]; errors: Record<string, string> }) {
+  const [picked, setPicked] = useState<readonly string[]>(work);
+  return (
+    <>
+      <Choices
+        title="What work do you do?"
+        name="work"
+        type="checkbox"
+        options={WORK_TYPES.map((w) => ({ value: w.slug, label: w.label }))}
+        chosen={work}
+        onPick={(v) => setPicked((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]))}
+        error={errors.work}
+      />
+      {picked.includes(FENCING_WORK) && <SkillChoices chosen={skills} error={errors.skills} />}
+    </>
+  );
+}
+
+export const AboutBox = ({ value, error }: { value?: string | null; error?: string }) => (
+  <div>
+    <Label htmlFor="about">
+      Tickets, gear or experience <span className="font-normal text-neutral-600">(you can skip this)</span>
+    </Label>
+    <textarea
+      id="about"
+      name="about"
+      rows={3}
+      maxLength={ABOUT_MAX}
+      defaultValue={value ?? ""}
+      placeholder="Own ute and dogs, HR licence, ten years on headers."
+      aria-describedby="about-problem"
+      className={`${inputClass} py-3`}
+    />
+    <Problem id="about-problem">{error}</Problem>
+  </div>
+);
+
 export const TravelChoices = ({ chosen, error }: { chosen?: number | null; error?: string }) => (
   <Choices
     title="How far will you go for a job?"
@@ -163,7 +202,7 @@ export function usePhotos() {
   };
 }
 
-export function PhotoPicker({ picker, error, title = "Photos of your fences" }: { picker: ReturnType<typeof usePhotos>; error?: string; title?: string }) {
+export function PhotoPicker({ picker, error, title = "Photos of your work" }: { picker: ReturnType<typeof usePhotos>; error?: string; title?: string }) {
   return (
     <fieldset>
       <legend className="text-lg font-bold text-neutral-900">
@@ -220,7 +259,7 @@ export function Trap() {
 }
 
 /** Counts a step without holding anyone up, even as another app opens. */
-export function countStep(step: { step: "started" } | { step: "texted"; token: string; rank: number }) {
+export function countStep(step: { step: "started" } | { step: "texted" | "called"; token: string; rank: number }) {
   const body = JSON.stringify(step);
   try {
     if (navigator.sendBeacon?.("/api/fencing-job/step", new Blob([body], { type: "application/json" }))) return;

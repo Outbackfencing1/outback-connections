@@ -66,3 +66,20 @@ export function phoneKey(input: unknown): string | null {
   if (d.length < 6 || d.length > 12) return null;
   return d;
 }
+
+export type AuLandline = { display: string; e164: string; national: string };
+
+/**
+ * A number a farmer can ring but not text: a landline, or a 1300, 1800 or 13
+ * number. Null for a mobile and for anything we can't be sure of.
+ */
+export function parseAuLandline(input: unknown): AuLandline | null {
+  if (typeof input !== "string" || input.length > 30 || !/^[0-9+()\-.\s]+$/.test(input.trim())) return null;
+  const n = phoneKey(input);
+  if (!n) return null;
+  if (/^0[2378]\d{8}$/.test(n)) {
+    return { national: n, display: `(${n.slice(0, 2)}) ${n.slice(2, 6)} ${n.slice(6)}`, e164: `+61${n.slice(1)}` };
+  }
+  if (/^1[38]00\d{6}$/.test(n)) return { national: n, display: `${n.slice(0, 4)} ${n.slice(4, 7)} ${n.slice(7)}`, e164: n };
+  return null;
+}

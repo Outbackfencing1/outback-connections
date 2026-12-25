@@ -1,13 +1,11 @@
 // /post/fencing-job: post a fencing job with no account and no sign-in. Until
 // the database step has been run it sends people to the existing request form.
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { askedFencer, fencingTablesReady, jobByFarmerToken } from "@/lib/fencing-job-server";
-import { capital, jobWork, placeOf } from "@/lib/job-messages";
-import { myJobTokens } from "@/lib/job-cookie";
-import { requestFormHref } from "@/lib/job-form";
+import MyJobs from "@/components/fencing/MyJobs";
+import { askedFencer, fencingTablesReady } from "@/lib/fencing-job-server";
+import { postWorkHref, requestFormHref } from "@/lib/job-form";
+import { isFencingWork } from "@/lib/work-types";
 import { isPracticeMode } from "@/lib/practice-mode";
-import { createAdminClient } from "@/lib/supabase/admin";
 import JobForm from "./JobForm";
 
 export const metadata = {
@@ -15,34 +13,6 @@ export const metadata = {
   description: "Say what fence you need and where, and see the best three fencers for it. Free, no sign-in.",
 };
 export const dynamic = "force-dynamic";
-
-/** Jobs posted from this phone, so a farmer can get back to one. */
-async function MyJobs() {
-  const tokens = isPracticeMode() ? [] : await myJobTokens();
-  const admin = tokens.length > 0 ? createAdminClient() : null;
-  if (!admin) return null;
-  const jobs = (await Promise.all(tokens.map((t) => jobByFarmerToken(admin, t)))).filter((j) => j !== null);
-  if (jobs.length === 0) return null;
-  return (
-    <section aria-labelledby="my-jobs" className="mt-5 rounded-2xl border border-green-200 bg-green-50 p-4">
-      <h2 id="my-jobs" className="text-lg font-bold text-neutral-900">
-        Jobs you&apos;ve posted
-      </h2>
-      <ul className="mt-1 divide-y divide-green-200">
-        {jobs.map((j) => (
-          <li key={j.id}>
-            <Link href={`/j/${j.farmer_token}`} className="flex min-h-12 items-center justify-between gap-3 py-2 text-base">
-              <span>
-                {capital(jobWork(j))}, {placeOf(j.postcode)}
-              </span>
-              <span className="shrink-0 font-semibold text-green-800 underline">{j.outcome === "done" ? "Done ✓" : "How did it go?"}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 export default async function PostFencingJobPage({
   searchParams,
@@ -54,6 +24,7 @@ export default async function PostFencingJobPage({
   const postcode = typeof raw === "string" && /^\d{4}$/.test(raw) ? raw : "";
   // They came from one fencer's page: ask that one first.
   const wanted = await askedFencer(query.for);
+  if (wanted && !isFencingWork(wanted.work)) redirect(postWorkHref({ for: wanted.slug, postcode }));
   if (!(await fencingTablesReady())) redirect(requestFormHref(postcode));
   return (
     <div className="mx-auto max-w-xl px-4 py-6 sm:py-10">

@@ -2,9 +2,10 @@
 // has been run it sends people to the existing "add your business" form.
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { fencingTablesReady } from "@/lib/fencing-job-server";
+import { workTablesReady } from "@/lib/fencing-job-server";
 import { isPracticeMode } from "@/lib/practice-mode";
-import FencerForm from "./FencerForm";
+import WorkerForm from "@/app/post/worker/WorkerForm";
+import { FENCING_WORK } from "@/lib/work-types";
 
 export const metadata = {
   title: "Do you build fences? Add yourself — Outback Connections",
@@ -13,7 +14,7 @@ export const metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function AddFencerPage() {
-  if (!(await fencingTablesReady())) redirect("/post/service/offering");
+  if (!(await workTablesReady())) redirect("/post/service/offering");
   return (
     <div className="mx-auto max-w-xl px-4 py-6 sm:py-10">
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Do you build fences? Add yourself</h1>
@@ -27,7 +28,7 @@ export default async function AddFencerPage() {
         <p className="mt-3 text-base">This form needs JavaScript. You can email help@outbackconnections.com.au instead.</p>
       </noscript>
       <div className="mt-5">
-        <FencerForm />
+        <WorkerForm work={[FENCING_WORK]} />
       </div>
       <p className="mt-6 text-base text-neutral-700">
         Want it taken down later? Email help@outbackconnections.com.au. See{" "}

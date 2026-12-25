@@ -5,6 +5,7 @@
 import { AU_MOBILE_ERROR, parseAuMobile, type AuMobile } from "@/lib/au-mobile";
 import { isSkill, TRAVEL_OPTIONS } from "@/lib/fencers";
 import type { FenceTimingSlug, FenceTypeSlug } from "@/lib/fencing-job";
+import { FENCING_WORK, isFencingWork, isWork, type WorkSlug } from "@/lib/work-types";
 
 export const NOT_SURE = "not_sure";
 
@@ -55,6 +56,10 @@ export const timingPhrase = (slug: string): string =>
   TIMING_CHOICES.find((c) => c.slug === slug)?.phrase ?? "no rush";
 
 export type JobPost = {
+  work: WorkSlug;
+  /** What needs doing, in the farmer's words. Null for fencing. */
+  notes: string | null;
+  /** The kind of fence. Null when they aren't sure, and for any other work. */
   skill: FenceTypeSlug | null;
   postcode: string;
   /** Null when they aren't sure. */
@@ -87,8 +92,75 @@ export function checkJobPost(input: {
   return {
     ok: true,
     honeypot: t(input.website) !== "",
-    value: { skill: isSkill(skill) ? skill : null, postcode, metres, timing },
+    value: { work: FENCING_WORK, notes: null, skill: isSkill(skill) ? skill : null, postcode, metres, timing },
   };
+}
+
+export const NOTES_MAX = 300;
+
+/** Any other rural job: what needs doing, where and when. */
+export function checkWorkPost(input: {
+  work?: unknown;
+  notes?: unknown;
+  postcode?: unknown;
+  timing?: unknown;
+  website?: unknown;
+}): JobPostCheck {
+  const errors: Errors = {};
+  const work = t(input.work);
+  const notes = t(input.notes).replace(/\s+/g, " ");
+  const postcode = t(input.postcode);
+  const timing = TIMING_CHOICES.find((c) => c.slug === t(input.timing))?.slug;
+  if (!isWork(work) || isFencingWork(work)) errors._ = "Pick the kind of work first.";
+  if (notes.length < 8) errors.notes = "Say what needs doing in a few words.";
+  else if (notes.length > NOTES_MAX) errors.notes = `Keep it under ${NOTES_MAX} letters.`;
+  else if (LINK.test(notes)) errors.notes = "Leave out web links.";
+  if (!/^[0-9]{4}$/.test(postcode)) errors.postcode = "Enter the 4-digit postcode of the job.";
+  if (!timing) errors.timing = "Pick when you'd like it done.";
+  if (Object.keys(errors).length > 0 || !timing || !isWork(work)) return { ok: false, errors };
+  return { ok: true, honeypot: t(input.website) !== "", value: { work, notes, skill: null, postcode, metres: null, timing } };
+}
+
+/** Whatever was posted, from a form or a draft preview's address. */
+export const checkAnyPost = (get: (name: string) => unknown): JobPostCheck => {
+  const work = t(get("work")) || FENCING_WORK;
+  const common = { postcode: get("postcode"), timing: get("timing"), website: get("website") };
+  return isFencingWork(work)
+    ? checkJobPost({ ...common, skill: get("skill"), metres: get("metres") })
+    : checkWorkPost({ ...common, work, notes: get("notes") });
+};
+
+// ------------------------------------------------------------- the jobs board
+
+export type BoardAsk = { name: string; mobile: AuMobile };
+
+/** The farmer puts the job on the board: a first name and a mobile. */
+export function checkBoard(input: { name?: unknown; mobile?: unknown; consent?: unknown }): Checked<BoardAsk> {
+  const errors: Errors = {};
+  const name = t(input.name);
+  const mobile = parseAuMobile(input.mobile);
+  const bad = nameProblem(name, "Your first name is plenty.");
+  if (bad) errors.name = bad;
+  if (!mobile) errors.mobile = AU_MOBILE_ERROR;
+  if (t(input.consent) !== "yes") errors.consent = "Tick the box so people who can do it can reach you.";
+  if (Object.keys(errors).length > 0 || !mobile) return { ok: false, errors };
+  return { ok: true, value: { name, mobile } };
+}
+
+// ------------------------------------------------------------------- a rating
+
+export type Rating = { stars: number; words: string | null };
+export const RATING_WORDS_MAX = 300;
+
+/** Optional. No stars means no rating, whatever else is there. */
+export function checkRating(input: { stars?: unknown; words?: unknown }): Checked<Rating | null> {
+  if (!t(input.stars)) return { ok: true, value: null };
+  const stars = Number(t(input.stars));
+  const words = t(input.words).replace(/\s+/g, " ");
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return { ok: false, errors: { stars: "Pick one to five." } };
+  if (words.length > RATING_WORDS_MAX) return { ok: false, errors: { words: `Keep it under ${RATING_WORDS_MAX} letters.` } };
+  if (LINK.test(words)) return { ok: false, errors: { words: "Leave out web links." } };
+  return { ok: true, value: { stars, words: words || null } };
 }
 
 // ------------------------------------------------------------ the fencer's answer
@@ -154,7 +226,7 @@ export const SOMEONE_ELSE = "someone_else";
 
 export type OutcomeAnswer = {
   outcome: JobOutcome;
-  /** Which of the three did it; null for someone else, or not done. */
+  /** Which of the people shown did it; null for someone else, or not done. */
   rank: number | null;
   metres: number | null;
   cost: number | null;
@@ -172,7 +244,7 @@ export function checkOutcome(input: {
   if (outcome !== "done") return { ok: true, value: { outcome, rank: null, metres: null, cost: null } };
   const errors: Errors = {};
   const who = t(input.who);
-  if (who !== SOMEONE_ELSE && !/^[123]$/.test(who)) errors.who = "Pick who did it.";
+  if (who !== SOMEONE_ELSE && !/^[1-8]$/.test(who)) errors.who = "Pick who did it.";
   const metres = t(input.metres) ? parseMetres(input.metres) : null;
   const cost = t(input.cost) ? parseCost(input.cost) : null;
   if (t(input.metres) && metres === null) errors.metres = METRES_ERROR;
@@ -217,16 +289,35 @@ export function checkMaterials(input: {
 
 export const MAX_FENCER_PHOTOS = 6;
 
-export type FencerDetails = { skills: FenceTypeSlug[]; travel_km: number };
+/** Kinds of work one person can list. */
+export const MAX_WORK = 5;
+export const ABOUT_MAX = 300;
 
-export function checkDetails(input: { skills?: unknown[]; travel_km?: unknown }): Checked<FencerDetails> {
+export type FencerDetails = {
+  work: WorkSlug[];
+  /** Kinds of fence. Only when they do fencing. */
+  skills: FenceTypeSlug[];
+  travel_km: number;
+  /** Tickets, gear, experience: their own words. */
+  about: string | null;
+};
+
+/** With no `work` given it's a fencer: the forms on a fencing job don't ask. */
+export function checkDetails(input: { work?: unknown[]; skills?: unknown[]; travel_km?: unknown; about?: unknown }): Checked<FencerDetails> {
   const errors: Errors = {};
-  const skills = [...new Set((input.skills ?? []).filter(isSkill))];
+  const work = input.work === undefined ? [FENCING_WORK as WorkSlug] : [...new Set(input.work.filter(isWork))];
+  const fences = work.includes(FENCING_WORK);
+  const skills = fences ? [...new Set((input.skills ?? []).filter(isSkill))] : [];
   const travel = Number(t(input.travel_km));
-  if (skills.length === 0) errors.skills = "Tick at least one.";
+  const about = t(input.about).replace(/\s+/g, " ");
+  if (work.length === 0) errors.work = "Tick what you do.";
+  else if (work.length > MAX_WORK) errors.work = `Pick your main ${MAX_WORK}.`;
+  if (fences && skills.length === 0) errors.skills = "Tick at least one.";
   if (!(TRAVEL_OPTIONS as readonly number[]).includes(travel)) errors.travel_km = "Pick how far you'll go.";
+  if (about.length > ABOUT_MAX) errors.about = `Keep it under ${ABOUT_MAX} letters.`;
+  else if (LINK.test(about)) errors.about = "Leave out web links.";
   if (Object.keys(errors).length > 0) return { ok: false, errors };
-  return { ok: true, value: { skills, travel_km: travel } };
+  return { ok: true, value: { work, skills, travel_km: travel, about: about || null } };
 }
 
 export type NewFencer = FencerDetails & { name: string; postcode: string; mobile: AuMobile };
@@ -235,9 +326,11 @@ export type NewFencerCheck = { ok: true; value: NewFencer; honeypot: boolean } |
 
 export function checkNewFencer(input: {
   name?: unknown;
+  work?: unknown[];
   skills?: unknown[];
   postcode?: unknown;
   travel_km?: unknown;
+  about?: unknown;
   mobile?: unknown;
   consent?: unknown;
   website?: unknown;
