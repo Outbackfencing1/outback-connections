@@ -4,7 +4,6 @@
 // or taking the number off, happens straight away; a person then looks at it on
 // /dashboard/admin/listed-numbers and can put it back. Only pages nobody has
 // claimed can be changed from here.
-import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { isMissingTable } from "@/lib/db-errors";
 import { escapeHtml, NOTIFICATION_TO, sendEmail } from "@/lib/email";
@@ -40,9 +39,10 @@ export async function sendFix(slug: string, fd: FormData): Promise<FixResult> {
 
   const { data: listing } = await admin
     .from("listings")
-    .select("id, title, slug, business_id")
+    .select("id, title")
     .eq("slug", slug)
-    .eq("status", "active")
+    // A page that has run out can still be opened, so it can still be removed.
+    .in("status", ["active", "expired"])
     .eq("data_source", "scraped")
     .is("user_id", null)
     .maybeSingle();
@@ -58,30 +58,21 @@ export async function sendFix(slug: string, fd: FormData): Promise<FixResult> {
     if ((count ?? 0) >= PER_DAY) return no(`That's a few in one day. Email ${HELP} and we'll sort the rest.`);
   }
   // Written down first: nothing comes off the site without a record of who asked.
-  const { error } = await admin.from("listing_fix_requests").insert({ listing_id: listing.id, ...ask, ip });
-  if (error) {
-    if (!isMissingTable(error)) console.error("[fix] not saved:", error.message);
+  const { data: request, error } = await admin.from("listing_fix_requests").insert({ listing_id: listing.id, ...ask, ip }).select("id").single();
+  if (error || !request) {
+    if (!isMissingTable(error)) console.error("[fix] not saved:", error?.message);
     return no(TROUBLE);
   }
-
-  if (ask.kind !== "fix" && listing.business_id) {
-    const { error: numberError } = await admin
-      .from("published_contacts")
-      .update({ shown: false, removed_at: new Date().toISOString() })
-      .eq("business_id", listing.business_id);
-    if (numberError) {
-      console.error("[fix] number not hidden:", numberError.message);
-      if (ask.kind === "hide_number") return no(TROUBLE);
-    }
-  }
-  if (ask.kind === "take_down") {
-    const { error: downError } = await admin.from("listings").update({ status: "pending_review" }).eq("id", listing.id).is("user_id", null);
-    if (downError) {
-      console.error("[fix] not taken down:", downError.message);
+  // Their page, the business behind it and the number, in one step we can undo.
+  // No revalidatePath: it would redraw this form as "not found" before they
+  // read that it worked, and the pages are never cached.
+  if (ask.kind !== "fix") {
+    const { data: applied, error: applyError } = await admin.rpc("apply_fix_request", { p_id: request.id });
+    if (applyError || applied !== true) {
+      console.error("[fix] not applied:", applyError?.message ?? request.id);
       return no(TROUBLE);
     }
   }
-  revalidatePath(`/services/listing/${listing.slug}`);
 
   const text = [
     `${FIX_KINDS.find((k) => k.value === ask.kind)?.label}: ${listing.title}`,

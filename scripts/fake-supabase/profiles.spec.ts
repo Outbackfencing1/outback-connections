@@ -99,6 +99,8 @@ test("the business takes its number off, then its page, with no account", async 
   expect(now.listing_fix_requests.map((r) => r.kind)).toEqual(["hide_number", "take_down"]);
   expect(now.published_contacts[0]).toMatchObject({ shown: false });
   expect(now.published_contacts[0].removed_at).toBeTruthy();
+  // Off the People list and its own profile page too, not only the listing.
+  expect(now.businesses.find((b) => b.id === business(2))!.status).toBe("hidden");
 });
 
 test("nobody can take down a page its owner runs, or a district in one go", async ({ page }) => {
@@ -125,9 +127,15 @@ test("our team sees the request and can put the page back or leave it down", asy
   await expect(page.getByText("The page is already hidden.")).toBeVisible();
   await expect(page.getByRole("button", { name: /to everyone/ })).toHaveCount(0);
   await noSideways(page);
+  // Newest first: the page, then the number. Both can be put back.
+  await page.getByRole("button", { name: "Put it back" }).first().click();
+  await expect(page.getByRole("button", { name: "Put it back" })).toHaveCount(1);
   await page.getByRole("button", { name: "Put it back" }).click();
   await expect(page.getByRole("button", { name: "Put it back" })).toHaveCount(0);
-  expect((await db()).listings.find((l) => l.id === listing(2))!.status).toBe("active");
+  const now = await db();
+  expect(now.listings.find((l) => l.id === listing(2))!.status).toBe("active");
+  expect(now.businesses.find((b) => b.id === business(2))!.status).toBe("active");
+  expect(now.published_contacts[0]).toMatchObject({ shown: true, removed_at: null });
 });
 
 let link = "";

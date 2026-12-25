@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { getStaffAccess } from "@/lib/staff-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { checkTheirSite } from "@/lib/published-contact-check";
-import { candidates } from "@/lib/published-contact-store";
+import { candidates, due } from "@/lib/published-contact-store";
 
 const PAGE = "/dashboard/admin/listed-numbers";
 const AT_ONCE = 10;
@@ -25,7 +25,7 @@ export async function checkNextSites(): Promise<void> {
   if (!g) return;
   const list = await candidates(g.admin);
   if (!list) return;
-  const next = list.rows.filter((r) => !r.checked).slice(0, AT_ONCE);
+  const next = list.rows.filter(due).slice(0, AT_ONCE);
   await Promise.all(
     next.map(async (r) => {
       const found = await checkTheirSite(r.site, r.phone);
@@ -79,25 +79,26 @@ export async function settleRequest(fd: FormData): Promise<void> {
   const id = fd.get("id");
   const what = fd.get("what");
   if (!g || !isId(id)) return;
-  const { data: req } = await g.admin.from("listing_fix_requests").select("listing_id, kind").eq("id", id).maybeSingle();
+  const { data: req } = await g.admin.from("listing_fix_requests").select("kind, undo, listing:listings(business_id, user_id)").eq("id", id).is("settled_at", null).maybeSingle();
   if (!req) return;
-  const { data: l } = await g.admin.from("listings").select("id, business_id, status, user_id").eq("id", req.listing_id).maybeSingle();
-  if (l && !l.user_id && req.kind === "take_down") {
-    if (what === "leave_down") {
-      // The import skips a business marked this way, so it never comes back.
-      if (l.business_id) {
-        const { error } = await g.admin
-          .from("business_outreach")
-          .upsert({ business_id: l.business_id, outreach_status: "do_not_contact", next_follow_up_at: null, updated_by: g.userId }, { onConflict: "business_id" });
-        if (error) return console.error("[fix] not marked:", error.message);
-      }
-      const { error } = await g.admin.from("listings").update({ status: "deleted_by_admin" }).eq("id", l.id);
-      if (error) return console.error("[fix] not taken down:", error.message);
-    } else if (what === "put_back" && l.status === "pending_review") {
-      const { error } = await g.admin.from("listings").update({ status: "active" }).eq("id", l.id);
-      if (error) return console.error("[fix] not put back:", error.message);
-    } else return;
+  if (what === "put_back") {
+    const { data: undone, error } = await g.admin.rpc("undo_fix_request", { p_id: id });
+    if (error || undone !== true) return console.error("[fix] not put back:", error?.message ?? id);
+    return revalidatePath(PAGE);
   }
+  const l = [req.listing].flat()[0] as { business_id: string | null; user_id: string | null } | undefined;
+  if (req.kind === "take_down" && what === "leave_down" && l && !l.user_id) {
+    // The import skips a business marked this way, so it never comes back.
+    if (l.business_id) {
+      const { error } = await g.admin
+        .from("business_outreach")
+        .upsert({ business_id: l.business_id, outreach_status: "do_not_contact", next_follow_up_at: null, updated_by: g.userId }, { onConflict: "business_id" });
+      if (error) return console.error("[fix] not marked:", error.message);
+    }
+    const pages = ((req.undo as { listings?: { id: string }[] } | null)?.listings ?? []).map((p) => p.id);
+    const { error } = await g.admin.from("listings").update({ status: "deleted_by_admin" }).in("id", pages).eq("status", "pending_review").is("user_id", null);
+    if (error) return console.error("[fix] not taken down:", error.message);
+  } else if (what !== "done" || req.kind === "take_down") return;
   await g.admin.from("listing_fix_requests").update({ settled_at: new Date().toISOString() }).eq("id", id);
   revalidatePath(PAGE);
 }

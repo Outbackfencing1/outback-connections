@@ -29,7 +29,7 @@ export default async function Header() {
         <div className="flex items-center justify-between gap-3 max-[350px]:gap-2">
           <Link
             href="/"
-            className="w-min shrink-0 py-1 text-base font-extrabold leading-[1.1] text-green-800 max-[350px]:text-sm sm:w-auto sm:text-lg"
+            className="w-min shrink-0 py-1 text-base font-extrabold leading-[1.1] text-green-800 max-[350px]:text-sm max-[350px]:leading-[1.1] sm:w-auto sm:text-lg"
           >
             Outback Connections
           </Link>

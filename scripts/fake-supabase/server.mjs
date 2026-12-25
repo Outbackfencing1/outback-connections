@@ -3,7 +3,7 @@
 // Persona tokens are "persona:<name>" inside an unsigned JWT; /auth/v1/user
 // answers for them, /rest/v1 answers from the fixtures below.
 import http from "node:http";
-import { db, PRIVATE, reset, rest, setWorkDays } from "./store.mjs";
+import { applyFix, db, PRIVATE, reset, rest, setWorkDays, undoFix } from "./store.mjs";
 
 export { PRIVATE };
 
@@ -415,6 +415,8 @@ export function start(port) {
         p.postcode.startsWith(find) || `${p.suburb}|${p.name}`.toLowerCase().includes(find)
       ));
     }
+    const fix = { "/rest/v1/rpc/apply_fix_request": applyFix, "/rest/v1/rpc/undo_fix_request": undoFix }[url.pathname];
+    if (fix) return isService ? send(res, 200, fix(json)) : send(res, 401, { code: "42501", message: "permission denied" });
     if (url.pathname === "/rest/v1/rpc/set_work_days") {
       return isService ? send(res, 200, setWorkDays(json)) : send(res, 401, { code: "42501", message: "permission denied" });
     }

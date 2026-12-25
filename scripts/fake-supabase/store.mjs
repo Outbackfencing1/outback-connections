@@ -128,7 +128,7 @@ const COLUMNS = {
   work_calendars: "listing_id booked_days updated_at",
   work_calendar_links: "listing_id token created_at",
   published_contacts: "business_id result phone page_url checked_at shown removed_at",
-  listing_fix_requests: "id created_at listing_id kind message reply_to ip settled_at",
+  listing_fix_requests: "id created_at listing_id kind message reply_to ip undo settled_at",
   confirmed_fencers: "listing_id confirmed_on confirmed_how skills base_postcode travel_km public_phone photo_urls jobs_done last_active_on created_at updated_at",
   fencer_private: "listing_id stopped_at waiting added_ip user_agent created_at updated_at",
   fencer_photos: "id listing_id path url status created_at",
@@ -140,7 +140,7 @@ const COLUMNS = {
 const columns = (t) => (COLUMNS[t] ? new Set(COLUMNS[t].split(" ")) : null);
 
 const DEFAULTS = {
-  listing_fix_requests: () => ({ id: randomUUID(), created_at: new Date().toISOString(), settled_at: null }),
+  listing_fix_requests: () => ({ id: randomUUID(), created_at: new Date().toISOString(), undo: null, settled_at: null }),
   published_contacts: () => ({ shown: false, removed_at: null }),
   fencing_jobs: () => ({
     id: randomUUID(), reference: `JOB-T${Math.random().toString(36).slice(2, 9).toUpperCase()}`, created_at: new Date().toISOString(),
@@ -278,6 +278,38 @@ export function setWorkDays({ p_token, p_days, p_booked }) {
   row.booked_days = (p_booked ? [...new Set([...row.booked_days, ...p_days])] : row.booked_days.filter((d) => !p_days.includes(d))).sort();
   row.updated_at = new Date().toISOString();
   return [row];
+}
+
+/** apply_fix_request() and undo_fix_request() from the draft SQL, near enough. */
+export function applyFix({ p_id }) {
+  const q = db.listing_fix_requests.find((r) => r.id === p_id && !r.undo && !r.settled_at);
+  const l = q && db.listings.find((r) => r.id === q.listing_id && r.data_source === "scraped" && !r.user_id);
+  if (!l || q.kind === "fix") return false;
+  q.undo = {};
+  const c = db.published_contacts.find((r) => r.business_id === l.business_id);
+  if (c) {
+    q.undo.number = { shown: c.shown, removed_at: c.removed_at };
+    Object.assign(c, { shown: false, removed_at: new Date().toISOString() });
+  }
+  if (q.kind === "take_down") {
+    const pages = db.listings.filter((r) => r.business_id === l.business_id && ["active", "expired"].includes(r.status));
+    q.undo.listings = pages.map((r) => ({ id: r.id, status: r.status }));
+    for (const r of pages) r.status = "pending_review";
+    const b = db.businesses.find((r) => r.id === l.business_id);
+    q.undo.business = b?.status === "active";
+    if (b) b.status = "hidden";
+  }
+  return true;
+}
+export function undoFix({ p_id }) {
+  const q = db.listing_fix_requests.find((r) => r.id === p_id && r.undo && !r.settled_at);
+  if (!q) return false;
+  const l = db.listings.find((r) => r.id === q.listing_id);
+  if (q.undo.number) Object.assign(db.published_contacts.find((r) => r.business_id === l.business_id), q.undo.number);
+  for (const p of q.undo.listings ?? []) db.listings.find((r) => r.id === p.id).status = p.status;
+  if (q.undo.business) db.businesses.find((r) => r.id === l.business_id).status = "active";
+  q.settled_at = new Date().toISOString();
+  return true;
 }
 
 /** Answers one /rest/v1/<table> call, or null when the table isn't kept here. */

@@ -1,6 +1,7 @@
 // /fix/<slug>: a business fixes or removes a page we made for it. No account.
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { confirmedFor } from "@/lib/fencer-store";
 import { isPracticeMode } from "@/lib/practice-mode";
 import { publishedContactFor } from "@/lib/published-contact-store";
 import { sampleNamed } from "@/lib/sample-fencers";
@@ -19,15 +20,16 @@ export default async function FixPage({ params }: { params: Promise<{ slug: stri
     const supabase = createClient();
     const { data } = await supabase
       .from("listings")
-      .select("title, business_id")
+      .select("id, title, business_id")
       .eq("slug", slug)
-      .eq("status", "active")
+      .in("status", ["active", "expired"])
       .eq("data_source", "scraped")
       .is("user_id", null)
       .maybeSingle();
     if (!data) notFound();
     title = data.title as string;
-    hasNumber = !!(await publishedContactFor(supabase, data.business_id));
+    const [theirs, ticked] = await Promise.all([publishedContactFor(supabase, data.business_id), confirmedFor(supabase, data.id)]);
+    hasNumber = !!theirs || !!ticked?.public_phone;
   }
   return (
     <div className="mx-auto max-w-xl px-4 py-6 sm:py-10">

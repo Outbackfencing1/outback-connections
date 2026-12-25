@@ -3,8 +3,12 @@
 // start it, ten sites at a time. It reads the home page and at most three
 // contact pages, and says who we are.
 import "server-only";
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { lookup } from "node:dns";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { isIP, type LookupFunction } from "node:net";
+import type { Readable } from "node:stream";
+import { createBrotliDecompress, createGunzip } from "node:zlib";
 import { contactLinks, couldBeTheirOwnSite, hostOf, phoneOnPage, plainPhone } from "@/lib/published-contact";
 
 const AGENT = "OutbackConnections contact check (https://www.outbackconnections.com.au/about)";
@@ -29,41 +33,74 @@ export function isPublicAddress(ip: string): boolean {
   return isIP(ip) === 6 && /^[23]/.test(ip) && !/^2002:/i.test(ip) && !/^64:ff9b:/i.test(ip);
 }
 
-async function safeHost(host: string): Promise<boolean> {
-  if (isIP(host) || !host.includes(".")) return false;
-  try {
-    const all = await lookup(host, { all: true });
-    return all.length > 0 && all.every((a) => isPublicAddress(a.address));
-  } catch {
-    return false;
-  }
+/**
+ * Looks a name up once and connects to exactly that answer, so a website can't
+ * give a public address to the check and a private one to the connection.
+ */
+export const publicLookup: LookupFunction = (host, options, done) => {
+  lookup(host, { ...options, all: true }, (error, found) => {
+    if (error) return done(error, "", 0);
+    if (!found.length || !found.every((a) => isPublicAddress(a.address))) return done(new Error("not a public address"), "", 0);
+    if (options.all) (done as unknown as (e: null, a: typeof found) => void)(null, found);
+    else done(null, found[0].address, found[0].family);
+  });
+};
+
+function open(u: URL): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    const send = u.protocol === "https:" ? httpsRequest : httpRequest;
+    const req = send(
+      u,
+      {
+        lookup: publicLookup,
+        // A fresh connection each time: a kept one would skip the lookup above.
+        agent: false,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: { "user-agent": AGENT, accept: "text/html", "accept-encoding": "gzip, br" },
+      },
+      resolve
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+function unpacked(res: IncomingMessage): Readable | null {
+  const how = res.headers["content-encoding"] ?? "identity";
+  if (how === "identity") return res;
+  if (how !== "gzip" && how !== "br") return null;
+  const out = how === "gzip" ? createGunzip() : createBrotliDecompress();
+  res.on("error", (e) => out.destroy(e));
+  return res.pipe(out);
 }
 
 async function readPage(start: string): Promise<{ html: string; url: string } | null> {
   let url = start;
   for (let hop = 0; hop < 4; hop++) {
     const u = new URL(url);
-    if (!/^https?:$/.test(u.protocol) || (u.port && !["80", "443"].includes(u.port)) || !(await safeHost(u.hostname))) return null;
-    const res = await fetch(url, {
-      redirect: "manual",
-      headers: { "user-agent": AGENT, accept: "text/html" },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: "no-store",
-    });
-    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-    if (next) {
-      await res.body?.cancel();
-      url = new URL(next, url).href;
+    // A bare IP address never goes through the lookup, so it's refused here.
+    const host = u.hostname.replace(/^\[|\]$/g, "");
+    if (!/^https?:$/.test(u.protocol) || (u.port && !["80", "443"].includes(u.port)) || isIP(host) || !host.includes(".")) return null;
+    const res = await open(u);
+    const status = res.statusCode ?? 0;
+    if (status >= 300 && status < 400 && res.headers.location) {
+      res.destroy();
+      url = new URL(res.headers.location, url).href;
       continue;
     }
-    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html") || !res.body) return null;
-    const chunks: Uint8Array[] = [];
+    const body = status === 200 && (res.headers["content-type"] ?? "").includes("html") ? unpacked(res) : null;
+    if (!body) {
+      res.destroy();
+      return null;
+    }
+    const chunks: Buffer[] = [];
     let size = 0;
-    for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) {
+    for await (const c of body as AsyncIterable<Buffer>) {
       size += c.length;
       if (size > MAX_BYTES) break;
       chunks.push(c);
     }
+    res.destroy();
     return { html: Buffer.concat(chunks).toString("utf8"), url };
   }
   return null;

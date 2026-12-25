@@ -21,7 +21,8 @@ calendar so they can easily say when they're booked or available.
   form with them first, and the farmer texts them. Before, it only reached our own queue. Everyone
   else still gets the old form, which our team has to pass on by hand.
 - **Fix or remove** (`/fix/<slug>`): no account. Taking a number or page down works straight away, up
-  to three a day per connection; staff can put it back.
+  to three a day per connection, and hides the business from the People list too. Staff can put back
+  exactly what was there (`apply_fix_request()` and `undo_fix_request()`).
 - **Calendar** (`/c/<token>`): the owner taps a day or a week. No sign-in on that link. Farmers see
   "Next free: week of ...". After 30 days without a touch it says to ask instead. It also moves
   someone who is free soon up the best three, and someone booked for eight weeks down.
