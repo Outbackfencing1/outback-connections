@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { csvToObjects } from "@/lib/csv";
+import RuralFile from "./RuralFile";
 import { buildDirectoryRecord, csvRowToInput } from "@/lib/directory-records";
 import {
   previewImport,
@@ -75,6 +76,15 @@ export default function ImportPreviewForm() {
 
   return (
     <div className="mt-6">
+      <RuralFile
+        onUse={(records) => {
+          setJson(JSON.stringify(records, null, 2));
+          setCsvNotes([]);
+          setPreview(null);
+          setCommitted(null);
+          setError(null);
+        }}
+      />
       <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
         <label className="block text-sm font-medium text-neutral-800">
           Or load a spreadsheet (CSV)
