@@ -14,11 +14,16 @@ import {
   itemListJsonLd,
   socialMeta,
 } from "@/lib/seo";
-import { regionCounts, regionsForPostcodes, regionSlug } from "@/lib/regions";
+import { getRegionBySlug, regionCounts, regionsForPostcodes, regionSlug } from "@/lib/regions";
 import { liveListingCount } from "@/lib/live-counts";
 import { checkPostcodeInput, postcodeFilterValue } from "@/lib/postcode-input";
 import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
+import FencingBrowse, { homeArea, type FencingArea } from "@/components/browse/FencingBrowse";
+import { FENCING_CATEGORY } from "@/lib/fencers";
+import { HOME_TOWN, knownPostcode, townFor } from "@/lib/postcode-coords";
+import { postWorkHref } from "@/lib/job-form";
+import { workForCategory } from "@/lib/work-types";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
 
 export const dynamic = "force-dynamic";
@@ -72,6 +77,28 @@ export async function generateMetadata({
   };
 }
 
+/** The postcode of a small place, from the listings based there. */
+async function listedVillage(
+  supabase: ReturnType<typeof createClient>,
+  categoryId: number | string,
+  typed: string
+): Promise<{ name: string; postcode: string } | null> {
+  if (!/^[a-z][a-z\s'-]{2,}$/i.test(typed)) return null;
+  const { data } = await supabase
+    .from("listings")
+    .select("postcode, business:businesses!inner(suburb)")
+    .eq("category_id", categoryId)
+    .eq("status", "active")
+    .is("canonical_listing_id", null)
+    .gt("expires_at", new Date().toISOString())
+    .ilike("business.suburb", typed)
+    .order("id")
+    .limit(1);
+  const row = data?.[0];
+  const business = Array.isArray(row?.business) ? row.business[0] : row?.business;
+  return row && business?.suburb ? { name: business.suburb, postcode: row.postcode } : null;
+}
+
 export default async function ServiceCategoryPage({
   params,
   searchParams,
@@ -99,6 +126,40 @@ export default async function ServiceCategoryPage({
   const postcode = postcodeFilterValue(postcodeInput);
   const direction = getStr(resolvedSearchParams, "direction").trim();
   const page = Math.max(1, parseInt(getStr(resolvedSearchParams, "page") || "1", 10) || 1);
+
+  // Fencing has its own page: confirmed fencers first, closest first.
+  if (cat.slug === FENCING_CATEGORY && direction !== "requesting") {
+    const people = humanCategory(cat.label);
+    let area: FencingArea = homeArea;
+    let heading = `${people} near ${HOME_TOWN}`;
+    let notice: string | null = null;
+    // A village we don't know by name may still be where somebody listed is based.
+    const village = postcodeInput.kind === "invalid" ? await listedVillage(supabase, cat.id, postcodeRaw) : null;
+    if (postcodeInput.kind === "invalid" && !village) {
+      notice = `Postcodes are numbers, like 2800, or type a town, like Orange. Showing fencers near ${HOME_TOWN} instead.`;
+    } else if (postcodeInput.kind === "prefix") {
+      area = { kind: "prefix", value: postcodeInput.value };
+      heading = `${people} in postcodes starting ${postcodeInput.value}`;
+    } else if (postcodeInput.kind !== "none") {
+      const typed = village?.postcode ?? postcode;
+      const town = village?.name ?? (postcodeInput.kind === "town" ? postcodeInput.townLabel : townFor(typed));
+      heading = `${people} near ${[town, typed].filter(Boolean).join(" ")}`;
+      if (knownPostcode(typed)) {
+        area = { kind: "near", postcode: typed, typed: true };
+      } else {
+        // We have no map position for it, so show its whole region.
+        const reg = (await regionsForPostcodes([typed])).get(typed);
+        const region = reg ? await getRegionBySlug(regionSlug(reg.region_name, reg.state)) : null;
+        area = region
+          ? { kind: "region", name: region.region_name, state: region.state, postcodes: region.postcodes }
+          : { kind: "prefix", value: typed };
+        if (!region) notice = `We couldn't match ${typed} to a region. Check the postcode, or pick an area below.`;
+      }
+    }
+    return (
+      <FencingBrowse cat={cat} area={area} heading={heading} postcodeRaw={postcodeRaw} notice={notice} page={page} />
+    );
+  }
 
   const nowIso = new Date().toISOString();
   const matchesPage = (first: number, last: number) => {
@@ -252,6 +313,10 @@ export default async function ServiceCategoryPage({
         })
       : null;
 
+  // A thin category still gets the job in front of people: the form looks wider
+  // than this page and offers the jobs board.
+  const jobHref = postWorkHref({ work: workForCategory(cat.slug), postcode: /^\d{4}$/.test(postcode) ? postcode : null });
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
       <JsonLd data={[breadcrumb, itemList]} />
@@ -266,10 +331,10 @@ export default async function ServiceCategoryPage({
           {cat.label}
         </h1>
         <Link
-          href="/post"
+          href={jobHref}
           className="shrink-0 rounded-lg bg-green-700 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-green-800"
         >
-          Post in this category
+          Get a job done
         </Link>
       </div>
 
@@ -355,14 +420,18 @@ export default async function ServiceCategoryPage({
                 ? `Nothing in ${cat.label} listed specifically under ${postcodeInput.kind === "town" ? `${postcodeInput.townLabel} (${postcode})` : `postcode ${postcode}`} yet.`
                 : `No active listings in ${cat.label} right now.`}
             </p>
-            <p className="mt-2 text-xs text-neutral-500">
+            <p className="mt-2 text-base text-neutral-800">
               {nearbySupplementListings.length > 0
                 ? `See ${nearbySupplementListings.length} nearby ${nearby?.region_name} listings directly below, or `
-                : "Check back soon — or "}
-              <Link href="/post" className="underline">
-                post yours
+                : ""}
+              <Link href={jobHref} className="font-semibold text-green-800 underline">
+                Say what you need done
               </Link>{" "}
-              for free.
+              and the people who can do it will see it. Do this work?{" "}
+              <Link href="/post/worker" className="font-semibold text-green-800 underline">
+                Add yourself
+              </Link>
+              .
             </p>
           </div>
         ) : (

@@ -1,61 +1,37 @@
 // components/detail/ScrapedNotice.tsx — server component.
-// Shows the honest disclosure for unclaimed directory listings.
-// Per AGENTS.md rule #2 & #3, discovered phone/email on unclaimed scraped rows
-// are kept private in listing_sources.raw_payload until the owner claims and
+// Shows the honest disclosure for directory listings the business didn't post.
+// Per AGENTS.md rule #2 & #3, discovered phone/email on those rows are kept private in listing_sources.raw_payload until the owner claims and
 // confirms them. Public visitors can visit the business's public website, view
 // the original source listing, or send an enquiry via the form below.
-import Link from "next/link";
-import ClaimButton from "./ClaimButton";
+// Claiming, fixing and removing live in IsThisYou, at the foot of the page.
+import { plainDate } from "@/lib/fencers";
 import { prettyPlatform } from "@/lib/source-platforms";
 
 export default function ScrapedNotice({
   title,
   sourcePlatform,
   sourceUrl,
-  businessId = null,
-  signedIn = false,
-  signInRedirect = "/",
   listingId = null,
   sourceUrlKind = null,
-  contactPhone = null,
-  contactEmail = null,
   websiteUrl = null,
+  confirmedOn = null,
 }: {
   title: string;
   sourcePlatform: string | null;
   sourceUrl: string | null;
-  businessId?: string | null;
-  signedIn?: boolean;
-  signInRedirect?: string;
   listingId?: string | null;
   /** "site" = the URL is the business's own page; "search" = a search on the
    *  named platform (we know where we saw it, not the exact page). */
   sourceUrlKind?: "site" | "search" | null;
-  contactPhone?: string | null;
-  contactEmail?: string | null;
   websiteUrl?: string | null;
+  /** The day they answered a farmer's job from their own link. */
+  confirmedOn?: string | null;
 }) {
   const platform = prettyPlatform(sourcePlatform);
   const isSearchLink = sourceUrlKind === "search";
   const linkLabel = isSearchLink
     ? `Find the original listing${platform ? ` on ${platform}` : ""} →`
     : "View the original listing →";
-  const claimHref =
-    `mailto:help@outbackconnections.com.au` +
-    `?subject=${encodeURIComponent(`Claim listing: ${title}`)}` +
-    `&body=${encodeURIComponent(
-      `I'd like to claim this listing: ${title}.\n\nMy name:\nMy role at the business:\nBest contact number:\n`
-    )}`;
-  const fixOrRemoveHref =
-    `mailto:help@outbackconnections.com.au` +
-    `?subject=${encodeURIComponent(`Fix or remove listing: ${title}`)}` +
-    `&body=${encodeURIComponent(
-      `Listing: ${title}\n\nPlease (fix / remove) it.\nWhat should change:\nMy name and role at the business:\n`
-    )}`;
-
-  // Private contacts on unclaimed listings are intentionally never rendered publicly.
-  void contactPhone;
-  void contactEmail;
 
   return (
     <div className="space-y-4">
@@ -82,98 +58,37 @@ export default function ScrapedNotice({
         </div>
       )}
 
-      <div className="rounded-xl border border-amber-300 bg-amber-50 p-5">
-        <span className="inline-block rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900">
-          Unclaimed listing — Is this your business? Claim for free
-        </span>
-        <p className="mt-2 text-sm text-amber-900">
+      <div className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
+        <p>
           This wasn&apos;t posted by the business. We found <strong>{title}</strong>
-          {platform ? <> listed on {platform}</> : null} and added it to the
-          directory so people can find it — the details haven&apos;t been confirmed
-          by the owner yet, so direct phone and email stay private until they claim it.
+          {platform ? <> listed on {platform}</> : null} and added it to the directory so people can find it.{" "}
+          {confirmedOn ? (
+            <>
+              On {plainDate(confirmedOn)} they answered a farmer&apos;s job here. The kinds of fencing, travel
+              and photos shown came from them.
+            </>
+          ) : (
+            <>
+              We haven&apos;t confirmed the details with them yet, so their phone and email aren&apos;t shown here.
+            </>
+          )}
         </p>
-        <p className="mt-2 text-xs text-amber-900/90">
-          <strong>Who sees your enquiry:</strong> When you use the quote form below on an unclaimed listing, our team in Orange forwards your request privately to <strong>{title}</strong> only — never to competing businesses.
+        <p className="mt-2">
+          If you use the quote form, our team in Orange passes your request to <strong>{title}</strong> only,
+          never to other businesses.
         </p>
         {sourceUrl && (
-          <p className="mt-3 text-sm">
+          <p className="mt-3">
             <a
               href={listingId ? `/listings/${listingId}/source` : sourceUrl}
               target="_blank"
               rel="nofollow noopener noreferrer"
-              className="font-medium text-amber-900 underline"
+              className="font-medium underline"
             >
               {linkLabel}
             </a>
           </p>
         )}
-
-        {/* Straightforward 3-button action bar: Claim this business | Report incorrect details | Remove my listing */}
-        <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-amber-200/80 pt-3.5">
-          {businessId ? (
-            <Link
-              href={`/claim/${businessId}`}
-              className="inline-flex items-center rounded-lg bg-amber-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-950"
-            >
-              ✓ Claim this business (Free)
-            </Link>
-          ) : (
-            <a
-              href={claimHref}
-              className="inline-flex items-center rounded-lg bg-amber-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-950"
-            >
-              ✓ Claim this business (Free)
-            </a>
-          )}
-
-          <a
-            href={
-              `mailto:help@outbackconnections.com.au` +
-              `?subject=${encodeURIComponent(`Report incorrect details: ${title}`)}` +
-              `&body=${encodeURIComponent(
-                `Listing: ${title}\n\nWhat needs correcting (phone, town, service area, or specialties):\n`
-              )}`
-            }
-            className="inline-flex items-center rounded-lg border border-amber-400 bg-white px-3.5 py-2 text-xs font-semibold text-amber-950 shadow-sm hover:bg-amber-100"
-          >
-            ✎ Report incorrect details
-          </a>
-
-          <a
-            href={
-              `mailto:help@outbackconnections.com.au` +
-              `?subject=${encodeURIComponent(`Remove my listing: ${title}`)}` +
-              `&body=${encodeURIComponent(
-                `Listing: ${title}\n\nPlease remove this listing from Outback Connections.\nMy name and role at the business:\nBest contact number:\n`
-              )}`
-            }
-            className="inline-flex items-center rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-900 shadow-sm hover:bg-red-50"
-          >
-            ✕ Remove my listing
-          </a>
-        </div>
-
-        {businessId && (
-          <div className="mt-2.5 text-xs text-amber-900">
-            <ClaimButton
-              businessId={businessId}
-              signedIn={signedIn}
-              signInRedirect={signInRedirect}
-            />
-          </div>
-        )}
-
-        <p className="mt-2 text-xs text-amber-800">
-          Need something else fixed or have a concern?{" "}
-          <a href={fixOrRemoveHref} className="underline">
-            Email help@outbackconnections.com.au
-          </a>{" "}
-          or{" "}
-          <Link href="/report" className="underline">
-            use the report form
-          </Link>
-          .
-        </p>
       </div>
     </div>
   );

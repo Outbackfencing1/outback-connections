@@ -96,7 +96,19 @@ describe("buildUnclaimedListingCopy & formatListingDescription", () => {
       postcode: "2830",
       state: "NSW",
     });
-    expect(a).not.toEqual(b);
+    expect(a).toBe("Central West Earthmoving is listed under earthworks in Orange, NSW 2800.");
+    expect(b).toBe("Macquarie Bore Drilling is listed under bore / pump / water in Dubbo, NSW 2830.");
+  });
+
+  it("says only what we know, in place of the filler the database wrote", () => {
+    const args = { businessName: "Test Fencing", categoryName: "Fencing contractor", postcode: "2868", state: "NSW", unclaimed: true };
+    for (const description of [
+      "Test Fencing operates as a local Fencing contractor servicing Obley (2868) and surrounding regional properties in NSW. Request a direct quote or claim this business profile to update service details.",
+      "Regional Fencing contractor based in Obley, NSW 2868. Connect directly with Test Fencing for rural property work, contracting, and local quotes with zero lead fees.",
+    ]) {
+      expect(formatListingDescription({ ...args, description, suburb: "OBLEY" })).toBe("Test Fencing is a fencing contractor in Obley, NSW 2868.");
+      expect(formatListingDescription({ ...args, description, suburb: null })).toBe("Test Fencing is a fencing contractor in the 2868 area, NSW.");
+    }
   });
 });
 
@@ -215,13 +227,13 @@ describe("Central West region overrides, commodity codes & unclaimed badge align
     }
   });
 
-  it("includes 'Unclaimed' in unclaimed ownershipBadgeLabel so public cards stay explicit", () => {
+  it("says 'Not confirmed yet' in ownershipBadgeLabel so public cards stay explicit", () => {
     const vis = resolvePublicContactVisibility({
       dataSource: "scraped",
       claimStatus: "unclaimed",
       contactPhone: "0400123456",
     });
-    expect(vis.ownershipBadgeLabel).toContain("Unclaimed");
+    expect(vis.ownershipBadgeLabel).toContain("Not confirmed yet");
     expect(vis.publicPhone).toBeNull();
   });
 });

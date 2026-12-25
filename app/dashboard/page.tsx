@@ -18,6 +18,8 @@ import {
   isAliProfile,
   type RawOutreachEventRow,
 } from "@/lib/hub-growth-queue";
+import FencingJobsPanel from "@/components/admin/FencingJobsPanel";
+import { fencingJobs } from "@/lib/fencing-job-list";
 import { signOut } from "./actions";
 
 export const metadata = {
@@ -268,6 +270,8 @@ svc
           </span>
         ) : null}
       </p>
+
+      {isStaff && <FencingJobsPanel list={await fencingJobs()} />}
 
       {/* Ali's Everyday Operations Console */}
       {(isStaff || canAddDirectory) && (

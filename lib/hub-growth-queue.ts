@@ -434,7 +434,7 @@ export const ALI_STARTER_QUEUE: readonly StarterQueueTask[] = [
     description:
       "Research and add 5–8 genuine, rural-serving businesses per shift in thin Central West categories: mobile diesel mechanics, rural electricians, rural plumbers, bore/pump/water specialists, mobile welders, earthmovers, and livestock/hay/machinery carriers. Use /dashboard/directory/add with a real official website URL in source_url and keep unconfirmed phone/email private.",
     expectedResult:
-      "5–8 new verified unclaimed listings per shift (25–40 across the week) added via /dashboard/directory/add with official website URL, accurate base suburb/postcode, and 0 unconfirmed public phone/email leaks.",
+      "5–8 new checked listings per shift (25–40 across the week) added via /dashboard/directory/add with official website URL, accurate base suburb/postcode, and 0 unconfirmed public phone/email leaks.",
     defaultStatus: "Ready",
     nextAction:
       "Open /dashboard/directory/add and add 5–8 verified Central West businesses today from their official websites.",
@@ -529,7 +529,7 @@ export const ALI_DAILY_SCHEDULE: readonly DailyScheduleBlock[] = [
     timeAllocation: "45 mins (Start of shift)",
     title: "1. What needs a response now? (Enquiries, Flags & Quote Forwarding)",
     description:
-      "Check /dashboard/admin/daily-report and /dashboard/admin/enquiries. Forward any genuine farmer quote request on an unclaimed listing to that specific business and mark forwarded. Flag spam. Hand any warm Outback Fencing material requests to Daryl.",
+      "Check /dashboard/admin/daily-report and /dashboard/admin/enquiries. Forward any genuine farmer quote request on a listing the owner hasn't claimed to that specific business and mark forwarded. Flag spam. Hand any warm Outback Fencing material requests to Daryl.",
     primaryRoute: "/dashboard/admin/daily-report",
     completionStandard: "0 real farmer enquiries waiting >24h; 0 unreviewed public flags.",
   },
@@ -1772,7 +1772,7 @@ export function evaluateAliPerformanceAndFeedback(
   const copyPasteFeedbackForJoshToSendAli = [
     `Hi Ali — here is your focused shift plan for Outback Connections today:`,
     ``,
-    `1. Enquiries & open quotes first: Check /dashboard/admin/daily-report and /dashboard/admin/enquiries so any farmer enquiry on an unclaimed listing is forwarded promptly (and hand any warm Outback Fencing material requests to Daryl).`,
+    `1. Enquiries & open quotes first: Check /dashboard/admin/daily-report and /dashboard/admin/enquiries so any farmer enquiry on a listing the owner hasn't claimed is forwarded promptly (and hand any warm Outback Fencing material requests to Daryl).`,
     `2. Check & clean 5–8 existing records: Review the duplicate contractor pairs (Strathaven, R&L Harvey, Sunset Fencing, Terry Richey, Timberwood) and the 4 unconfirmed employer records in the Job Review Queue. Confirm their official websites and log notes before we merge or archive anything.`,
     `3. Add 5–8 verified Central West businesses (plus 1–2 genuine jobs if confirmed): Focus on thin categories in Orange, Bathurst, Dubbo, Parkes, Forbes, Cowra and Mudgee (mobile diesel mechanics, bore/water, rural electrical/plumbing, mobile welding, freight carriers) via /dashboard/directory/add with a real official website URL.`,
     `4. Log 6–10 quality 1-to-1 outreach touches: Use /dashboard/admin/contractor-outreach while signed in under your own account to invite verified businesses to claim their free profile or confirm their current booking availability.`,

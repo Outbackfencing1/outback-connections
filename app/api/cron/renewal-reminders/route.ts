@@ -164,7 +164,7 @@ async function sendDirectoryExpiryDigest(
   const text = [
     `${rows.length} directory entr${rows.length === 1 ? "y" : "ies"} expire${rows.length === 1 ? "s" : ""} in 7 days (${when}).`,
     ``,
-    `Unclaimed entries drop off unless someone checks the business is still trading. Check and keep them here: ${BASE_URL}/dashboard/admin/expiring. Better still: get them claimed.`,
+    `Entries the owner hasn't claimed drop off unless someone checks the business is still trading. Check and keep them here: ${BASE_URL}/dashboard/admin/expiring. Better still: get them claimed.`,
     ``,
     ...lines,
     ``,

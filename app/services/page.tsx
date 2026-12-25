@@ -35,6 +35,8 @@ export default async function ServicesLandingPage() {
 
   const sortedCats = (cats ?? [])
     .map((c) => ({ ...c, count: counts.byCategory[c.id] ?? 0 }))
+    // An empty page is a dead end. "Get a job done" covers every kind of work.
+    .filter((c) => c.count > 0)
     .sort((a, b) => {
       if (b.count !== a.count) return b.count - a.count;
       return a.label.localeCompare(b.label, "en-AU");
@@ -67,15 +69,14 @@ export default async function ServicesLandingPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Services</h1>
           <p className="mt-2 max-w-2xl text-sm text-neutral-700">
-            Rural specialists you can&apos;t find anywhere else. Pick a
-            category to browse, or post your own service or request.
+            Pick the kind of work to see who does it, or say what you need done.
           </p>
         </div>
         <Link
-          href="/post"
+          href="/post/work"
           className="shrink-0 rounded-lg bg-green-700 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-green-800"
         >
-          Post a service
+          Get a job done
         </Link>
       </div>
 
@@ -83,33 +84,20 @@ export default async function ServicesLandingPage() {
         <h2 className="text-lg font-semibold text-neutral-900">
           Browse by category
         </h2>
-        <p className="text-xs text-neutral-500">Sorted: most active first</p>
+        
       </div>
       <ul className="mt-4 grid gap-3 sm:grid-cols-2 md:grid-cols-3">
         {sortedCats.map((c) => {
-          const empty = c.count === 0;
           return (
             <li key={c.id}>
               <Link
                 href={`/services/${c.slug}`}
-                aria-label={
-                  empty
-                    ? `${c.label} — no active listings`
-                    : `${c.label} — ${c.count} active`
-                }
-                className={`block rounded-xl border bg-white p-4 text-sm shadow-sm transition hover:border-green-700 hover:shadow-md ${
-                  empty
-                    ? "border-neutral-200 opacity-50"
-                    : "border-neutral-200"
-                }`}
+                aria-label={`${c.label}, ${c.count} listed`}
+                className="block rounded-xl border border-neutral-200 bg-white p-4 text-base shadow-sm transition hover:border-green-700 hover:shadow-md"
               >
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="font-medium text-neutral-900">{c.label}</span>
-                  {!empty && (
-                    <span className="shrink-0 text-xs font-medium text-green-800">
-                      ({c.count})
-                    </span>
-                  )}
+                  <span className="shrink-0 text-sm font-medium text-green-800">{c.count}</span>
                 </div>
               </Link>
             </li>

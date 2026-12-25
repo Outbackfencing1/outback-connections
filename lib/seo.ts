@@ -52,9 +52,9 @@ export function buildDirectoryDescription(args: {
 }
 
 /**
- * Dynamic, non-repetitive copy for unclaimed regional contractor listings.
- * Deterministically picks between 2 variations based on businessName + postcode
- * so each card reads naturally and uniquely without boilerplate.
+ * What we know about a business we listed ourselves: its name, its trade and
+ * where it is. Nothing else, because nobody has told us anything else. Never add
+ * experience, services, prices or when they're free.
  */
 export function buildUnclaimedListingCopy(args: {
   businessName: string;
@@ -63,27 +63,26 @@ export function buildUnclaimedListingCopy(args: {
   postcode: string;
   state?: string | null;
 }): string {
-  const businessName = args.businessName.trim() || "Local Contractor";
-  const rawCat = (args.categoryName || "rural contractor")
-    .replace(/\s*\(.*\)\s*$/, "")
-    .trim()
-    .toLowerCase();
-  const categoryName = rawCat || "rural contractor";
+  const name = args.businessName.trim() || "This business";
+  const trade =
+    (args.categoryName ?? "")
+      .replace(/\s*\(.*\)\s*$/, "")
+      .trim()
+      .toLowerCase() || "rural contractor";
   const postcode = (args.postcode || "").trim();
   const state = (args.state || "NSW").trim() || "NSW";
-  const suburb = (args.suburb || "").trim() || `Postcode ${postcode}`;
+  const suburb = tidyTown(args.suburb);
+  // "Bore / pump / water" isn't something a business can be "a" of.
+  const what = /[/&]|(supplies|services|repairs?|water|earthworks)$/.test(trade)
+    ? `is listed under ${trade}`
+    : `is ${/^[aeiou]/.test(trade) ? "an" : "a"} ${trade}`;
+  return suburb ? `${name} ${what} in ${suburb}, ${state} ${postcode}.` : `${name} ${what} in the ${postcode} area, ${state}.`;
+}
 
-  // Simple deterministic hash from businessName + postcode
-  let hash = 0;
-  const key = `${businessName.toLowerCase()}:${postcode}`;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
-  }
-
-  if (hash % 2 === 0) {
-    return `${businessName} operates as a local ${categoryName} servicing ${suburb} (${postcode}) and surrounding regional properties in ${state}. Request a direct quote or claim this business profile to update service details.`;
-  }
-  return `Regional ${categoryName} based in ${suburb}, ${state} ${postcode}. Connect directly with ${businessName} for rural property work, contracting, and local quotes with zero lead fees.`;
+/** "MURWILLUMBAH" → "Murwillumbah". Mixed case is left as typed. */
+function tidyTown(raw: string | null | undefined): string {
+  const town = (raw ?? "").trim();
+  return town.length > 3 && town === town.toUpperCase() ? town.toLowerCase().replace(/(^|[\s'-])[a-z]/g, (c) => c.toUpperCase()) : town;
 }
 
 export function isBoilerplateUnclaimedDescription(desc: string | null | undefined): boolean {
@@ -92,9 +91,13 @@ export function isBoilerplateUnclaimedDescription(desc: string | null | undefine
   if (!s) return true;
   return (
     /unclaimed directory (listing|entry)/i.test(s) ||
+    /listed from public information, not posted/i.test(s) ||
     /yellow\s*pages/i.test(s) ||
     /wasn['’]t posted by the business/i.test(s) ||
-    /we found listed on/i.test(s)
+    /we found listed on/i.test(s) ||
+    // Written by build_unclaimed_listing_description() in the database.
+    /operates as a local .+ servicing .+ surrounding regional properties/i.test(s) ||
+    /^Regional .+ based in .+ Connect directly with .+ zero lead fees\.$/i.test(s)
   );
 }
 

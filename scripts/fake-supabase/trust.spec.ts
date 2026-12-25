@@ -1,13 +1,12 @@
 // Private contacts, honest labels and the expiring listings page on a built
 // app (LOCAL ONLY, made-up businesses from server.mjs).
 import { expect, test, type Page } from "@playwright/test";
-// @ts-expect-error -- server.mjs is a plain script with no types
 import { CLAIM, FAR_DOWN, OWNED_USER, PRIVATE, UNCLAIMED_BIZ, UNCLAIMED_BIZ_AFTER, sessionCookie } from "./server.mjs";
 
 const SHOTS = process.env.CARD_SHOTS_DIR;
 const SUPABASE = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://localhost:54421";
 
-const signIn = (page: Page, who: string) =>
+const signIn = (page: Page, who: "member" | "staff" | "admin") =>
   page.context().addCookies([{ ...sessionCookie(who, SUPABASE), domain: "localhost", path: "/" }]);
 const phone = (page: Page) => page.setViewportSize({ width: 390, height: 844 });
 const sideways = (page: Page) =>
@@ -15,13 +14,14 @@ const sideways = (page: Page) =>
 
 const PUBLIC_PAGES = [
   "/services/fencing-contractor",
+  "/services/fencing-contractor?postcode=2546",
   "/services/listing/fixture-1",
   "/profiles",
   `/profile/${UNCLAIMED_BIZ}`,
   `/profile/${UNCLAIMED_BIZ_AFTER}`,
 ];
 
-for (const who of [null, "member"]) {
+for (const who of [null, "member"] as const) {
   for (const path of PUBLIC_PAGES) {
     test(`${who ?? "visitor"} never gets an unclaimed contact on ${path}`, async ({ page }) => {
       if (who) await signIn(page, who);
@@ -36,6 +36,7 @@ for (const who of [null, "member"]) {
       expect(text).not.toMatch(/available now|verified member|outback verified/i);
       expect(text).toMatch(/fencing/i);
       expect(text).not.toMatch(/contact direct by phone/i);
+      expect(text).not.toMatch(/unclaimed/i);
       if (path === "/profiles") {
         // Two entries say "claimed" and hold the same ABN. Only one has an
         // owner, so only that one shows the ABN and its phone. Nobody looked
@@ -53,8 +54,9 @@ for (const who of [null, "member"]) {
         expect(html.replace(/[^\d]/g, "")).toContain("0400555666");
       }
       if (path.startsWith("/profile/")) {
-        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Unclaimed Fixture Fencing");
-        expect(text).toMatch(/unclaimed|not claimed|hasn.t (been )?claimed/i);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Found Online Fixture Fencing");
+        expect(text).toMatch(/not confirmed yet|made this page from public information/i);
+        await expect(page.getByRole("link", { name: "Is this you? Manage this profile" })).toHaveCount(1);
         // Neither has a listing, so there is no enquiry form to point to.
         expect(text).not.toMatch(/send an enquiry|enquiry form/i);
         expect(text).toContain("No active listings right now.");
@@ -74,7 +76,7 @@ test("a town search finds a business past the first 200", async ({ page }) => {
   await expect(page.getByRole("link", { name: FAR_DOWN })).toHaveCount(1);
   // A search the first 200 already answer must not list anyone twice.
   await page.goto("/profiles?q=dalmeny");
-  await expect(page.getByRole("link", { name: "Unclaimed Fixture Fencing" })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Found Online Fixture Fencing" })).toHaveCount(1);
 });
 
 test("a job request tells visitors to sign in, not to use a form it doesn't have", async ({ page }) => {

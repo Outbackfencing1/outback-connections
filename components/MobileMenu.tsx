@@ -1,8 +1,13 @@
 "use client";
 
+// The phone menu. A plain <details>, so it opens without JavaScript; with it,
+// the menu also closes when you pick something, tap away or press Escape.
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+
+const row =
+  "flex min-h-12 items-center rounded-lg px-3 text-base font-medium text-neutral-900 hover:bg-green-50 hover:text-green-900";
 
 export default function MobileMenu({
   links,
@@ -13,99 +18,83 @@ export default function MobileMenu({
   signedIn: boolean;
   signOutAction: () => Promise<void>;
 }) {
-  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
   const pathname = usePathname();
 
   useEffect(() => {
-    if (detailsRef.current) {
-      detailsRef.current.open = false;
-    }
+    if (menu.current) menu.current.open = false;
   }, [pathname]);
 
-  function closeMenu() {
-    if (detailsRef.current) {
-      detailsRef.current.open = false;
-    }
-  }
+  useEffect(() => {
+    const close = () => {
+      if (menu.current) menu.current.open = false;
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (menu.current?.open && !menu.current.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !menu.current?.open) return;
+      close();
+      menu.current.querySelector("summary")?.focus();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  // Picking the page you're already on doesn't change the path, so close here too.
+  const onPick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("a") && menu.current) menu.current.open = false;
+  };
 
   return (
-    <details ref={detailsRef} className="relative">
-      <summary
-        aria-label="Open navigation menu"
-        className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-sm hover:border-green-700 hover:text-green-900 [&::-webkit-details-marker]:hidden"
-      >
-        <span aria-hidden="true">☰</span> Menu
+    <details ref={menu} className="relative">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-neutral-400 bg-white px-3 text-base font-semibold text-neutral-900 max-[350px]:px-2 max-[350px]:text-sm [&::-webkit-details-marker]:hidden">
+        <svg aria-hidden="true" width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M1 1h14M1 6h14M1 11h14" />
+        </svg>
+        Menu
       </summary>
-
-      <div className="absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl border border-neutral-200 bg-white p-2.5 shadow-xl">
-        <div className="flex flex-col gap-0.5">
-          {links.map((l) => (
-            <Link
-              key={l.href}
-              href={l.href}
-              onClick={closeMenu}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-neutral-800 hover:bg-green-50 hover:text-green-900"
-            >
-              {l.label}
-            </Link>
-          ))}
-          <Link
-            href="/post/job?direction=available_for_work"
-            onClick={closeMenu}
-            className="rounded-lg px-3 py-2 text-sm font-semibold text-green-800 hover:bg-green-50"
-          >
-            + List your skills
+      <nav
+        aria-label="Menu"
+        onClick={onPick}
+        className="absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-5rem)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-neutral-200 bg-white p-2 shadow-xl"
+      >
+        {links.map((l) => (
+          <Link key={l.href} href={l.href} className={row}>
+            {l.label}
           </Link>
-          <a
-            href="/go/trade?to=store&from=header"
-            target="_blank"
-            rel="nofollow noopener noreferrer"
-            onClick={closeMenu}
-            className="rounded-lg px-3 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-50 hover:text-green-800"
-          >
-            Fencing supplies (Outback) ↗
-          </a>
-        </div>
-
-        <div className="mt-2 border-t border-neutral-100 pt-2">
+        ))}
+        <a href="/go/trade?to=store&from=header" target="_blank" rel="nofollow noopener noreferrer" className={row}>
+          Fencing supplies (Outback)
+        </a>
+        <div className="mt-1 border-t border-neutral-200 pt-1">
           {signedIn ? (
-            <div className="flex items-center justify-between gap-2 px-1">
-              <Link
-                href="/dashboard"
-                onClick={closeMenu}
-                className="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-green-800 hover:bg-green-50"
-              >
+            <>
+              <Link href="/dashboard" className={row}>
                 Dashboard
               </Link>
               <form action={signOutAction}>
-                <button
-                  type="submit"
-                  className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
-                >
+                <button type="submit" className={`${row} w-full`}>
                   Sign out
                 </button>
               </form>
-            </div>
+            </>
           ) : (
-            <div className="grid grid-cols-2 gap-2 pt-0.5">
-              <Link
-                href="/signin"
-                onClick={closeMenu}
-                className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-center text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-              >
+            <>
+              <Link href="/signin" className={row}>
                 Sign in
               </Link>
-              <Link
-                href="/signup"
-                onClick={closeMenu}
-                className="rounded-lg bg-green-700 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-green-800"
-              >
+              <Link href="/signup" className={row}>
                 Join free
               </Link>
-            </div>
+            </>
           )}
         </div>
-      </div>
+      </nav>
     </details>
   );
 }

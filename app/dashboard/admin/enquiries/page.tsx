@@ -160,8 +160,8 @@ export default async function EnquiriesPage({
         <Link href="/dashboard/admin/flags" className="text-sm underline">← Admin</Link>
       </div>
       <p className="mt-2 text-sm text-neutral-700">
-        Farmers asking a listed business for a quote. <strong>New</strong> on an unclaimed
-        listing means a person has to forward it (phone, SMS, email) and mark it. Claimed
+        Farmers asking a listed business for a quote. <strong>New</strong> on a listing
+        the owner hasn&apos;t claimed means a person has to forward it (phone, SMS, email) and mark it. Claimed
         listings are emailed automatically and arrive as <strong>forwarded</strong>. If a
         claimed one is still <strong>new</strong>, that email didn&apos;t go: pass it on.
       </p>
@@ -230,7 +230,7 @@ export default async function EnquiriesPage({
                     <Link href={listingHref(l.kind, l.slug)} className="underline" target="_blank">
                       {l.title}
                     </Link>{" "}
-                    ({claimed ? "claimed" : "unclaimed"})
+                    ({claimed ? "claimed" : "not claimed"})
                     {pc && (pc.phone || pc.email) ? (
                       <>
                         {" "}· contractor (private): {[pc.phone, pc.email].filter(Boolean).join(" · ")}

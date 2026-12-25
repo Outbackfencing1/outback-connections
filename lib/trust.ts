@@ -253,8 +253,8 @@ export function formatBelievableAvailability(params: {
       updatedText:
         params.ownerConfirmed === false
           ? params.canEnquire === false
-            ? "Unclaimed directory listing — we haven't checked their schedule"
-            : "Unclaimed directory listing — send an enquiry to check current schedule"
+            ? "We haven't checked when they're free"
+            : "We haven't checked, so send an enquiry to ask when they're free"
           : "Availability date not yet confirmed by owner",
       isStale: true,
       dotClass: "bg-neutral-400",
@@ -720,7 +720,7 @@ export function buildSpecificTrustChecks(params: {
       detail: params.hasBusinessRecord
         ? isOwnerConfirmed
           ? "Account holder confirmed via business contact or staff check"
-          : "Unclaimed directory profile — owner has not yet confirmed control"
+          : "The owner hasn't confirmed this page yet"
         : isOwnerConfirmed
           ? "This member confirmed the email or phone on their account"
           : "This member has not confirmed an email or phone yet",
@@ -949,8 +949,8 @@ export type PublicContactVisibility = {
   isUnclaimedDirectoryListing: boolean;
   ownershipBadgeLabel:
     | "Claimed by the business"
-    | "Unclaimed directory listing · ABN record matched"
-    | "Unclaimed directory listing";
+    | "Not confirmed yet · ABN record matched"
+    | "Not confirmed yet";
   contactStatusLabel:
     | "Contact details confirmed by the owner"
     | "Enquiries routed via Outback Connections until owner confirms contact details";
@@ -998,8 +998,8 @@ export function resolvePublicContactVisibility(params: {
     ownerConfirmed
       ? "Claimed by the business"
       : abnMatched
-        ? "Unclaimed directory listing · ABN record matched"
-        : "Unclaimed directory listing";
+        ? "Not confirmed yet · ABN record matched"
+        : "Not confirmed yet";
 
   const publicPhone = ownerConfirmed ? params.contactPhone || null : null;
   const publicPhoneHref = formatPhoneHref(publicPhone);

@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 export const metadata = {
   title: "Contractors, Carriers, Skilled Labour & Property Profiles — Outback Connections",
   description:
-    "Find rural fencing contractors, livestock & hay carriers, header operators, earthmovers, shearers, bore drillers and properties by postcode or trade. Unclaimed directory entries are marked.",
+    "Find rural fencing contractors, livestock & hay carriers, header operators, earthmovers, shearers, bore drillers and properties by postcode or trade. Entries the owner hasn't confirmed are marked.",
 };
 
 type TrustedProfileItem = {
@@ -229,7 +229,7 @@ export default async function TrustedProfilesDirectoryPage({
                 {claimedCount} claimed by the owner
               </span>
               <span className="rounded-full bg-white/10 px-3 py-1">
-                Unclaimed entries are marked
+                Entries not confirmed yet are marked
               </span>
             </div>
           </div>

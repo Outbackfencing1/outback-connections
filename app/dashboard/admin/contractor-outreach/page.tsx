@@ -535,7 +535,7 @@ function Filters({
         </FilterSelect>
         <FilterSelect label="Claimed" name="claim" value={filters.claim}>
           <option value="">Any</option>
-          <option value="unclaimed">Unclaimed</option>
+          <option value="unclaimed">Not claimed</option>
           <option value="claimed">Claimed by owner</option>
         </FilterSelect>
         <FilterSelect label="Has phone" name="phone" value={filters.hasPhone}>
@@ -858,7 +858,7 @@ function ClaimBadge({ claimStatus }: { claimStatus: string }) {
   const claimed = claimStatus !== "unclaimed";
   return (
     <span className={`rounded px-2 py-0.5 font-medium ${claimed ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`}>
-      {humanise(claimStatus)}
+      {claimed ? humanise(claimStatus) : "Not claimed"}
     </span>
   );
 }

@@ -22,9 +22,21 @@ export default async function PostHubPage() {
         Pick the right kind of listing. Free forever, no lead fees, no commission.
       </p>
       <p className="mt-1 text-sm text-neutral-600">
-        Posting needs a free account (takes 1 minute — post straight away). Asking a listed business for a quote
-        doesn&apos;t.
+        Getting a job done, or adding yourself, needs no account. Everything else needs a free account (takes 1 minute).
       </p>
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        <NoAccountCard
+          href="/post/work"
+          title="Get a job done"
+          blurb="Fencing, shearing, carting, harvest, anything rural. A few quick answers, then you see the best three people for it."
+        />
+        <NoAccountCard
+          href="/post/worker"
+          title="Looking for work? Add yourself"
+          blurb="Your skills, how far you travel and a few photos. Free."
+        />
+      </div>
 
       {!guard.ok && <PostingGate guard={guard} />}
 
@@ -137,6 +149,20 @@ function titleFor(
     case "lockdown":
       return "Posting temporarily disabled";
   }
+}
+
+function NoAccountCard({ href, title, blurb }: { href: string; title: string; blurb: string }) {
+  return (
+    <Link
+      href={href}
+      className="block rounded-2xl border-2 border-green-700 bg-green-50 p-5 shadow-sm transition hover:bg-green-100"
+    >
+      <p className="text-xs font-semibold uppercase tracking-wide text-green-800">No sign-in</p>
+      <h2 className="mt-1 text-lg font-semibold text-neutral-900">{title}</h2>
+      <p className="mt-2 text-sm text-neutral-700">{blurb}</p>
+      <p className="mt-3 text-sm font-semibold text-green-800">Start →</p>
+    </Link>
+  );
 }
 
 function PostCard({

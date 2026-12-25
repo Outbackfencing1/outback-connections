@@ -121,11 +121,6 @@ export default function ListingCard({ listing }: { listing: Listing }) {
                 via Adzuna
               </span>
             )}
-            {isScraped && (
-              <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                Unclaimed Profile — Is this your business? Claim for free
-              </span>
-            )}
             {trustBadge && (
               <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-green-800">
                 {trustBadge}
@@ -158,6 +153,7 @@ export default function ListingCard({ listing }: { listing: Listing }) {
           {radiusText ? ` (${radiusText})` : ""}
           {jobMeta?.experience_years ? ` · ${jobMeta.experience_years}+ yrs exp` : ""} ·{" "}
           {relativeTime(listing.created_at)}
+          {isScraped ? " · found online, not confirmed yet" : ""}
         </p>
 
         {/* Easy-to-Compare Rural Job Comparison Strip (Pay, Duration/Type, Start, Accommodation, Travel) */}

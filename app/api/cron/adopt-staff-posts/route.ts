@@ -303,7 +303,7 @@ export async function GET(req: NextRequest) {
 
   if (outcomes.length > 0 || cleared > 0) {
     const text = [
-      `Directory clean-up: ${adopted.length} published as unclaimed entries, ${held.length} held for a look, ${errors.length} errors.`,
+      `Directory clean-up: ${adopted.length} published as directory entries, ${held.length} held for a look, ${errors.length} errors.`,
       ...(cleared ? [`Cleared phone/email from ${cleared} closed posts (kept privately).`] : []),
       ``,
       `These were added through the public "post a listing" form instead of ${BASE_URL}/dashboard/directory/add.`,

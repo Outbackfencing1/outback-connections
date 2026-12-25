@@ -83,9 +83,9 @@ export default async function DirectoryAddPage({
         </div>
       )}
       <p className="mt-2 text-sm text-neutral-700">
-        For a business you found online that isn&apos;t yours. It goes in as an{" "}
-        <strong>unclaimed</strong> listing with a business record, says where you found
-        it, and can be claimed by the owner. Phone and email stay private for outreach.
+        For a business you found online that isn&apos;t yours. It goes in marked{" "}
+        <strong>not confirmed yet</strong>, with a business record, says where you found
+        it, and can be claimed by the owner. Phone and email aren&apos;t shown on the page.
       </p>
       <p className="mt-2 text-xs text-neutral-500">
         Adding the same name and postcode again updates the entry rather than duplicating

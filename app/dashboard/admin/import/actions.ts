@@ -6,6 +6,8 @@ import { sourceKey } from "@/lib/directory-renewal";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
+import type { ListedBusiness } from "@/lib/rural-import";
 
 // ------------------------------------------------------------
 // Admin Import Preview / Commit server actions.
@@ -47,6 +49,30 @@ function parseBatch(
     return { ok: false, message: `Batch too large (${parsed.length}). Keep it under ${MAX_BATCH} per run.` };
   }
   return { ok: true, records: parsed as Record<string, unknown>[] };
+}
+
+/**
+ * What the rural businesses file is checked against: every business we have,
+ * including any marked do-not-contact, and the categories. Read only. Fails
+ * rather than return a short list, so a duplicate can't slip through.
+ */
+export async function whatsListed(): Promise<{ ok: true; categories: [string, string][]; listed: ListedBusiness[] } | { ok: false; message: string }> {
+  const gate = await requireAdmin();
+  if (!gate.ok) return gate;
+  const admin = createAdminClient();
+  if (!admin) return { ok: false, message: "Import isn't configured on this environment." };
+  const [cats, businesses] = await Promise.all([
+    admin.from("categories").select("slug, pillar").eq("country_code", "AU").eq("active", true).limit(500),
+    fetchAllRows((from, to) => admin.from("businesses").select("trading_name, legal_name, postcode, website_url, abn").order("id").range(from, to)),
+  ]);
+  if (cats.error || businesses.error) return { ok: false, message: "Couldn't read what's already listed, so nothing was checked. Please try again." };
+  return {
+    ok: true,
+    categories: (cats.data ?? []).map((c) => [c.slug, c.pillar]),
+    listed: (businesses.data ?? []).flatMap((b) =>
+      [b.trading_name, b.legal_name].filter(Boolean).map((name) => ({ name, postcode: b.postcode ?? "", website: b.website_url, abn: b.abn }))
+    ),
+  };
 }
 
 export type PreviewRow = {

@@ -39,7 +39,8 @@ test("contractor directory: category page, region chips, listing detail with the
   await page.goto("/services/fencing-contractor");
   await expect(page.getByRole("heading", { level: 1, name: /fencing contractor/i })).toBeVisible();
 
-  const cards = page.locator("a[href^='/services/listing/']");
+  // On a draft the made-up samples come first; they have no quote form.
+  const cards = page.locator("a[href^='/services/listing/']:not([href*='sample-fencer'])");
   if ((await cards.count()) === 0) test.skip(true, "no contractors on this deploy");
 
   const regionNav = page.getByRole("navigation", { name: /browse by region/i });
@@ -51,6 +52,13 @@ test("contractor directory: category page, region chips, listing detail with the
   await cards.first().click();
   await expect(page).toHaveURL(/\/services\/listing\//);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  // A fencer we can put a farmer in touch with: the short job form, theirs first.
+  const direct = page.getByRole("link", { name: "Get a quote", exact: true });
+  if (await direct.isVisible()) {
+    await expect(direct).toHaveAttribute("href", /^\/post\/fencing-job\?for=[a-zA-Z0-9-]+/);
+    return;
+  }
 
   const quote = page.locator("summary", { hasText: /get a quote/i });
   await expect(quote).toBeVisible();
@@ -65,15 +73,63 @@ test("contractor directory: category page, region chips, listing detail with the
   // Do not submit.
 });
 
-test("honesty: an unclaimed row says so and never shows a contact block", async ({ page }) => {
+test("honesty: a fencer who isn't confirmed says so and never shows a contact block", async ({ page }) => {
   await page.goto("/services/fencing-contractor");
-  const unclaimed = page.locator("a[href^='/services/listing/']", { hasText: "Unclaimed" }).first();
-  if ((await unclaimed.count()) === 0) test.skip(true, "no unclaimed rows on this deploy");
-  await unclaimed.click();
-  await expect(page.getByText(/unclaimed (listing|profile)/i).first()).toBeVisible();
-  await expect(page.getByText(/wasn't posted by the business/i)).toBeVisible();
+  await expect(page.getByText(/unclaimed/i)).toHaveCount(0);
+  const others = page.locator("section", { has: page.getByRole("heading", { name: "Other fencers in the area, not confirmed yet" }) });
+  const row = others.locator("a[href^='/services/listing/']").first();
+  if ((await row.count()) === 0) test.skip(true, "nobody unconfirmed on this deploy");
+  await row.click();
+  await expect(page).toHaveURL(/\/services\/listing\//);
+  await expect(page.getByText(/made this page from public information/i)).toBeVisible();
   await expect(page.getByText(/sign in to see contact/i)).toHaveCount(0);
   await expect(page.getByText(/from the people who run this site/i)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Is this you? Manage this profile" })).toBeVisible();
+});
+
+// On a database without the fencing tables these bounce to the existing forms.
+test("post a fencing job, and add yourself: open without signing in", async ({ page }) => {
+  for (const [path, button, old] of [
+    ["/post/fencing-job", "Show me the best three", /\/signin\?next=|\/post\/service\/request/],
+    ["/post/work", "Fencing", /\/signin\?next=|\/post\/service\/request/],
+    ["/post/worker", "Add me", /\/signin\?next=|\/post\/service\/offering/],
+    ["/post/fencer", "Add me", /\/signin\?next=|\/post\/service\/offering/],
+  ] as const) {
+    const res = await page.goto(path);
+    expect(res?.status(), path).toBe(200);
+    if (new URL(page.url()).pathname === path) await expect(page.getByRole("button", { name: button })).toBeVisible();
+    else await expect(page, path).toHaveURL(old);
+  }
+  // Do not submit.
+});
+
+// Without the fencing tables the forms bounce on, as above, so either is right.
+test("the QR addresses on order inserts open the right form, tagged", async ({ page }) => {
+  for (const [short, form] of [
+    ["/job", /\/post\/fencing-job\?.*utm_source=order_insert|\/post\/service\/request|\/signin\?next=/],
+    ["/fencer", /\/post\/fencer\?.*utm_source=order_insert|\/post\/service\/offering|\/signin\?next=/],
+  ] as const) {
+    expect((await page.goto(short))?.status(), short).toBe(200);
+    await expect(page, short).toHaveURL(form);
+  }
+});
+
+test("a made-up job link leads nowhere", async ({ page }) => {
+  expect((await page.goto("/j/AAAAAAAAAAAA"))?.status()).toBe(404);
+});
+
+test("staff fencing jobs: sign-in when live, sample numbers only on a draft", async ({ page }) => {
+  await page.goto("/dashboard/admin/fencing-jobs");
+  if (/\/signin\?next=/.test(page.url())) return;
+  await expect(page.getByText(/sample numbers for the draft/i)).toBeVisible();
+});
+
+test("phone menu: one row", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/");
+  expect((await page.locator("header").boundingBox())!.height).toBeLessThanOrEqual(64);
+  await page.locator("header summary").click();
+  await expect(page.locator("header details").getByRole("link", { name: "Find a fencer" })).toBeVisible();
 });
 
 test("honesty: the footer says some entries were found online", async ({ page }) => {
@@ -167,5 +223,11 @@ test("emailed one-click links answer with a visible page, never a silent redirec
     const html = await res.text();
     expect(html, path).toMatch(/isn&#39;t valid|isn't valid/);
     expect(html, path).toContain('name="robots" content="noindex"');
+  }
+});
+
+test("a made-up calendar link or business to fix leads nowhere", async ({ page }) => {
+  for (const path of ["/c/AAAAAAAAAAAA", "/fix/no-such-business"]) {
+    expect((await page.goto(path))?.status(), path).toBe(404);
   }
 });

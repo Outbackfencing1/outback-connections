@@ -18,6 +18,8 @@ import { liveListingCount } from "@/lib/live-counts";
 import { getRegionBySlug, regionLabel } from "@/lib/regions";
 import { logSearch } from "@/lib/analytics";
 import { filterRuralRecords } from "@/lib/rural-postcodes";
+import FencingBrowse from "@/components/browse/FencingBrowse";
+import { FENCING_CATEGORY } from "@/lib/fencers";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +60,13 @@ export async function generateMetadata({ params }: { params: Params }) {
   };
 }
 
-export default async function ServiceRegionPage({ params }: { params: Params }) {
+export default async function ServiceRegionPage({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const p = await params;
   const supabase = createClient();
   const [region, { data: cat }] = await Promise.all([
@@ -70,6 +78,24 @@ export default async function ServiceRegionPage({ params }: { params: Params }) 
       .maybeSingle(),
   ]);
   if (!region || !cat || cat.pillar !== "services" || !cat.active) notFound();
+
+  if (cat.slug === FENCING_CATEGORY) {
+    const rawPage = (await searchParams).page;
+    return (
+      <FencingBrowse
+        cat={cat}
+        area={{
+          kind: "region",
+          name: region.region_name,
+          state: region.state,
+          postcodes: region.postcodes,
+          path: `/services/${cat.slug}/${p.region}`,
+        }}
+        heading={`${humanCategory(cat.label)} in ${regionLabel(region)}`}
+        page={Math.max(1, parseInt(typeof rawPage === "string" ? rawPage : "1", 10) || 1)}
+      />
+    );
+  }
 
   const { data: listings } = await supabase
     .from("listings")
@@ -138,20 +164,6 @@ export default async function ServiceRegionPage({ params }: { params: Params }) 
           ? `${rows.length} listed around ${region.region_name}. Ask for a quote or contact claimed businesses directly — no account needed.`
           : `Nothing listed around ${region.region_name} yet.`}
       </p>
-
-      {cat.slug === "fencing-contractor" && p.region === "orange-nsw" && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50/70 px-4 py-3 text-sm">
-          <span className="text-neutral-800">
-            <strong>Preparing a job?</strong> Jot down fence length, ground and access first to get a clearer quote.
-          </span>
-          <Link
-            href="/guides/orange-fencing"
-            className="shrink-0 font-semibold text-green-800 underline underline-offset-2 hover:text-green-950"
-          >
-            Free Before the fencer arrives checklist →
-          </Link>
-        </div>
-      )}
 
       <div className="mt-6">
         {rows.length === 0 ? (

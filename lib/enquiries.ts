@@ -35,7 +35,7 @@ export function teamCopyRouting(params: { claimed: boolean; emailedBusiness: boo
   return {
     status: params.claimed
       ? "claimed, but NOT emailed to the business, forward it"
-      : "UNCLAIMED, forward it",
+      : "NOT CLAIMED, forward it",
     subjectSuffix: " (forward)",
   };
 }

@@ -3,6 +3,9 @@
 // Persona tokens are "persona:<name>" inside an unsigned JWT; /auth/v1/user
 // answers for them, /rest/v1 answers from the fixtures below.
 import http from "node:http";
+import { applyFix, db, PRIVATE, reset, rest, setWorkDays, undoFix } from "./store.mjs";
+
+export { PRIVATE };
 
 export const PERSONAS = {
   member: { id: "11111111-1111-4111-8111-111111111111", is_admin: false, is_staff: false },
@@ -40,15 +43,14 @@ const PROSPECTS = [
   },
 ];
 
-// A contact the public must never see: it sits on an unclaimed business, the
-// way the live database held them before the trust_4 draft.
-export const PRIVATE = { phone: "0499 111 222", email: "private-fixture@example.test" };
+// Main's fixtures: profiles, claims and expiring listings, answered by their own
+// ids. Everything else lives in store.mjs.
 export const UNCLAIMED_BIZ = "b0000000-0000-4000-8000-0000000000a1"; // trust summary fails, as before trust_4
 export const UNCLAIMED_BIZ_AFTER = "b0000000-0000-4000-8000-0000000000a2"; // trust summary works, as after it
 const PRIVATE_CONTACT = { contact_phone: PRIVATE.phone, contact_email: PRIVATE.email };
 const businessRow = (id) => ({
   id,
-  trading_name: "Unclaimed Fixture Fencing",
+  trading_name: "Found Online Fixture Fencing",
   legal_name: null,
   claim_status: "unclaimed",
   claimed_by: null,
@@ -63,7 +65,7 @@ const TRUSTED_PROFILES = [
     profile_id: UNCLAIMED_BIZ,
     user_id: null,
     business_id: UNCLAIMED_BIZ,
-    name: "Unclaimed Fixture Fencing",
+    name: "Found Online Fixture Fencing",
     postcode: "2546",
     suburb: "Dalmeny",
     state: "NSW",
@@ -173,8 +175,8 @@ const CLAIMS = [
 
 const SUMMARY_AFTER = {
   ...TRUSTED_PROFILES[0],
-  display_name: "Unclaimed Fixture Fencing",
-  trading_name: "Unclaimed Fixture Fencing",
+  display_name: "Found Online Fixture Fencing",
+  trading_name: "Found Online Fixture Fencing",
   contact_phone: null,
   contact_email: null,
   claim_status: "unclaimed",
@@ -252,49 +254,6 @@ function expiringRows(q) {
     });
   });
 }
-const readBody = async (req) => {
-  let s = "";
-  for await (const c of req) s += c;
-  return s ? JSON.parse(s) : {};
-};
-
-// Browse-card fixtures: long names and every badge combination ListingCard draws.
-const card = (n, title, extra) => ({
-  anonymised_id: `a${n}`,
-  slug: `fixture-${n}`,
-  kind: "service_offering",
-  title,
-  description: "Fixture listing for layout checks. Fencing, yards and gates across the district. Not a real business.",
-  postcode: "2546",
-  state: "NSW",
-  created_at: "2026-10-01T00:00:00Z",
-  data_source: "manual",
-  source_platform: null,
-  category: { slug: "fencing-contractor", label: "Fencing contractor" },
-  business: null,
-  service_details: [{ direction: "offering", rate_type: null, rate_amount: null, travel_willingness: null }],
-  ...extra,
-});
-export const LISTINGS = [
-  card(1, "Northern Tablelands Rural Fencing, Yard Building & Livestock Handling Solutions Pty Ltd", {
-    data_source: "scraped",
-    source_platform: "yellow_pages",
-    business: { claim_status: "unclaimed", claimed_by: null, ...PRIVATE_CONTACT },
-    ...PRIVATE_CONTACT,
-  }),
-  card(2, "Wooloomooloobarrabooliefencingcontractorsaustralia", { data_source: "scraped", source_platform: "adzuna", business: { claim_status: "claimed" } }),
-  card(3, "Murrumbidgee Fencing & Steel Contracting Services (Riverina and Southern Tablelands)", { business: { claim_status: "abn_verified" } }),
-  card(4, "Short Fencing", { business: { claim_status: "claimed" } }),
-  card(5, "Owner Posted Fencing With A Fairly Long Business Name That Wraps", {}),
-];
-
-// A farmer's job request. Its contact shows to signed-in people only.
-export const REQUEST = card(6, "Two kilometres of stock fence", {
-  slug: "request-1",
-  kind: "service_request",
-  contact_phone: "0400 777 888",
-  contact_best_time: "Evenings",
-});
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 export const tokenFor = (name) =>
@@ -321,12 +280,109 @@ function personaOf(req) {
 
 const send = (res, code, body, headers = {}) => {
   res.writeHead(code, { "content-type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
+  res.end(body === null && code === 204 ? undefined : JSON.stringify(body));
 };
+
+/** The key that skips row security. Pass it as SUPABASE_SERVICE_ROLE_KEY. */
+export const SERVICE_KEY = "fake-service";
+const writes = [];
+const files = new Map();
+
+const readBody = async (req) => {
+  const parts = [];
+  for await (const p of req) parts.push(p);
+  return Buffer.concat(parts);
+};
+const asJson = (buf) => {
+  try {
+    return JSON.parse(buf.toString());
+  } catch {
+    return null;
+  }
+};
+
+/** Things the checks ask for directly: /__state, /__reset, /__patch and photo storage. */
+function extras(req, res, url, buf) {
+  const p = url.pathname;
+  if (p === "/__state") return send(res, 200, { db, writes, files: [...files.keys()] });
+  if (p === "/__reset") {
+    reset();
+    writes.length = 0;
+    files.clear();
+    return send(res, 200, { ok: true });
+  }
+  if (p === "/__add") {
+    const { table, row } = asJson(buf);
+    db[table].push(row);
+    return send(res, 200, { ok: true });
+  }
+  if (p === "/__patch") {
+    const { table, match, values } = asJson(buf);
+    const hit = db[table].filter((r) => Object.entries(match).every(([k, v]) => r[k] === v));
+    for (const r of hit) Object.assign(r, values);
+    return send(res, 200, { changed: hit.length });
+  }
+  const store = /^\/storage\/v1\/object\/(public\/)?listing-photos\/?(.*)$/.exec(p);
+  if (!store) return false;
+  if (store[1]) {
+    const file = files.get(store[2]);
+    if (!file) return send(res, 404, {});
+    res.writeHead(200, { "content-type": file.type });
+    return res.end(file.bytes);
+  }
+  if ((req.headers.authorization ?? "") !== `Bearer ${SERVICE_KEY}`) return send(res, 403, { message: "not allowed" });
+  if (req.method === "DELETE") {
+    for (const f of asJson(buf)?.prefixes ?? []) files.delete(f);
+    return send(res, 200, []);
+  }
+  files.set(store[2], { bytes: buf, type: req.headers["content-type"] ?? "image/jpeg" });
+  return send(res, 200, { Key: `listing-photos/${store[2]}`, path: store[2] });
+}
+
+/** Main's fixtures. False means "not one of ours, ask store.mjs". */
+function fixtures(req, res, table, q, json, { isService, staffish }) {
+  const reading = req.method === "GET" || req.method === "HEAD";
+  const inside = isService || staffish;
+  const id = q.get("id") ?? "";
+  if (table === "businesses" && reading) {
+    if (id.startsWith("eq.") && [UNCLAIMED_BIZ, UNCLAIMED_BIZ_AFTER].includes(id.slice(3))) return send(res, 200, [businessRow(id.slice(3))]);
+    if (inside && (q.get("postcode") ?? "").startsWith("in.")) return send(res, 200, [...EXPIRING.map(outreachBusiness), ...db.businesses]);
+  }
+  if (table === "business_outreach" && reading && inside) {
+    return send(res, 200, [...OUTREACH, ...rest(table, "GET", q, {}, null, true).body]);
+  }
+  if (table === "listing_sources" && reading && inside && (q.get("listing_id") ?? "").includes(CLAIM_LISTING)) {
+    return send(res, 200, [{ listing_id: CLAIM_LISTING, raw_payload: { phone: CLAIM.phoneOnFile, email: "owner@shared-provider.test" } }]);
+  }
+  if (table === "listing_sources" && reading && staffish && !isService) {
+    return send(res, 200, EXPIRING.map((r) => ({ listing_id: r.id, raw_payload: { phone: "0400 000 000" } })));
+  }
+  if (table !== "listings") return false;
+  if (reading && (q.get("business_id") ?? "").includes(CLAIM_BIZ)) return send(res, 200, [{ id: CLAIM_LISTING, business_id: CLAIM_BIZ }]);
+  if (req.method === "PATCH") {
+    const row = EXPIRING.find((r) => id === `eq.${r.id}`);
+    if (!row) return false;
+    Object.assign(row, json);
+    return send(res, 200, [{ id: row.id }]);
+  }
+  // The expiring page and its save button ask for "businesses(" with no other name for it.
+  if (!reading || !inside || !/(?<!:)businesses(!inner)?\(/.test(q.get("select") ?? "")) return false;
+  if (id.startsWith("in.")) return send(res, 200, EXPIRING.filter((r) => id.includes(r.id)));
+  const rows = expiringRows(q);
+  const offset = Number(q.get("offset") ?? 0);
+  // The real API refuses a page past the end.
+  if (offset > 0 && offset >= rows.length) return send(res, 416, { code: "PGRST103", message: "Requested range not satisfiable" });
+  const some = rows.slice(offset, offset + Number(q.get("limit") ?? rows.length));
+  return send(res, 200, some, { "content-range": `${offset}-${Math.max(offset + some.length - 1, 0)}/${rows.length}` });
+}
 
 export function start(port) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
+    const buf = await readBody(req);
+    if (extras(req, res, url, buf) !== false) return;
+    const json = asJson(buf);
+    const isService = (req.headers.authorization ?? "") === `Bearer ${SERVICE_KEY}`;
     const who = personaOf(req);
     if (url.pathname === "/auth/v1/user") {
       if (!who) return send(res, 401, { code: 401, msg: "invalid token" });
@@ -352,21 +408,21 @@ export function start(port) {
     if (url.pathname === "/rest/v1/rpc/admin_contractor_outreach_counts") {
       return send(res, 200, staffish ? [{ outreach_status: "follow_up", count: 1 }] : []);
     }
-    if (url.pathname === "/rest/v1/categories") {
-      const cat = { id: 1, slug: "fencing-contractor", label: "Fencing contractor", pillar: "services", active: true, sort_order: 1 };
-      return single ? send(res, 200, cat) : send(res, 200, [cat]);
-    }
     if (url.pathname === "/rest/v1/rpc/list_trusted_profiles") {
-      const find = ((await readBody(req)).p_postcode ?? "").toLowerCase();
+      const find = (json?.p_postcode ?? "").toLowerCase();
       if (!find) return send(res, 200, TRUSTED_PROFILES);
       return send(res, 200, [...TRUSTED_PROFILES, FAR_DOWN_PROFILE].filter((p) =>
         p.postcode.startsWith(find) || `${p.suburb}|${p.name}`.toLowerCase().includes(find)
       ));
     }
+    const fix = { "/rest/v1/rpc/apply_fix_request": applyFix, "/rest/v1/rpc/undo_fix_request": undoFix }[url.pathname];
+    if (fix) return isService ? send(res, 200, fix(json)) : send(res, 401, { code: "42501", message: "permission denied" });
+    if (url.pathname === "/rest/v1/rpc/set_work_days") {
+      return isService ? send(res, 200, setWorkDays(json)) : send(res, 401, { code: "42501", message: "permission denied" });
+    }
     if (url.pathname === "/rest/v1/rpc/get_vendor_trust_summary") {
-      const body = await readBody(req);
-      if (body.p_business_id === UNCLAIMED_BIZ_AFTER) return send(res, 200, SUMMARY_AFTER);
-      if (body.p_user_id === OWNED_USER) {
+      if (json?.p_business_id === UNCLAIMED_BIZ_AFTER) return send(res, 200, SUMMARY_AFTER);
+      if (json?.p_user_id === OWNED_USER) {
         return send(res, 200, {
           ...SUMMARY_AFTER,
           user_id: OWNED_USER,
@@ -378,63 +434,16 @@ export function start(port) {
           claim_status: "claimed",
         });
       }
-      return send(res, 404, { code: "42P01", message: 'relation "public.enquiries" does not exist' });
+      if (json?.p_business_id === UNCLAIMED_BIZ) return send(res, 404, { code: "42P01", message: 'relation "public.enquiries" does not exist' });
+      const l = db.listings.find((x) => x.id === json?.p_listing_id);
+      return send(res, 200, l ? { business_id: l.business_id ?? null, claim_status: "unclaimed", trading_name: l.title, postcode: l.postcode, state: l.state } : null);
     }
-    // maybeSingle() reads a list and takes the only row; single() asks for an object.
-    const sendOne = (row) =>
-      single
-        ? row
-          ? send(res, 200, row)
-          : send(res, 406, { code: "PGRST116", details: "The result contains 0 rows" })
-        : send(res, 200, row ? [row] : []);
-    if (url.pathname === "/rest/v1/businesses" && (url.searchParams.get("postcode") ?? "").startsWith("in.")) {
-      return send(res, 200, staffish ? EXPIRING.map(outreachBusiness) : []);
-    }
-    if (url.pathname === "/rest/v1/businesses" && url.searchParams.has("id")) {
-      const id = (url.searchParams.get("id") ?? "").replace("eq.", "");
-      return sendOne([UNCLAIMED_BIZ, UNCLAIMED_BIZ_AFTER].includes(id) ? businessRow(id) : null);
-    }
-    if (url.pathname === "/rest/v1/business_outreach" && req.method === "GET") return send(res, 200, OUTREACH);
-    if (url.pathname === "/rest/v1/listing_sources" && (url.searchParams.get("listing_id") ?? "").includes(CLAIM_LISTING)) {
-      return send(res, 200, [{ listing_id: CLAIM_LISTING, raw_payload: { phone: CLAIM.phoneOnFile, email: "owner@shared-provider.test" } }]);
-    }
-    if (url.pathname === "/rest/v1/listings" && (url.searchParams.get("business_id") ?? "").includes(CLAIM_BIZ)) {
-      return send(res, 200, [{ id: CLAIM_LISTING, business_id: CLAIM_BIZ }]);
-    }
-    if (url.pathname === "/rest/v1/listing_sources" && req.method === "GET") {
-      return send(res, 200, staffish ? EXPIRING.map((r) => ({ listing_id: r.id, raw_payload: { phone: "0400 000 000" } })) : []);
-    }
-    if (url.pathname === "/rest/v1/listings" && req.method === "PATCH") {
-      const row = EXPIRING.find((r) => url.searchParams.get("id") === `eq.${r.id}`);
-      if (row) Object.assign(row, await readBody(req));
-      return send(res, 200, row ? [{ id: row.id }] : []);
-    }
-    if (url.pathname === "/rest/v1/listings" && (url.searchParams.get("select") ?? "").includes("businesses")
-      && !(url.searchParams.get("select") ?? "").includes("anonymised_id")) {
-      const ids = url.searchParams.get("id") ?? "";
-      if (ids.startsWith("in.")) return send(res, 200, EXPIRING.filter((r) => ids.includes(r.id)));
-      const rows = expiringRows(url.searchParams);
-      const offset = Number(url.searchParams.get("offset") ?? 0);
-      // The real API refuses a page past the end.
-      if (offset > 0 && offset >= rows.length) {
-        return send(res, 416, { code: "PGRST103", message: "Requested range not satisfiable" });
-      }
-      const some = rows.slice(offset, offset + Number(url.searchParams.get("limit") ?? rows.length));
-      return send(res, 200, some, { "content-range": `${offset}-${Math.max(offset + some.length - 1, 0)}/${rows.length}` });
-    }
-    if (url.pathname === "/rest/v1/listings" && req.method === "GET") {
-      const sel = url.searchParams.get("select") ?? "";
-      const slug = (url.searchParams.get("slug") ?? "").replace("eq.", "");
-      if (slug) {
-        const row = [...LISTINGS, REQUEST].find((l) => l.slug === slug);
-        return sendOne(row
-          ? { id: "c0000000-0000-4000-8000-000000000001", status: "active", user_id: null, metadata: {}, expires_at: inDays(30), ...row }
-          : null);
-      }
-      // The businesses with a profile page here have no live listing.
-      const ofOne = url.searchParams.has("business_id") || url.searchParams.has("user_id");
-      const rows = ofOne ? [] : sel.includes("anonymised_id") ? LISTINGS : sel.trim() === "postcode" ? LISTINGS.map((l) => ({ postcode: l.postcode })) : [];
-      return send(res, 200, rows, { "content-range": `0-${Math.max(rows.length - 1, 0)}/${rows.length}` });
+    const table = /^\/rest\/v1\/([a-z_]+)$/.exec(url.pathname)?.[1];
+    if (table && fixtures(req, res, table, url.searchParams, json, { isService, staffish }) !== false) return;
+    const answer = table ? rest(table, req.method, url.searchParams, req.headers, json, isService) : null;
+    if (answer) {
+      if (req.method !== "GET" && req.method !== "HEAD") writes.push(`${req.method} ${table}`);
+      return send(res, answer.status, answer.body, answer.headers);
     }
     if (url.pathname.startsWith("/rest/v1/")) return send(res, 200, single ? {} : []);
     send(res, 404, { message: "not found" });

@@ -7,6 +7,7 @@ type Call = { table: string; op: string; values?: Record<string, unknown>; filte
 const calls: Call[] = [];
 let answers: (c: Call) => { data?: unknown; error?: { message: string } | null };
 let photos: string[] = [];
+const removed: string[] = [];
 let ingestResult: Record<string, unknown> = {};
 let photoError: { message: string } | null = null;
 const deleteUser = vi.fn(async () => {
@@ -23,6 +24,7 @@ function query(table: string) {
   }
   q.select = () => q;
   q.maybeSingle = () => q;
+  q.delete = () => ((call.op = "delete"), q);
   for (const op of ["insert", "update"]) {
     q[op] = (values: Record<string, unknown>) => ((call.op = op), (call.values = values), q);
   }
@@ -42,6 +44,7 @@ const admin = {
       remove: async (paths: string[]) => {
         if (photoError) return { error: photoError };
         photos = photos.filter((p) => !paths.includes(`owner-1/${p}`));
+        removed.push(...paths);
         return { error: null };
       },
     }),
@@ -75,6 +78,7 @@ beforeEach(() => {
   calls.length = 0;
   sent.length = 0;
   photos = [];
+  removed.length = 0;
   photoError = null;
   deleteUser.mockClear();
 });
@@ -229,6 +233,31 @@ describe("deleting an account", () => {
     });
     expect(released?.filters).toContainEqual(["eq", "claimed_by", "owner-1"]);
     expect(calls.at(-1)?.table).toBe("auth.users");
+  });
+
+  it("removes what they told us as a fencer, but not a request to be left out", async () => {
+    const { deleteAccount } = await import("@/app/dashboard/settings/actions");
+    answers = (c) => {
+      if (c.op !== "select") return { data: null };
+      if (c.table === "businesses") return { data: [{ id: "biz-1" }] };
+      if (c.table === "listings") return { data: [{ id: "listing-1" }] };
+      return { data: c.table === "fencer_photos" ? [{ path: "fencers/listing-1/a.jpg" }] : null };
+    };
+    await expect(deleteAccount()).rejects.toThrow("redirect /?deleted=1");
+    expect(calls.find((c) => c.table === "listings")?.filters).toEqual([["or", "user_id.eq.owner-1,business_id.in.(biz-1)"]]);
+    expect(removed).toEqual(["fencers/listing-1/a.jpg"]);
+    const gone = calls.filter((c) => c.op === "delete" && c.table !== "auth.users");
+    expect(gone.map((c) => c.table)).toEqual(["fencer_photos", "confirmed_fencers"]);
+    expect(gone.every((c) => JSON.stringify(c.filters) === JSON.stringify([["in", "listing_id", ["listing-1"]]]))).toBe(true);
+    expect(calls.some((c) => c.table === "fencer_private")).toBe(false);
+  });
+
+  it("keeps the account when the fencer details can't be cleared", async () => {
+    const { deleteAccount } = await import("@/app/dashboard/settings/actions");
+    answers = (c) =>
+      c.table === "confirmed_fencers" ? { error: { message: "down" } } : { data: c.table === "listings" ? [{ id: "listing-1" }] : null };
+    expect((await deleteAccount()).ok).toBe(false);
+    expect(deleteUser).not.toHaveBeenCalled();
   });
 
   it.each(["vendor_reviews", "businesses", "photos"])("keeps the account when clearing %s fails", async (what) => {

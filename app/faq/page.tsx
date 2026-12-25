@@ -23,7 +23,7 @@ const FAQ_SCHEMA_ITEMS = [
   {
     question: "Where do the listings come from?",
     answer:
-      "Entries are either posted directly by business owners and farmers, or compiled from public online business profiles (Facebook, TrueLocal, Google Maps, or the business's own website). Unclaimed profiles carry an Unclaimed Profile badge so owners can claim and manage them for free.",
+      "Entries are either posted directly by business owners and farmers, or compiled from public online business profiles (Facebook, TrueLocal, Google Maps, or the business's own website). Each one says where we found it, and the owner can claim it, fix it or take it down for free from the bottom of its page. Fencers marked Confirmed have answered a farmer's job here or added themselves.",
   },
   {
     question: "How do I post a listing? Do I have to wait 7 days?",
@@ -72,10 +72,9 @@ export default function FaqPage() {
 
         <Q q="Where do the listings come from?">
           Most entries were found online: on Facebook, TrueLocal, Google Maps
-          or the business&apos;s own website. They carry an{" "}
-          <strong>Unclaimed Profile</strong> badge and say where we found them,
-          because the business didn&apos;t post them. Other listings are posted
-          directly by their owners.
+          or the business&apos;s own website. Their pages say where we found
+          them, because the business didn&apos;t post them. Other listings are
+          posted directly by their owners.
         </Q>
 
         <Q q="I'm a contractor. Is my business on here?">
@@ -122,15 +121,18 @@ export default function FaqPage() {
 
         <Q q="How do I contact someone directly?">
           Where the owner has claimed the business and added a phone or email,
-          contact buttons appear on the listing card and profile page. Contact
+          contact buttons appear on the listing card and profile page. A
+          confirmed fencer can choose to show their number too. Contact
           details typed into a post are shown to signed-in users on that
-          listing. For an unclaimed business, use the quote form and we forward
-          it. There are no lead fees.
+          listing. If nobody runs the page yet, press Get a quote: a few quick answers,
+          then you text or ring them yourself. There are no lead fees.
         </Q>
 
         <Q q="What do the badges mean?">
-          <strong>Unclaimed Profile</strong>: we found the business online and
-          the owner can claim it for free. <strong>Claimed</strong>: the
+          <strong>Confirmed by the owner</strong>: on the date shown they
+          answered a farmer&apos;s job here, or added themselves. What they do and
+          how far they travel comes from them.{" "}
+          <strong>Not confirmed yet</strong>: listed from public information. <strong>Claimed</strong>: the
           business owner manages the profile. <strong>ABN checked</strong>: we
           matched its 11-digit ABN on the Australian Business Register. Always
           check ABNs at{" "}

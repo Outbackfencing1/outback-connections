@@ -2,9 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import ListingCard from "@/components/browse/ListingCard";
+import IsThisYou from "@/components/detail/IsThisYou";
 import VendorTrustSection from "@/components/detail/VendorTrustSection";
 import ShareListingBar from "@/components/detail/ShareListingBar";
 import JsonLd from "@/components/seo/JsonLd";
+import { confirmedFor } from "@/lib/fencer-store";
+import { plainDate } from "@/lib/fencers";
 import { breadcrumbJsonLd, localBusinessJsonLd } from "@/lib/seo";
 import { publicBusinessContact, type VendorTrustSummary } from "@/lib/trust";
 import { isEligiblePublishedJobListing } from "@/lib/work-board";
@@ -151,6 +154,10 @@ export default async function PublicVendorProfilePage({
   const profilePostcode = bizRow?.postcode ?? listings[0]?.postcode ?? "2800";
   const profileState = bizRow?.state_code ?? listings[0]?.state ?? "NSW";
   const ownContact = publicBusinessContact(bizRow);
+  const notTheirsYet = !!bizRow && !ownContact.ownerControlled;
+  // They answered a farmer's job from their own link, or added themselves.
+  const services = notTheirsYet ? (rawListings ?? []).filter((r) => r.kind === "service_offering").slice(0, 5) : [];
+  const confirmed = (await Promise.all(services.map((r) => confirmedFor(supabase, r.id)))).find(Boolean) ?? null;
   const profileCategory = listings[0]?.category?.label ?? "Rural Contractor";
   const profileJsonLd = localBusinessJsonLd({
     name: fallbackTitle,
@@ -187,18 +194,18 @@ export default async function PublicVendorProfilePage({
         viewerId={viewer?.id ?? null}
         showProfileLink={false}
         isPageHeading
+        confirmedOn={confirmed?.confirmed_on ?? null}
+        showClaimPrompt={false}
         fallback={
           <header className="mt-6">
             <h1 className="text-2xl font-bold tracking-tight text-neutral-900 [overflow-wrap:anywhere] sm:text-3xl">
               {fallbackTitle}
             </h1>
-            {bizRow && !ownContact.ownerControlled && (
+            {notTheirsYet && (
               <p className="mt-2 text-sm text-neutral-700">
-                Unclaimed directory listing. We found this business online; it wasn&apos;t
-                posted by the owner.{" "}
-                <Link href={`/claim/${bizRow.id}`} className="font-semibold text-green-800 underline">
-                  Is this your business? Claim it free →
-                </Link>
+                {confirmed
+                  ? `Confirmed by the owner, ${plainDate(confirmed.confirmed_on)}.`
+                  : "We made this page from public information."}
               </p>
             )}
           </header>
@@ -235,6 +242,8 @@ export default async function PublicVendorProfilePage({
           </div>
         )}
       </section>
+
+      {notTheirsYet && <IsThisYou title={fallbackTitle} slug={services[0]?.slug ?? null} businessId={bizRow.id} confirmed={!!confirmed} />}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 // app/robots.ts
 import type { MetadataRoute } from "next";
 
-// Private areas no crawler should index (auth, dashboard, API), and /go/,
-// the tracked redirects to the operator's store.
-const DISALLOW = ["/api/", "/auth/", "/dashboard/", "/go/", "/signin", "/signup", "/verify/"];
+// Private areas no crawler should index (auth, dashboard, API), /go/, the
+// tracked redirects to the operator's store, /j/ and /c/, the private links, and /fix/ forms.
+const DISALLOW = ["/api/", "/auth/", "/dashboard/", "/go/", "/j/", "/c/", "/fix/", "/signin", "/signup", "/verify/"];
 
 // AI-answer + search engines we explicitly welcome. Listing them by name makes
 // the allow intent unambiguous (some default to not-crawling unless named).

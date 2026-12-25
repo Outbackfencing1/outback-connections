@@ -1,10 +1,130 @@
 # HANDOFF
 
-Date: 2026-10-17 (previous: 2026-10-10)
+Date: 2026-12-22 (previous: 2026-10-17)
 Branch: `main`. Live: https://www.outbackconnections.com.au
 
 Everything from the 6 Sep, 2 Oct, 10 Oct, and 17 Oct sessions is on `main` and deployed.
 Pushing to `main` deploys production.
+
+---
+
+## 25 Dec 2026: any rural job, a jobs board, workers of every trade, ratings (branch `feat/any-rural-job`, on top of `feat/profiles-until-claimed`, NOT merged)
+
+**Merge order:** the database step first (`_drafts/20261225160000_any_rural_job.sql`, after
+`20261225150100_work_calendars.sql`), then this code. The new code reads columns that step adds.
+
+- **`/post/work`**: any rural job, no account. 15 kinds of work (`lib/work-types.ts`). Fencing keeps
+  `/post/fencing-job`. Get a quote on any page nobody runs, freight included, opens it with that business
+  first: Text for a mobile, Call for a landline. No number at all: we say so and offer others.
+- **Jobs board** (`/jobs`, `/jobs/take/<ref>`): a farmer puts a job up from their own job page.
+- **`/post/worker`**: add yourself for any work, no account; ends on `/c/<token>` with the calendar and
+  skills. Staff OK first, or a texted code once the phone check is switched on (`lib/phone-check.ts`).
+- **Ratings** on the "Did the job get done?" form. Old one-tap vouches are gone, and a review now needs a
+  quote request we passed on.
+- **Distances** cover 329 NSW towns (was about 95 around Orange).
+
+**Not tested:** a real phone, and the phone check against Twilio.
+
+---
+
+## 25 Dec 2026: listed profiles stay up, and a booked or free calendar (branch `feat/profiles-until-claimed`, on top of PR 33, NOT merged)
+
+Josh: profiles stay on until claimed, show direct contact details, and once claimed the owner gets a
+calendar so they can easily say when they're booked or available.
+
+**What changed**
+- **A page we made for a business** (`components/detail/ListedBusiness.tsx`): what they do and where,
+  Get a quote, and a quiet foot with "Is this you? Manage this profile" and "Fix or remove it". No badge,
+  no end date, no filler text. The auto-written descriptions are left in the database but not shown.
+- **Get a quote now reaches the fencer.** For a fencer we hold a mobile for, it opens the short job
+  form with them first, and the farmer texts them. Before, it only reached our own queue. Everyone
+  else still gets the old form, which our team has to pass on by hand.
+- **Fix or remove** (`/fix/<slug>`): no account. Taking a number or page down works straight away, up
+  to three a day per connection, and hides the business from the People list too. Staff can put back
+  exactly what was there (`apply_fix_request()` and `undo_fix_request()`).
+- **Calendar** (`/c/<token>`): the owner taps a day or a week. No sign-in on that link. Farmers see
+  "Next free: week of ...". After 30 days without a touch it says to ask instead. It also moves
+  someone who is free soon up the best three, and someone booked for eight weeks down.
+- **Their own published number** (`/dashboard/admin/listed-numbers`): checks whether the number we hold is
+  on the business's own website. An admin then switches it on. Nothing is on by default.
+
+**Database: three drafts, NOT applied**, in `supabase/migrations/_drafts/` (`20261225150000`,
+`150100`, `150200`). The code works without them: no calendar, no numbers, and Fix or remove asks
+people to email. Each has its undo at the top. The first one also puts back profiles that ran out.
+
+**Not tested:** a real phone, and the website check against real websites.
+
+**CI** now also clicks through the built site in a phone-sized browser (`screens` in `ci.yml`).
+
+---
+
+## 22 Dec 2026: post a fencing job, text the best three, one-row phone menu (branch `feat/orange-fencers`, draft PR 33, NOT merged)
+
+Josh's brief: something a farmer trusts and can use on a phone in two minutes.
+Fencing around Orange first. Free for everyone. Changed the same day: nobody
+rings fencers, and we send no texts. (The first draft had a calling screen and
+an SMS service; both are gone from this branch.)
+
+**What changed**
+- **Fencing page** (`components/browse/FencingBrowse.tsx`, `FencerLists.tsx`): confirmed fencers
+  first as big cards (photos, skills, travel distance, finished jobs, call button). Everyone else
+  is a plain list, "Other fencers in the area, not confirmed yet". Finished jobs move a card up.
+- **Post a fencing job** (`/post/fencing-job`): need, postcode, metres, when. No sign-in. Shows the
+  best three by skill, distance and activity (`rankFencers` in `lib/fencers.ts`). Each has a Text
+  button that opens the farmer's own messages app with the job and a private link written.
+- **Fencer's link** (`/j/<token>`): "I can do it", then a price or a time to ring. That confirms
+  their profile. They can also add skills, distance, number and photos, say a job is finished, or
+  ask not to be shown. An answer from the farmer's own phone or connection waits for our OK.
+- **Afterwards:** the farmer's page (same address style, a different token) asks who did it, metres
+  and cost. Only the farmer's word counts as a finished job.
+- **Add yourself** (`/post/fencer`): skills, area, photos, phone. No account. Waits for our OK. A
+  mobile we already list updates that listing.
+- **Get the mesh and pickets priced:** emails Daryl the metres, place, name and number, with consent.
+- **Five counts** on the dashboard and `/dashboard/admin/fencing-jobs`: started, posted, tapped
+  Text, fencer replied, job done. We can see a tap, not whether the text was sent.
+- **The "What are you posting?" page** leads with the two forms that need no account.
+- **QR addresses for order inserts:** `/job` opens the job form and `/fencer` opens "add yourself",
+  both tagged `order_insert` (`next.config.mjs`). Taken from PR 31, which this replaces.
+- **"Unclaimed"** is gone from everything people read. The stored value `unclaimed` stays.
+  Unconfirmed profiles end with "Listed from public information. Is this you?"
+- **Phone menu** is one row (`components/MobileMenu.tsx`) and works without JavaScript.
+
+**Private numbers, a rule change approved by Josh on 22 Dec:** a listed fencer's mobile (kept only in
+`listing_sources.raw_payload`) is shown to a farmer who posts a job, for that job's three
+fencers, confirmed or not, for 90 days. Never on public pages. Five jobs an hour per connection. AGENTS.md and the
+privacy page say so.
+
+**Previews run in practice mode** (`lib/practice-mode.ts`): made-up fencers labelled as samples, and
+the new screens save and send nothing. Old quote forms on real pages there are real.
+
+**Tables: on the live database since 22 Dec, approved by Josh.**
+`20261222025750_confirmed_fencers.sql` and `20261222030959_fencing_jobs.sql`, checked to match what
+ran. All five tables are empty and nothing on `main` uses them yet. Visitors can read
+`confirmed_fencers` only; the other four are service-role only. **So merging this branch switches the
+new screens on straight away**: there is no other step. Undo notes are at the top of each file.
+
+**Done on the live database on 22 Dec, approved by Josh:** 238 active listings due to expire by
+18 Jan got 90 more days (235 found online, 3 owner-posted). Nothing else was changed. The next
+listing expires on 24 Mar 2027.
+
+**Merged with the trust hotfix (PR 34) on 22 Dec, then the People page fixes (PR 35) and the 20-email limit (PR 36) on 23 Dec, and the sales queue, town search and guide (PR 37) on 24 Dec.** Where
+they disagreed: `main` decides who counts as an owner, whose phone or email shows and when a page
+points to an enquiry form; this branch decides the wording. Also:
+- The best three now leave out anyone `outreachMarks()` finds: do not contact covers the same
+  business on another site, and invalid or duplicate entries are out too.
+- Deleting an account also removes a fencer's confirmation, number and photo files. "Don't show me"
+  stays.
+- `/profile/<id>` shows when a fencer has confirmed, and ends with "Is this you?" like a listing.
+- The fencers page has PR 37's town search, and shows a business listed twice once. A confirmed
+  fencer's listing always wins over its copy (`lib/fencer-duplicates.ts`).
+- The phone menu is this branch's, now used up to 1024px wide.
+- PR 37's "Claim free" link at the top of a listing is gone: "Is this you?" is at the bottom only.
+
+**Tested:** unit tests, both migrations on a throwaway Postgres, who can read and write the live
+tables, and the whole path in a browser against `scripts/fake-supabase`. Not tested: a real phone
+opening its messages app, an email to Daryl, and saving a job in the live tables. Two older checks in
+`scripts/fake-supabase/usability.spec.ts` fail because they expect the wording and hidden sections
+from before 17 Oct; this branch didn't touch either page.
 
 ---
 
@@ -100,9 +220,8 @@ with the live column layout, not on a Supabase branch. `trust_4` replaces
   the status dot colours are.
 
 **Still open**
-- `feat/daryl-queue` and `feat/orange-fencers` change some of the same files
-  (both this branch and `feat/orange-fencers` add `lib/private-contact.ts`) and
-  will need merging with this.
+- `feat/daryl-queue` changes some of the same files and will need merging with
+  this. `feat/orange-fencers` has it merged in.
 - One follow-up on contact permissions is in the private review file
   (data/review-2026-12-22.md, not in git).
 - The outreach workspace checks only the record in front of it. A business listed

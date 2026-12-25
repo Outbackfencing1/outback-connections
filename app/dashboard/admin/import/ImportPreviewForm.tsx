@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { csvToObjects } from "@/lib/csv";
+import RuralFile from "./RuralFile";
 import { buildDirectoryRecord, csvRowToInput } from "@/lib/directory-records";
 import {
   previewImport,
@@ -59,7 +60,7 @@ export default function ImportPreviewForm() {
   async function doCommit() {
     if (!preview) return;
     const ok = window.confirm(
-      `Import ${preview.summary.valid} valid row(s) now?\n\nThis writes scraped, UNCLAIMED listings to the LIVE marketplace. Invalid rows are skipped.`
+      `Import ${preview.summary.valid} valid row(s) now?\n\nThis writes listings found online to the LIVE site, marked not confirmed. Invalid rows are skipped.`
     );
     if (!ok) return;
     setCommitting(true);
@@ -75,6 +76,15 @@ export default function ImportPreviewForm() {
 
   return (
     <div className="mt-6">
+      <RuralFile
+        onUse={(records) => {
+          setJson(JSON.stringify(records, null, 2));
+          setCsvNotes([]);
+          setPreview(null);
+          setCommitted(null);
+          setError(null);
+        }}
+      />
       <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
         <label className="block text-sm font-medium text-neutral-800">
           Or load a spreadsheet (CSV)
@@ -176,7 +186,7 @@ export default function ImportPreviewForm() {
           </div>
           <p className="mt-3 text-xs text-neutral-500">
             Nothing has been written. Review the table, then commit the valid rows.
-            Every imported listing is <strong>scraped / unclaimed</strong> and shown
+            Every imported listing is <strong>marked not confirmed</strong> and shown
             that way publicly.
           </p>
         </div>

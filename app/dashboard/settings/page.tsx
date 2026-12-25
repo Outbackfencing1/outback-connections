@@ -220,7 +220,7 @@ export default async function SettingsPage() {
           This deletes your account and all {listingCount ?? 0} of your
           listings immediately. It cannot be undone. If you claimed a business,
           the details you added go too, but its name and district stay in the
-          directory, marked unclaimed. Email help@outbackconnections.com.au if
+          directory, marked as not confirmed. Email help@outbackconnections.com.au if
           you want that taken down as well.
         </p>
         <div className="mt-3">

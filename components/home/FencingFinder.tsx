@@ -4,6 +4,7 @@
 // into active regions and other rural trades.
 import Link from "next/link";
 import { createAnonClient } from "@/lib/supabase/anon";
+import { ADD_WORKER_PATH, postWorkHref } from "@/lib/job-form";
 import { deduplicateDirectoryListings } from "@/lib/directory-records";
 import { regionCounts } from "@/lib/regions";
 import { fetchAllRows } from "@/lib/fetch-all-rows";
@@ -150,21 +151,30 @@ sb
               Rural freight &amp; carriers
             </Link>
             <Link href="/services" className="font-semibold text-green-800 underline">
-              All 24 service categories →
+              All kinds of work →
             </Link>
           </div>
         )}
 
-        <p className="mt-3.5 text-xs text-neutral-600">
-          Prefer contractors to come to you?{" "}
+        <p className="mt-3.5 text-sm text-neutral-800">
+          Or skip the list:{" "}
           <Link
-            href={`/post/service/request?category=${CATEGORY}`}
+            href={postWorkHref()}
             className="font-semibold text-green-800 underline"
           >
-            Post the fencing job
+            say what you need done
           </Link>{" "}
-          for free. Entries marked not confirmed yet were found online; our Orange team forwards your
-          quote request privately to that business only.
+          and see the best three people for it. Fencing, shearing, carting, harvest, anything rural.
+        </p>
+        <p className="mt-2 text-sm text-neutral-800">
+          Looking for rural work?{" "}
+          <Link href={ADD_WORKER_PATH} className="font-semibold text-green-800 underline">
+            Add yourself
+          </Link>{" "}
+          in two minutes.
+        </p>
+        <p className="mt-3 text-xs text-neutral-600">
+          Free to use. Entries marked not confirmed yet were found online. You text or ring them yourself.
         </p>
       </div>
     </section>

@@ -312,7 +312,7 @@ describe("submitEnquiry never emails a farmer's details to an address nobody has
       expect(res).toEqual({ ok: true, reference: "ENQ-UNIT-0001", direct: false });
       expect(state.emailImpl).toHaveBeenCalledTimes(1);
       expect(state.emailImpl.mock.calls[0][0]).toMatchObject({ to: "team@example.test" });
-      expect(String(state.emailImpl.mock.calls[0][0].text)).toContain("UNCLAIMED, forward it");
+      expect(String(state.emailImpl.mock.calls[0][0].text)).toContain("NOT CLAIMED, forward it");
       expect(state.enquiries[0].status).toBe("new");
     });
   }

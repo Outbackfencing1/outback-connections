@@ -29,5 +29,21 @@ export async function GET(req: NextRequest) {
   if (enqError) console.error("[cron] purge_old_enquiries failed:", enqError.message);
   else console.info("[cron] purged", enq, "listing_enquiries rows older than 12 months");
 
-  return NextResponse.json({ ok: true, deleted: data, enquiries_deleted: enqError ? null : enq });
+  // Fencing jobs hold a farmer's mobile under the same promise. The function
+  // comes with the fencing_jobs migration; without it there's nothing to purge.
+  const { data: jobs, error: jobsError } = await admin.rpc("purge_old_fencing_jobs");
+  if (jobsError && jobsError.code !== "PGRST202") {
+    console.error("[cron] purge_old_fencing_jobs failed:", jobsError.message);
+  }
+
+  // What businesses told us on "Fix or remove this page". Same promise.
+  const { error: fixError } = await admin.rpc("purge_old_fix_requests");
+  if (fixError && fixError.code !== "PGRST202") console.error("[cron] purge_old_fix_requests failed:", fixError.message);
+
+  return NextResponse.json({
+    ok: true,
+    deleted: data,
+    enquiries_deleted: enqError ? null : enq,
+    fencing_jobs_cleaned: jobsError ? null : jobs,
+  });
 }

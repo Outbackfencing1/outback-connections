@@ -115,8 +115,8 @@ export default function DirectoryAddForm({
           {added.action === "created" ? "Added" : "Updated"}: {added.title}
         </p>
         <p className="mt-2">
-          It&apos;s live as an <strong>unclaimed</strong> directory entry with a business record,
-          so the owner can claim it. Phone and email stay private until they do.
+          It&apos;s live, marked <strong>not confirmed yet</strong>, with a business record,
+          so the owner can claim it. Phone and email aren&apos;t shown on the page until they do.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           {added.href && (
@@ -424,7 +424,7 @@ export default function DirectoryAddForm({
             {preview.valid
               ? preview.action === "update"
                 ? "This business is already in the directory. Adding will refresh it."
-                : "Ready to add as a new unclaimed entry."
+                : "Ready to add."
               : "Can't add this yet."}
           </p>
           <ul className="mt-2 space-y-1 text-xs">

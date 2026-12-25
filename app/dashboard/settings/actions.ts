@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupAbn } from "@/lib/abr";
+import { forgetFencers } from "@/lib/fencer-photos";
 import {
   isValidAvailabilityStatus,
   isValidInsuranceBadge,
@@ -74,6 +75,15 @@ export async function deleteAccount(): Promise<DeleteResult> {
 
   const photoError = await removeProfilePhotos(admin, userId);
   if (photoError) return stop("photos not removed", photoError);
+
+  // What they told us as a fencer hangs off the listing, not the account.
+  const { data: theirListings, error: listingError } = await admin
+    .from("listings")
+    .select("id")
+    .or([`user_id.eq.${userId}`, ...(ownedIds.length > 0 ? [`business_id.in.(${ownedIds.join(",")})`] : [])].join(","));
+  if (listingError) return stop("listing read failed", listingError.message);
+  const fencerError = await forgetFencers(admin, (theirListings ?? []).map((l) => l.id as string));
+  if (fencerError) return stop("fencer details not removed", fencerError);
 
   // The business row survives. Take back what the owner added and make it
   // claimable again. The name and district stay. The website goes because the

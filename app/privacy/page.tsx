@@ -8,7 +8,7 @@ export const metadata = {
 };
 
 const POLICY_VERSION = "v3-2026-04-25-app-compliant-draft";
-const LAST_UPDATED = "25 April 2026";
+const LAST_UPDATED = "22 December 2026";
 
 export default function PrivacyPage() {
   return (
@@ -61,7 +61,8 @@ export default function PrivacyPage() {
         <h2 className="text-xl font-bold">Anonymity and pseudonyms (APP 2)</h2>
         <p className="text-neutral-800">
           You can browse listings without giving us any personal
-          information. To post or contact a listing you must sign up with
+          information. You can also post a fencing job without an account or your
+          name. To post any other listing you must sign up with
           an email address; we don&apos;t require your real name on the
           public listing (a display name is fine).
         </p>
@@ -92,8 +93,8 @@ export default function PrivacyPage() {
           on a listing, your name, the phone number and/or email you give,
           the job postcode, your message, and the time, IP address and
           browser used to record your consent. We pass these details to that
-          one business only, so they can quote you. If the listing is
-          unclaimed, our team forwards them by phone or email. No account is
+          one business only, so they can quote you. If the owner
+          hasn&apos;t claimed the listing, our team forwards them by phone or email. No account is
           needed and we don&apos;t add you to any list. About a week later we
           may email you once to ask whether the business got back to you; your
           answer is stored against that request and shown on the business&apos;s
@@ -101,12 +102,52 @@ export default function PrivacyPage() {
           quote requests&rdquo;), never with your name.
         </p>
         <p className="text-neutral-800">
+          <strong>Jobs you post:</strong> the kind of work, what you write about
+          it, the postcode and timing you give, with your IP address and
+          browser to stop misuse. We pick up to three people and you text or ring them
+          from your own phone, so they get your number from you, not from us.
+          We record that you tapped the Text or Call button, what they answered,
+          and how it went, the metres and the cost if you tell us. If you put the job
+          on the jobs board, everyone can see the work, the town and when; your first
+          name and mobile go to at most five people who have a page here and say they
+          can do it. If you rate someone, we show the stars and your words as
+          &ldquo;Farmer near&rdquo; your town, never your name. If you ask for materials to
+          be priced, your name, mobile and job go to Outback Fencing &amp; Steel
+          Supplies, the business that runs this site.
+        </p>
+        <p className="text-neutral-800">
+          <strong>People looking for work:</strong> if you answer a job or add yourself, we show
+          what you tell us: the kinds of work, where you work, how far you
+          travel, photos once we&apos;ve looked at them, and your mobile only if
+          you tick to show it. We remember your own private page on your phone with a
+          cookie, so you don&apos;t need a password.
+        </p>
+        <p className="text-neutral-800">
+          <strong>Businesses listed from public information:</strong> we list
+          rural businesses we find online. Phone numbers and emails we found
+          stay off the site, unless the business shows that number on its own
+          website, in which case we link to that page. If a farmer posts a job and
+          you&apos;re one of the three picked, they can see your number on their
+          private job page so they can text or ring you about it. To stop that, tap
+          &ldquo;Don&apos;t show me to farmers posting jobs&rdquo; on the link in
+          their text, or email us and we&apos;ll do it or take you off
+          completely. &ldquo;Fix or remove it&rdquo; at the foot of your page
+          takes your number or the whole page down straight away, with no
+          account. We keep that request, any name or number you leave, and the
+          IP address it came from for up to 12 months.
+        </p>
+        <p className="text-neutral-800">
+          <strong>Your calendar:</strong> if you run your own profile and mark
+          days booked or free, farmers see those days and when you last changed
+          them. Nothing about who you&apos;re working for is asked or shown.
+        </p>
+        <p className="text-neutral-800">
           <strong>Server logs:</strong> IP address, browser user agent,
           request timestamps. Standard infrastructure logging from Vercel.
         </p>
         <p className="text-neutral-800">
-          <strong>Cookies:</strong> see <Link href="/cookies" className="underline">our cookies notice</Link> for the full list. Today: auth session
-          cookies only — no analytics, no tracking pixels.
+          <strong>Cookies:</strong> see <Link href="/cookies" className="underline">our cookies notice</Link> for the full list. Only ones the
+          site needs to work: no analytics cookies, no tracking pixels.
         </p>
         <p className="text-neutral-800">
           We use this information to run the marketplace, prevent abuse,
@@ -273,7 +314,8 @@ export default function PrivacyPage() {
         </p>
         <p className="text-neutral-800">
           If you had claimed a business, everything you added to it is removed
-          too. Its name and district stay in the directory, marked unclaimed.
+          too, including fencing photos and a number you chose to show. Its
+          name and district stay in the directory, marked as not confirmed.
           Email help@outbackconnections.com.au if you want that taken down as
           well.
         </p>
@@ -298,6 +340,11 @@ export default function PrivacyPage() {
             with the listing or the flagger&apos;s account.
           </li>
           <li>Quote requests: deleted 12 months after you send them.</li>
+          <li>
+            Jobs: after 12 months we delete the IP address, browser, name,
+            mobile, what you wrote and private links, and keep the kind of work,
+            postcode, metres and cost.
+          </li>
           <li>
             Defamation complaints: kept for 7 years (limitation period
             under the Defamation Act 2005).

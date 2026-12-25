@@ -1,11 +1,13 @@
 // components/Header.tsx — server component.
-// Single-row desktop nav (>=1024px) with zero horizontal overflow, and a
-// compact single-row mobile header with a progressive <details> menu drawer
-// so mobile screens aren't eaten by a 4-row sticky link wall.
+// Reads auth server-side so the nav can show "Sign in" or "Dashboard +
+// Sign out" without needing client-side hydration.
+// From 1024px it is one row of links. Below that it is still one row: the name,
+// "Post a job", and a Menu that opens without JavaScript (components/MobileMenu.tsx).
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/dashboard/actions";
-import MobileMenu from "./MobileMenu";
+import MobileMenu from "@/components/MobileMenu";
+import { postWorkHref } from "@/lib/job-form";
 
 const primaryLinks: { href: string; label: string }[] = [
   { href: "/services", label: "Services" },
@@ -23,11 +25,11 @@ export default async function Header() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80 print:hidden">
-      <div className="mx-auto max-w-6xl px-4 py-2.5 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-3">
+      <div className="mx-auto max-w-6xl px-4 py-2 sm:px-6 lg:px-8 lg:py-2.5">
+        <div className="flex items-center justify-between gap-3 max-[350px]:gap-2">
           <Link
             href="/"
-            className="shrink-0 text-base font-extrabold leading-tight text-green-800 sm:text-lg"
+            className="w-min shrink-0 py-1 text-base font-extrabold leading-[1.1] text-green-800 max-[350px]:text-sm max-[350px]:leading-[1.1] sm:w-auto sm:text-lg"
           >
             Outback Connections
           </Link>
@@ -85,21 +87,24 @@ export default async function Header() {
             )}
           </nav>
 
-          {/* Mobile & tablet compact single-row bar (<1024px): ~54px tall */}
-          <div className="flex items-center gap-2 lg:hidden">
+          {/* Phones and tablets (<1024px): one row */}
+          <div className="flex shrink-0 items-center gap-2 max-[350px]:gap-1.5 lg:hidden">
             <Link
-              href="/services/fencing-contractor"
-              className="hidden rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:border-green-700 sm:inline-flex"
+              href={postWorkHref()}
+              className="flex min-h-11 items-center whitespace-nowrap rounded-lg bg-green-700 px-3 text-base font-semibold text-white max-[350px]:px-2 max-[350px]:text-sm"
             >
-              Find fencers
+              Post a job
             </Link>
-            <Link
-              href="/post"
-              className="inline-flex items-center rounded-lg bg-green-700 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-800"
-            >
-              + Post
-            </Link>
-            <MobileMenu links={links} signedIn={signedIn} signOutAction={signOut} />
+            <MobileMenu
+              links={[
+                { href: "/services/fencing-contractor", label: "Find a fencer" },
+                { href: "/post/worker", label: "Looking for work? Add yourself" },
+                ...links,
+                { href: "/post", label: "Post a listing" },
+              ]}
+              signedIn={signedIn}
+              signOutAction={signOut}
+            />
           </div>
         </div>
       </div>

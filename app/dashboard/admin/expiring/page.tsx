@@ -161,9 +161,9 @@ export default async function ExpiringListingsPage({
     <div className="mx-auto max-w-3xl px-4 py-10">
       <h1 className="text-3xl font-bold tracking-tight">Expiring listings</h1>
       <p className="mt-2 text-sm text-neutral-700">
-        These businesses haven&apos;t claimed their listing, so it drops off unless one of us checks
-        it. Open the source, make sure the business is still trading, then tick it. Ticked listings
-        stay up for another {RENEW_DAYS} days.
+        Businesses offering a service stay up until they claim their page, so they aren&apos;t listed here any more.
+        This is for the rest, like carriers: open the source, make sure the business is still trading, then tick it.
+        Ticked listings stay up for another {RENEW_DAYS} days.
       </p>
       <p className="mt-2 text-sm text-neutral-700">
         Only tick the ones you looked at today. If you can&apos;t tell, press

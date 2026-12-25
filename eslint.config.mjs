@@ -9,6 +9,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Type declarations for plain .mjs files; the parser reads them as JS.
+    "**/*.d.mts",
     // Agent worktrees live here (gitignored); their builds aren't our source.
     ".claude/**",
   ]),

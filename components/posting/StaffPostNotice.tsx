@@ -22,7 +22,7 @@ export default async function StaffPostNotice({ kind }: { kind: "job" | "freight
           <Link href="/dashboard/directory/add" className="underline">
             Add a directory entry
           </Link>{" "}
-          so it&apos;s marked unclaimed with where we found it.
+          so it says where we found it.
         </p>
       )}
     </div>
