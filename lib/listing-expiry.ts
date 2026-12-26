@@ -1,7 +1,8 @@
 // lib/listing-expiry.ts
 // A listed business stays up until someone claims it (Josh, 25 Dec 2026).
 // expires_at can't be empty, so "no end date" is this far-off date, set by the
-// trigger in unclaimed_profiles_stay_up.sql. Nobody should ever read it.
+// trigger in unclaimed_profiles_stay_up.sql, and for carriers in
+// listed_carriers_stay_up.sql. Nobody should ever read it.
 
 export const NO_END_DATE = "2099-12-31T00:00:00.000Z";
 

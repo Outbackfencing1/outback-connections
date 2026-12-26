@@ -35,7 +35,7 @@ export type CheckedRow = {
   shown: boolean;
   removed_at: string | null;
 };
-export type Candidate = { business_id: string; title: string; slug: string; site: string; phone: string; checked: CheckedRow | null };
+export type Candidate = { business_id: string; title: string; slug: string; kind: string; site: string; phone: string; checked: CheckedRow | null };
 
 const first = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 
@@ -56,8 +56,8 @@ export async function candidates(admin: SupabaseClient): Promise<{ rows: Candida
     fetchAllRows((from, to) =>
       admin
         .from("listings")
-        .select("id, title, slug, business_id, under_review, flag_count, business:businesses(website_url, claimed_by), sources:listing_sources(raw_payload)")
-        .eq("kind", "service_offering")
+        .select("id, title, slug, kind, business_id, under_review, flag_count, business:businesses(website_url, claimed_by), sources:listing_sources(raw_payload)")
+        .in("kind", ["service_offering", "freight"])
         .eq("status", "active")
         .eq("data_source", "scraped")
         .is("user_id", null)
@@ -80,6 +80,7 @@ export async function candidates(admin: SupabaseClient): Promise<{ rows: Candida
     flag_count: number | null;
     title: string;
     slug: string;
+    kind: string;
     business_id: string | null;
     business: { website_url: string | null; claimed_by: string | null } | { website_url: string | null; claimed_by: string | null }[] | null;
     sources: { raw_payload: unknown }[] | null;
@@ -89,7 +90,7 @@ export async function candidates(admin: SupabaseClient): Promise<{ rows: Candida
     const phone = plainPhone(contactFromRawPayloads((l.sources ?? []).map((s) => s.raw_payload)).phone);
     if (!l.business_id || seen.has(l.business_id) || !b || b.claimed_by || !phone || !couldBeTheirOwnSite(b.website_url)) continue;
     seen.add(l.business_id);
-    rows.push({ business_id: l.business_id, title: l.title, slug: l.slug, site: b.website_url!, phone: showPhone(phone), checked: byBusiness.get(l.business_id) ?? null });
+    rows.push({ business_id: l.business_id, title: l.title, slug: l.slug, kind: l.kind, site: b.website_url!, phone: showPhone(phone), checked: byBusiness.get(l.business_id) ?? null });
   }
   return { rows, listed: listings.data.length };
 }

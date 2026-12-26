@@ -38,7 +38,7 @@ function fakeAdmin(listings: unknown[], checked: unknown[] = []) {
   const data: Record<string, unknown[]> = { listings, published_contacts: checked, fencer_private: [] };
   const from = (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const k of ["select", "eq", "is", "not", "order", "limit", "range"]) q[k] = () => q;
+    for (const k of ["select", "eq", "in", "is", "not", "order", "limit", "range"]) q[k] = () => q;
     q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: data[table], error: null }).then(ok);
     q.upsert = async (row: Record<string, unknown>) => (saved.push(row), { error: null });
     return q;

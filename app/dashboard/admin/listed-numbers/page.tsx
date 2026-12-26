@@ -2,7 +2,7 @@
 // websites, and requests to fix or remove a listing.
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { relativeTime } from "@/lib/format";
+import { listingHref, relativeTime } from "@/lib/format";
 import { isMissingTable } from "@/lib/db-errors";
 import { candidates, due } from "@/lib/published-contact-store";
 import { getStaffAccess } from "@/lib/staff-access";
@@ -140,7 +140,7 @@ export default async function ListedNumbersPage() {
           {matched.map((r) => (
             <li key={r.business_id} className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0 [overflow-wrap:anywhere]">
-                <Link href={`/services/listing/${r.slug}`} className="font-semibold underline">
+                <Link href={listingHref(r.kind, r.slug)} className="font-semibold underline">
                   {r.title}
                 </Link>
                 <p className="text-sm text-neutral-700">

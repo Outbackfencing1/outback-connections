@@ -8,7 +8,6 @@ import { postWorkHref } from "@/lib/job-form";
 import { workForCategory } from "@/lib/work-types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import ContactBlock from "@/components/detail/ContactBlock";
-import ScrapedNotice from "@/components/detail/ScrapedNotice";
 import IsThisYou from "@/components/detail/IsThisYou";
 import ExpiredListingBanner from "@/components/detail/ExpiredListingBanner";
 import FlagForm from "@/components/detail/FlagForm";
@@ -27,6 +26,8 @@ import {
   breadcrumbJsonLd,
 } from "@/lib/seo";
 import { logEvent } from "@/lib/analytics";
+import { publishedContactFor } from "@/lib/published-contact-store";
+import { expiryText } from "@/lib/listing-expiry";
 import { publicBusinessContact } from "@/lib/trust";
 import { enquiryNoticeFrom } from "@/lib/enquiry-fallback";
 
@@ -34,6 +35,9 @@ export const dynamic = "force-dynamic";
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
+
+const META_COLS =
+  "title, description, postcode, state, status, data_source, category:categories(label), business:businesses(suburb, claim_status, claimed_by)";
 
 export async function generateMetadata({
   params,
@@ -44,7 +48,7 @@ export async function generateMetadata({
   const supabase = createClient();
   let { data } = await supabase
     .from("listings")
-    .select(`title, description, postcode, status, category:categories(label)`)
+    .select(META_COLS)
     .eq("slug", slug)
     .eq("kind", "freight")
     .maybeSingle();
@@ -54,7 +58,7 @@ export async function generateMetadata({
     if (admin) {
       const fb = await admin
         .from("listings")
-        .select(`title, description, postcode, status, category:categories(label)`)
+        .select(META_COLS)
         .eq("slug", slug)
         .eq("kind", "freight")
         .in("status", ["active", "expired", "closed"])
@@ -71,8 +75,21 @@ export async function generateMetadata({
     listingTitle: data.title,
     categoryLabel: cat?.label ?? "Freight",
     postcode: data.postcode,
+    state: data.state,
   });
-  const description = buildDescription(data.description);
+  const biz = Array.isArray(data.business) ? data.business[0] : data.business;
+  const description =
+    data.data_source === "scraped" && !publicBusinessContact(biz).ownerControlled
+      ? formatListingDescription({
+          description: data.description,
+          businessName: data.title,
+          categoryName: cat?.label,
+          suburb: biz?.suburb ?? null,
+          postcode: data.postcode,
+          state: data.state,
+          unclaimed: true,
+        })
+      : buildDescription(data.description);
   return {
     title,
     description,
@@ -168,10 +185,15 @@ export default async function FreightDetailPage({
   const resolvedSuburb = biz?.suburb || null;
   const phoneDigits = resolvedPhone ? resolvedPhone.replace(/[^\d+]/g, "") : null;
 
-  // Nobody runs this page: the short job form gets the farmer straight to them.
+  // A carrier we listed ourselves: the same plain page as any other business
+  // (components/detail/ListedBusiness.tsx). We don't know that it has a truck
+  // free, so never say so. Loads people post keep the full page below.
+  const listedOnly = isUnclaimedScraped && !isExpiredOrFilled;
+  const number = listedOnly ? await publishedContactFor(supabase, listing.business_id) : null;
   const work = workForCategory(cat?.slug);
-  const jobReady = isUnclaimedScraped && !isExpiredOrFilled && (await workTablesReady());
+  const jobReady = listedOnly && (await workTablesReady());
   const reach = jobReady ? await reachNow(listing.id) : null;
+  const expiry = expiryText(listing.expires_at, isExpiredOrFilled);
 
   const displayDescription = formatListingDescription({
     description: listing.description,
@@ -227,6 +249,21 @@ export default async function FreightDetailPage({
     });
   }
 
+  const enquiry = (
+    <EnquiryForm
+      listingId={listing.id}
+      businessName={listing.title}
+      claimed={!isUnclaimedScraped}
+      returnTo={`/freight/${listing.slug}`}
+      notice={enquiryNotice}
+      heading={listedOnly ? undefined : `Message ${listing.title} about this freight run`}
+      ctaLabel="Message carrier / shipper"
+      promptLabel="Route, dates, deck space or load details"
+      postcodeLabel="Pickup / delivery postcode"
+      placeholder="e.g. Have 28 round bales of lucerne near Orange needing a drop deck heading to Wagga next week."
+    />
+  );
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
       <JsonLd data={jsonLdBlocks} />
@@ -244,21 +281,21 @@ export default async function FreightDetailPage({
               Archived / Expired
             </span>
           )}
-          <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-neutral-700">
-            {kindLabel(listing.kind)}
-          </span>
+          {!listedOnly && (
+            <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-neutral-700">
+              {kindLabel(listing.kind)}
+            </span>
+          )}
         </span>
       </div>
 
-      <p className="mt-2 text-sm text-neutral-600">
+      {!listedOnly && <p className="mt-2 text-sm text-neutral-600">
         {cat?.label ?? "—"} ·{" "}
         {resolvedSuburb ? `${resolvedSuburb}, ` : ""}
         {listing.state ? `${listing.postcode} ${listing.state}` : `Postcode ${listing.postcode}`}{" "}
-        · Posted {relativeTime(listing.created_at)} ·{" "}
-        {isExpiredOrFilled
-          ? `Expired ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`
-          : `Expires ${new Date(listing.expires_at).toLocaleDateString("en-AU")}`}
-      </p>
+        · Posted {relativeTime(listing.created_at)}
+        {expiry && ` · ${expiry}`}
+      </p>}
 
       {isExpiredOrFilled ? (
         <ExpiredListingBanner
@@ -271,6 +308,18 @@ export default async function FreightDetailPage({
           state={listing.state}
           browseHref="/freight"
         />
+      ) : listedOnly ? (
+        <ListedBusiness
+          title={listing.title}
+          about={displayDescription}
+          number={number}
+          jobHref={reach ? postWorkHref({ work, for: listing.slug }) : null}
+          how={reach ?? "text"}
+          othersHref={jobReady && !reach ? postWorkHref({ work, postcode: listing.postcode }) : null}
+          websiteUrl={resolvedWebsite}
+        >
+          {!jobReady && enquiry}
+        </ListedBusiness>
       ) : (
         (phoneDigits || resolvedEmail || resolvedWebsite) && (
           <div className="mt-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-green-300 bg-green-50/70 p-3.5 shadow-sm">
@@ -322,14 +371,16 @@ export default async function FreightDetailPage({
         </div>
       )}
 
-      <section className="mt-8">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-700">
-          Description
-        </h2>
-        <p className="mt-2 whitespace-pre-line text-neutral-800">{displayDescription}</p>
-      </section>
+      {!listedOnly && (
+        <section className="mt-8">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-700">
+            Description
+          </h2>
+          <p className="mt-2 whitespace-pre-line text-neutral-800">{displayDescription}</p>
+        </section>
+      )}
 
-      {detail && <FreightDetails detail={detail} />}
+      {detail && !listedOnly && <FreightDetails detail={detail} />}
 
       {!isExpiredOrFilled ? (
         <>
@@ -339,32 +390,16 @@ export default async function FreightDetailPage({
             postcode={listing.postcode}
             state={listing.state}
             badge={
-              detail?.direction === "need_freight"
-                ? "Freight load needing a truck"
-                : "Truck with deck space available"
+              listedOnly
+                ? cat?.label ?? kindLabel(listing.kind)
+                : detail?.direction === "need_freight"
+                  ? "Freight load needing a truck"
+                  : "Truck with deck space available"
             }
           />
 
-          <section className="mt-8">
-            {jobReady ? (
-              <ListedBusiness
-                title={listing.title}
-                about=""
-                number={null}
-                jobHref={reach ? postWorkHref({ work, for: listing.slug }) : null}
-                how={reach ?? "text"}
-                othersHref={reach ? null : postWorkHref({ work, postcode: listing.postcode })}
-                websiteUrl={resolvedWebsite}
-              />
-            ) : isUnclaimedScraped ? (
-              <ScrapedNotice
-                title={listing.title}
-                sourcePlatform={listing.source_platform}
-                sourceUrl={listing.source_url}
-                listingId={listing.id}
-                websiteUrl={resolvedWebsite}
-              />
-            ) : (
+          {!listedOnly && (
+            <section className="mt-8">
               <ContactBlock
                 signedIn={!!viewer}
                 contactEmail={resolvedEmail}
@@ -373,25 +408,10 @@ export default async function FreightDetailPage({
                 websiteUrl={resolvedWebsite}
                 signInRedirect={`/freight/${listing.slug}`}
               />
-            )}
-          </section>
-
-          {!isOwner && !jobReady && (
-            <section className="mt-6">
-              <EnquiryForm
-                listingId={listing.id}
-                businessName={listing.title}
-                claimed={!isUnclaimedScraped}
-                returnTo={`/freight/${listing.slug}`}
-                notice={enquiryNotice}
-                heading={`Message ${listing.title} about this freight run`}
-                ctaLabel="Message carrier / shipper"
-                promptLabel="Route, dates, deck space or load details"
-                postcodeLabel="Pickup / delivery postcode"
-                placeholder="e.g. Have 28 round bales of lucerne near Orange needing a drop deck heading to Wagga next week."
-              />
             </section>
           )}
+
+          {!isOwner && !listedOnly && <section className="mt-6">{enquiry}</section>}
         </>
       ) : (
         <section className="mt-6 rounded-xl border border-neutral-200 bg-neutral-100 p-4">
@@ -405,30 +425,40 @@ export default async function FreightDetailPage({
         </section>
       )}
 
-      <VendorTrustSection
-        userId={listing.user_id}
-        businessId={listing.business_id}
-        listingId={listing.id}
-        fallbackTitle={listing.title}
-        returnPath={`/freight/${listing.slug}`}
-        defaultDealType="freight_load"
-        viewerId={viewer?.id ?? null}
-        showClaimPrompt={false}
-      />
+      {!listedOnly && (
+        <VendorTrustSection
+          userId={listing.user_id}
+          businessId={listing.business_id}
+          listingId={listing.id}
+          fallbackTitle={listing.title}
+          returnPath={`/freight/${listing.slug}`}
+          defaultDealType="freight_load"
+          viewerId={viewer?.id ?? null}
+          showClaimPrompt={false}
+        />
+      )}
 
       {!isOwner && (
         <div className="mt-8 space-y-3">
-          <FlagForm
-            listingId={listing.id}
-            signedIn={!!viewer}
-            signInRedirect={`/freight/${listing.slug}`}
-          />
+          {!listedOnly && (
+            <FlagForm
+              listingId={listing.id}
+              signedIn={!!viewer}
+              signInRedirect={`/freight/${listing.slug}`}
+            />
+          )}
           <LegalConcernForm listingId={listing.id} />
         </div>
       )}
 
       {isUnclaimedScraped && (
-        <IsThisYou title={listing.title} businessId={listing.business_id} />
+        <IsThisYou
+          title={listing.title}
+          slug={listing.slug}
+          businessId={listing.business_id}
+          sourcePlatform={listing.source_platform}
+          sourceHref={listing.source_url ? `/listings/${listing.id}/source` : null}
+        />
       )}
     </div>
   );

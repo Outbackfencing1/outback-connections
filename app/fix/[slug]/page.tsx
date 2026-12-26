@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { confirmedFor } from "@/lib/fencer-store";
+import { listingHref } from "@/lib/format";
 import { isPracticeMode } from "@/lib/practice-mode";
 import { publishedContactFor } from "@/lib/published-contact-store";
 import { sampleNamed } from "@/lib/sample-fencers";
@@ -16,11 +17,12 @@ export default async function FixPage({ params }: { params: Promise<{ slug: stri
   const sample = isPracticeMode() ? sampleNamed(slug) : null;
   let title = sample?.title;
   let hasNumber = !!sample;
+  let kind = "service_offering";
   if (!sample) {
     const supabase = createClient();
     const { data } = await supabase
       .from("listings")
-      .select("id, title, business_id")
+      .select("id, title, kind, business_id")
       .eq("slug", slug)
       .in("status", ["active", "expired"])
       .eq("data_source", "scraped")
@@ -28,6 +30,7 @@ export default async function FixPage({ params }: { params: Promise<{ slug: stri
       .maybeSingle();
     if (!data) notFound();
     title = data.title as string;
+    kind = data.kind as string;
     const [theirs, ticked] = await Promise.all([publishedContactFor(supabase, data.business_id), confirmedFor(supabase, data.id)]);
     hasNumber = !!theirs || !!ticked?.public_phone;
   }
@@ -42,7 +45,7 @@ export default async function FixPage({ params }: { params: Promise<{ slug: stri
         <FixForm slug={slug} hasNumber={hasNumber} />
       </div>
       <p className="mt-6 text-base">
-        <Link href={`/services/listing/${slug}`} className="underline">
+        <Link href={listingHref(kind, slug)} className="underline">
           Back to the page
         </Link>
       </p>

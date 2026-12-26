@@ -5,10 +5,13 @@
 // if the DB is unreachable so the build never breaks.
 import type { MetadataRoute } from "next";
 import { createAnonClient } from "@/lib/supabase/anon";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { regionsForPostcodes, regionSlug } from "@/lib/regions";
 import { isRuralPostcode } from "@/lib/rural-postcodes";
 
-export const revalidate = 3600; // regenerate hourly
+// Built on each request. The hourly copy was still the one from the last deploy
+// 16 hours on (26 Dec 2026), so Google never heard about anything new.
+export const dynamic = "force-dynamic";
 
 const BASE =
   process.env.NEXT_PUBLIC_BASE_URL || "https://www.outbackconnections.com.au";
@@ -48,12 +51,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const nowIso = now.toISOString();
 
     // Active rural listings, split by kind into their route prefixes.
-    const { data: rawListings } = await sb
-      .from("listings")
-      .select("slug, kind, postcode, state, created_at")
-      .eq("status", "active")
-      .gt("expires_at", nowIso)
-      .limit(10000);
+    // In batches: Supabase returns 1,000 rows a request by default, whatever limit it's given.
+    const { data: rawListings, error: listingsError } = await fetchAllRows((from, to) =>
+      sb
+        .from("listings")
+        .select("slug, kind, postcode, state, created_at")
+        .eq("status", "active")
+        .gt("expires_at", nowIso)
+        .order("id")
+        .range(from, to)
+    );
+    if (listingsError) throw new Error(listingsError.message);
 
     const listings = (rawListings ?? []).filter((l) => isRuralPostcode(l.postcode, l.state));
 
@@ -103,13 +111,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .limit(1000);
 
     // Regional landing pages: one per (services category, region) with >= 1 live rural row.
-    const { data: svc } = await sb
-      .from("listings")
-      .select("postcode, state, category:categories!inner(slug, pillar)")
-      .eq("status", "active")
-      .gt("expires_at", nowIso)
-      .in("kind", ["service_offering", "service_request"])
-      .limit(5000);
+    const { data: svc, error: svcError } = await fetchAllRows((from, to) =>
+      sb
+        .from("listings")
+        .select("postcode, state, category:categories!inner(slug, pillar)")
+        .eq("status", "active")
+        .gt("expires_at", nowIso)
+        .in("kind", ["service_offering", "service_request"])
+        .order("id")
+        .range(from, to)
+    );
+    if (svcError) throw new Error(svcError.message);
     const svcRows = ((svc ?? []) as unknown as {
       postcode: string;
       state?: string | null;
@@ -145,8 +157,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }));
 
     return [...visibleStatic, ...categoryEntries, ...regionEntries, ...listingEntries];
-  } catch {
-    // DB unreachable at build/regen — ship the static map rather than fail.
+  } catch (e) {
+    // DB unreachable — ship the static map rather than fail.
+    console.error("[sitemap] listings left out:", e instanceof Error ? e.message : e);
     return staticEntries;
   }
 }
