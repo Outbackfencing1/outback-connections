@@ -61,9 +61,10 @@ Architecture source of truth: `SPINE-BUILD.md`. Current state: `HANDOFF.md`.
    directory rows.
 5. **Claims are the retention mechanism.** Don't build automated re-sighting
    of scraped rows; the directory is refreshed on a calendar (first Monday
-   monthly) via an idempotent re-import. A listed service profile has no end
-   date until it's claimed or removed (`lib/listing-expiry.ts`); jobs, freight,
-   things for sale and members' own ads still expire.
+   monthly) via an idempotent re-import. A business we listed, carriers
+   included, has no end date until it's claimed or removed
+   (`lib/listing-expiry.ts`); jobs, loads, things for sale and members' own ads
+   still expire.
 6. **Quarantine.** `ericka_sales_quotes` is a foreign app's table: never
    touch it. The fencing calculator and Shopify nav are out of scope.
 

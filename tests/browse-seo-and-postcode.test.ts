@@ -97,6 +97,13 @@ describe("buildUnclaimedListingCopy & formatListingDescription", () => {
       state: "NSW",
     });
     expect(a).toBe("Central West Earthmoving is listed under earthworks in Orange, NSW 2800.");
+    // Only "a" something a business can be.
+    const say = (categoryName: string) => buildUnclaimedListingCopy({ businessName: "X", categoryName, suburb: "Finley", postcode: "2713", state: "NSW" });
+    expect(say("Livestock transport")).toBe("X is listed under livestock transport in Finley, NSW 2713.");
+    expect(say("Refrigeration (coolrooms, dairy)")).toBe("X is listed under refrigeration in Finley, NSW 2713.");
+    expect(say("Rural electrical")).toBe("X is listed under rural electrical in Finley, NSW 2713.");
+    expect(say("Mobile diesel mechanic")).toBe("X is a mobile diesel mechanic in Finley, NSW 2713.");
+    expect(say("Fencing contractor")).toBe("X is a fencing contractor in Finley, NSW 2713.");
     expect(b).toBe("Macquarie Bore Drilling is listed under bore / pump / water in Dubbo, NSW 2830.");
   });
 

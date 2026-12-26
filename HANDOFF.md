@@ -8,6 +8,25 @@ Pushing to `main` deploys production.
 
 ---
 
+## 26 Dec 2026: 815 rural businesses loaded, and what that showed up (branch `fix/freight-pages-and-sitemap`, NOT live)
+
+**Loaded, live since 26 Dec** on Josh's "load all 815", through `/dashboard/admin/import`: 696 services and 119
+carriers, 0 failed. Active listings went from 739 to 1,554. Still held: 94 with no category of their own (mostly vets and
+agronomists) and 70 with no postcode. LJE Mechanical and AgDrone.au were left out as likely repeats.
+
+**This branch**
+- **Sitemap** is built on each request, in batches. The live one was still the copy from the last deploy 16 hours on,
+  and it asked for every listing in one request, which Supabase cuts at 1,000 by default.
+- **A carrier we listed gets the plain page** other businesses have. It said "Truck with space" and "Expires 09/02/2027",
+  which we don't know, and showed the list of things nobody has checked.
+- **Database, not applied:** `20261226100000_listed_carriers_stay_up.sql` (no end date for carriers, loads keep theirs)
+  and `20261226100100_listed_business_towns.sql` (the town on 1,145 pages that only showed a postcode).
+  Tested twice over on a throwaway Postgres.
+- The hourly check for a business's number on its own website now includes carriers.
+- "Is a refrigeration" and "is a livestock transport" now read "is listed under".
+
+---
+
 ## 25 Dec 2026: any rural job, a jobs board, workers of every trade, ratings (PR 41, live 25 Dec)
 
 PR 41 carried PRs 33 and 39 with it, on Josh's "Put it live". Database steps are applied and filed under

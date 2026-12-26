@@ -72,10 +72,10 @@ export function buildUnclaimedListingCopy(args: {
   const postcode = (args.postcode || "").trim();
   const state = (args.state || "NSW").trim() || "NSW";
   const suburb = tidyTown(args.suburb);
-  // "Bore / pump / water" isn't something a business can be "a" of.
-  const what = /[/&]|(supplies|services|repairs?|water|earthworks)$/.test(trade)
-    ? `is listed under ${trade}`
-    : `is ${/^[aeiou]/.test(trade) ? "an" : "a"} ${trade}`;
+  // A business can be "a mobile diesel mechanic", but not "a refrigeration" or "a livestock transport".
+  const what = !/[/&]/.test(trade) && /(contractor|mechanic|dealer|store|supplier|fencer|carrier|operator)$/.test(trade)
+    ? `is ${/^[aeiou]/.test(trade) ? "an" : "a"} ${trade}`
+    : `is listed under ${trade}`;
   return suburb ? `${name} ${what} in ${suburb}, ${state} ${postcode}.` : `${name} ${what} in the ${postcode} area, ${state}.`;
 }
 
