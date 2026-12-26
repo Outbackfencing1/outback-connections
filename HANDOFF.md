@@ -8,6 +8,19 @@ Pushing to `main` deploys production.
 
 ---
 
+## 27 Dec 2026: framework security update, and no embedding (branch `chore/framework-security`, not live)
+
+- **Next.js 16.3.1 to 16.5.3**, plus every other compatible security fix in `package-lock.json`. The one that
+  mattered here: GHSA-p3m5-59mp-jv5r, where a stranger could stall a site that uses server actions.
+- **No other site can show our pages inside its own** (`next.config.mjs`): `frame-ancestors 'self'` and
+  `X-Frame-Options`. If a page ever needs to be embedded, on the shop for example, it has to be let out there.
+- **zod stays on 3.** `npm audit` still lists it (GHSA-mrhx-c7xc-m3w5); the fix is a major version. Our only
+  list schema is the staff expiring-listings save, which now counts the list before zod reads it.
+- **No database change.** The built CSS matches what was live on 27 Dec.
+- **Later:** React 18 is deprecated in Next 16 and goes in 17, so React 19 has to come before Next 17.
+
+---
+
 ## 25 Dec 2026: any rural job, a jobs board, workers of every trade, ratings (PR 41, live 25 Dec)
 
 PR 41 carried PRs 33 and 39 with it, on Josh's "Put it live". Database steps are applied and filed under

@@ -14,9 +14,18 @@ const nextConfig = {
       { source: "/fencer", destination: `/post/fencer?${insert}&utm_campaign=insert_fencer`, permanent: false },
     ];
   },
-  // Concept previews for outreach: never indexed, never leak the private URL as a referrer.
   async headers() {
     return [
+      // No other site may show our pages inside its own (clickjacking). The second
+      // header says the same thing to old browsers.
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        ],
+      },
+      // Concept previews for outreach: never indexed, never leak the private URL as a referrer.
       {
         source: "/preview/:path*",
         headers: [

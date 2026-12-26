@@ -67,6 +67,34 @@ for (const who of [null, "member"] as const) {
   }
 }
 
+test("another site can't show our pages inside its own", async ({ page, baseURL }) => {
+  // Our own answer is handed to the frame by the test, headers and all. Left to
+  // fetch it, Chrome blocks any localhost frame itself, whatever we send.
+  let send = "as is";
+  await page.route(`${baseURL}/signin`, async (route) => {
+    const response = await route.fetch();
+    const { "content-security-policy": csp, "x-frame-options": xfo, ...rest } = response.headers();
+    expect([csp, xfo]).toEqual(["frame-ancestors 'self'", "SAMEORIGIN"]);
+    const headers = send === "as is" ? response.headers() : send === "old header only" ? { ...rest, "x-frame-options": xfo } : rest;
+    await route.fulfill({ response, headers });
+  });
+  await page.route("http://other-site.test/", (route) =>
+    route.fulfill({ contentType: "text/html", body: `<iframe src="${baseURL}/signin"></iframe>` })
+  );
+  const heading = page.frameLocator("iframe").getByRole("heading", { level: 1 });
+
+  // Without the block it would show, so the block is what stops it.
+  send = "no block";
+  await page.goto("http://other-site.test/");
+  await expect(heading).toBeVisible();
+
+  for (send of ["as is", "old header only"]) {
+    await page.goto("http://other-site.test/");
+    await expect.poll(() => page.frames()[1]?.url(), send).toBe("chrome-error://chromewebdata/");
+    await expect(heading, send).toHaveCount(0);
+  }
+});
+
 test("a town search finds a business past the first 200", async ({ page }) => {
   await phone(page);
   await page.goto("/profiles");
