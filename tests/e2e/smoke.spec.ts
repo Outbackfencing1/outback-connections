@@ -204,6 +204,14 @@ test("crawler rails: robots and sitemap", async ({ request }) => {
   expect(await sitemap.text()).toContain("/services");
 });
 
+test("other sites can't show our pages inside theirs", async ({ direct }) => {
+  for (const path of ["/", "/signin", "/post/fencing-job"]) {
+    const headers = (await direct.get(path)).headers();
+    expect(headers["content-security-policy"] ?? "", path).toContain("frame-ancestors 'self'");
+    expect(headers["x-frame-options"], path).toBe("SAMEORIGIN");
+  }
+});
+
 test("a migrated contractor URL redirects instead of 404", async ({ direct }) => {
   // Set SMOKE_LEGACY_SLUG to an old slug that carries canonical_listing_id;
   // production's is the Boundary Builders row migrated on 6 Sep 2026.

@@ -40,8 +40,11 @@ type Row = Omit<RenewableRow, "business"> & {
 export async function recordDirectoryCheck(
   input: z.input<typeof InputSchema>
 ): Promise<RecordCheckResult> {
-  const parsed = InputSchema.safeParse(input);
-  if (!parsed.success) {
+  // Count before parsing: zod 3 reads every item of an oversized list before it
+  // says no (GHSA-mrhx-c7xc-m3w5), and this runs before the staff check.
+  const tooMany = Array.isArray(input?.ids) && input.ids.length > MAX_PER_SAVE;
+  const parsed = tooMany ? null : InputSchema.safeParse(input);
+  if (!parsed?.success) {
     return { ok: false, message: `Tick between 1 and ${MAX_PER_SAVE} entries.` };
   }
 
